@@ -48,9 +48,9 @@ If SSD drops, stack enters **degraded** (DNS on SD only). See [Troubleshooting](
 
 ## Next steps
 
-| Goal | Doc (repo) |
+| Goal | Doc |
 |------|----------------|
-| Backup (Restic) | `docs/FAZ2.md` |
-| Security / CrowdSec | `docs/FAZ3.md` |
-| NetAlertX | `docs/FAZ4.md` |
-| Env reference | `docs/reference/environment.md` |
+| Backup and restore | [Restore](../how-to/restore.md) |
+| Security model | [Security](../explanation/security.md) |
+| Daily operations | [Operations](../how-to/operations.md) |
+| Env reference | [Environment](../reference/environment.md) |

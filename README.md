@@ -40,7 +40,7 @@ make backup-cron   # offsite SLA (3-2-1)
 make status
 ```
 
-After install (router-dns): set router **DHCP DNS1** to the Pi static IP. ZTE H3600P still injects DNS2=`192.168.1.1` (modem **INPUT** `:53`, ads leak). IP filter is FORWARD — dest `.1:53` drop does **not** stop the resolver. Mac: `make mac-dns` only on home LAN (Pi + ULA; hotspot'a yazmaz). LAN-wide IPv4 lock: `NETWORK_MODE=adguard-dhcp` — this ZTE relay swallows DISCOVER; see [docs/how-to/adguard-dhcp.md](docs/how-to/adguard-dhcp.md).
+After install (router-dns): set router **DHCP DNS1** to the Pi static IP. ZTE H3600P still injects DNS2=`192.168.1.1` (modem **INPUT** `:53`, ads leak). IP filter is FORWARD — dest `.1:53` drop does **not** stop the resolver. Mac: `make mac-dns` only on the home LAN (Pi + ULA; never on a hotspot). LAN-wide IPv4 lock: `NETWORK_MODE=adguard-dhcp` — this ZTE relay swallows DISCOVER; see [docs/how-to/adguard-dhcp.md](docs/how-to/adguard-dhcp.md).
 
 Full walkthrough: **[docs/tutorials/install.md](docs/tutorials/install.md)**
 
@@ -48,18 +48,15 @@ Full walkthrough: **[docs/tutorials/install.md](docs/tutorials/install.md)**
 
 | Doc | Topic |
 |-----|--------|
-| [docs/tutorials/install.md](docs/tutorials/install.md) | Install & first boot |
-| [docs/explanation/architecture.md](docs/explanation/architecture.md) | Design & traffic flow |
-| [docs/adr/](docs/adr/README.md) | Architecture decisions |
-| [docs/reference/scripts.md](docs/reference/scripts.md) | Script tiers (core/ops/experimental) |
-| [docs/reference/environment.md](docs/reference/environment.md) | Environment variables |
-| [docs/how-to/operations.md](docs/how-to/operations.md) | Day-to-day ops |
-| [docs/explanation/security.md](docs/explanation/security.md) | Security model |
-| [docs/how-to/cloudflare-tunnel.md](docs/how-to/cloudflare-tunnel.md) | Optional public tunnel |
-| [docs/reference/dns-blocking.md](docs/reference/dns-blocking.md) | Ad blocking |
-| [docs/how-to/tailscale.md](docs/how-to/tailscale.md) | Remote access |
-| [docs/how-to/restore.md](docs/how-to/restore.md) | Restic restore |
-| [docs/tutorials/ssd-install.md](docs/tutorials/ssd-install.md) | Storage / SSD setup |
+| [Documentation index](docs/README.md) | All docs by purpose |
+| [Install](docs/tutorials/install.md) | Install and first boot |
+| [Operations](docs/how-to/operations.md) | Day-to-day operations, deploy, rollback |
+| [Restore](docs/how-to/restore.md) | Restic restore and SSD loss |
+| [Architecture](docs/explanation/architecture.md) | Design and traffic flow |
+| [Security](docs/explanation/security.md) | Security model |
+| [DNS blocking](docs/reference/dns-blocking.md) | Lists, DNS settings, modem setup |
+| [Environment](docs/reference/environment.md) | `.env` reference |
+| [ADRs](docs/adr/README.md) | Architecture decisions |
 
 ## Useful commands
 
