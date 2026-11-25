@@ -57,62 +57,9 @@ tailscale_connected() {
   tailscale status --json 2>/dev/null | python3 -c \
     "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get('BackendState')=='Running' else 1)" 2>/dev/null
 }
-ufw_rule_num() {
-  sed -n 's/^[[:space:]]*\[[[:space:]]*\([0-9]*\)\].*/\1/p' | head -1
-}
-delete_lan_admin_port() {
-  local port="$1"
-  local attempt=0
-  while (( attempt < 20 )); do
-    local num
-    num="$(sudo ufw status numbered 2>/dev/null | grep -F "pi-gateway $port" | grep -F "$LAN_SUBNET" | ufw_rule_num || true)"
-    [[ -n "$num" ]] || break
-    sudo ufw --force delete "$num" >/dev/null 2>&1 || break
-    attempt=$((attempt + 1))
-  done
-}
-delete_wide_pi_gateway_docker_rules() {
-  # /16 altı ( /8 /12 ) docker kaynaklı admin kuralı. Numara kayınca baştan tara.
-  local line cidr prefix num
-  line="$({ sudo ufw status numbered 2>/dev/null | grep -F 'pi-gateway docker' || true; } | while read -r row; do
-    cidr="$(printf '%s\n' "$row" | grep -oE '[0-9a-fA-F:.]+/[0-9]+' | head -1 || true)"
-    prefix="${cidr##*/}"
-    [[ "$prefix" =~ ^[0-9]+$ ]] || continue
-    (( prefix < 16 )) || continue
-    printf '%s\n' "$row"
-    break
-  done)"
-  [[ -n "$line" ]] || return 0
-  num="$(printf '%s\n' "$line" | ufw_rule_num)"
-  [[ -n "$num" ]] || return 0
-  sudo ufw --force delete "$num" >/dev/null 2>&1 || return 0
-  delete_wide_pi_gateway_docker_rules
-}
-delete_ufw_rules_matching() {
-  local pattern="$1"
-  local extra="${2:-}"
-  local num attempt=0
-  while (( attempt < 40 )); do
-    num="$(sudo ufw status numbered 2>/dev/null \
-      | grep -E "#[[:space:]]+${pattern}([[:space:]]|$)" \
-      | { [[ -n "$extra" ]] && grep -F "$extra" || cat; } \
-      | ufw_rule_num || true)"
-    [[ -n "$num" ]] || break
-    sudo ufw --force delete "$num" >/dev/null 2>&1 || break
-    attempt=$((attempt + 1))
-  done
-}
-delete_ufw_rules_prefix() {
-  local prefix="$1"
-  local num attempt=0
-  while (( attempt < 40 )); do
-    num="$(sudo ufw status numbered 2>/dev/null \
-      | grep -E "#[[:space:]]+${prefix}" \
-      | ufw_rule_num || true)"
-    [[ -n "$num" ]] || break
-    sudo ufw --force delete "$num" >/dev/null 2>&1 || break
-    attempt=$((attempt + 1))
-  done
+# Reconcile without a window in which DNS/SSH are closed (see scripts/lib/ufw-reconcile.py).
+ufw_reconcile() {
+  sudo python3 "$SCRIPT_DIR/../lib/ufw-reconcile.py" "$1"
 }
 tailscale_advertises_lan() {
   command -v tailscale >/dev/null 2>&1 || return 1
@@ -126,14 +73,11 @@ setup_ufw() {
   sudo ufw default deny incoming
   sudo ufw default allow outgoing
   sudo ufw default deny routed
-  delete_ufw_rules_matching 'pi-gateway dns'
-  delete_ufw_rules_matching 'pi-gateway ssh'
+  ufw_reconcile mark
   sudo ufw allow from "$LAN_SUBNET" to any port 22 proto tcp comment 'pi-gateway ssh'
   sudo ufw allow from "$LAN_SUBNET" to any port 53 proto tcp comment 'pi-gateway dns'
   sudo ufw allow from "$LAN_SUBNET" to any port 53 proto udp comment 'pi-gateway dns'
   # IPv6 DNS (ULA + istege bagli GUA LAN prefix + eth0 IPv6 GUA rotasyon korumasi)
-  delete_ufw_rules_matching 'pi-gateway dns6'
-  delete_ufw_rules_matching 'pi-gateway dot-reject'
   ula_net=""
   if [[ -n "${PI_IPV6_ULA:-}" ]]; then
     ula_net="$(python3 -c "import ipaddress,sys; a=ipaddress.ip_interface(sys.argv[1] if '/' in sys.argv[1] else sys.argv[1]+'/64'); print(a.network)" "${PI_IPV6_ULA}" 2>/dev/null || true)"
@@ -165,7 +109,6 @@ setup_ufw() {
   sudo ufw reject from "$LAN_SUBNET" to any port 853 proto tcp comment 'pi-gateway dot-reject'
   sudo ufw reject from "$LAN_SUBNET" to any port 853 proto udp comment 'pi-gateway dot-reject'
   # DHCP DISCOVER 0.0.0.0:68 → :67 broadcast; from LAN_SUBNET eşleşmez
-  delete_ufw_rules_matching 'pi-gateway dhcp'
   if [[ "${NETWORK_MODE:-router-dns}" == "adguard-dhcp" ]]; then
     sudo ufw allow in on "${PI_INTERFACE:-eth0}" proto udp to any port 67 comment 'pi-gateway dhcp'
     log "DHCP UDP/67 ${PI_INTERFACE:-eth0} (adguard-dhcp)"
@@ -173,42 +116,18 @@ setup_ufw() {
   if [[ "$UFW_ADMIN_EXPOSURE" == "caddy-only" ]]; then
     log "Admin modu: caddy-only (paneller yalnizca *.home / Tailscale uzerinden 80/443)"
     for port in 80 443; do
-      delete_ufw_rules_matching "pi-gateway $port"
       sudo ufw allow from "$LAN_SUBNET" to any port "$port" proto tcp comment "pi-gateway $port"
     done
-    delete_ufw_rules_matching "pi-gateway 443-udp"
     sudo ufw allow from "$LAN_SUBNET" to any port 443 proto udp comment "pi-gateway 443-udp"
-    for port in 3001 "${GRAFANA_PORT:-3030}" 3040 5678 8080 9999 "${NETALERTX_PORT:-20211}" 20214; do
-      delete_lan_admin_port "$port"
-    done
   else
     for port in 80 443 3001 "${GRAFANA_PORT:-3030}" 3040 5678 8080 9999; do
-      delete_ufw_rules_matching "pi-gateway $port"
       sudo ufw allow from "$LAN_SUBNET" to any port "$port" proto tcp comment "pi-gateway $port"
     done
-    delete_ufw_rules_matching "pi-gateway 443-udp"
     sudo ufw allow from "$LAN_SUBNET" to any port 443 proto udp comment "pi-gateway 443-udp"
   fi
   # REMOVED: syncthing 22000 / forgejo 3002 — TCP RST ile eski istemci SYN log spam'ini kes
-  delete_ufw_rules_matching 'pi-gateway syncthing-reject'
-  delete_ufw_rules_matching 'pi-gateway syncthing'
   sudo ufw reject from "$LAN_SUBNET" to any port 22000 proto tcp comment 'pi-gateway syncthing-reject'
-  delete_lan_admin_port 3002
-  delete_lan_admin_port 8384
-  delete_ufw_rules_matching 'pi-gateway docker-adguard'
-  delete_ufw_rules_matching 'pi-gateway docker-bridge-adguard'
-  delete_ufw_rules_matching 'pi-gateway docker-caddy-adguard'
-  delete_ufw_rules_matching 'pi-gateway docker-netalertx'
-  delete_ufw_rules_matching 'pi-gateway docker-bridge-netalertx'
-  delete_ufw_rules_matching 'pi-gateway docker-node-exporter'
-  delete_ufw_rules_matching 'pi-gateway docker0-adguard-fallback'
-  delete_ufw_rules_matching 'pi-gateway docker0-netalertx-fallback'
-  delete_ufw_rules_matching 'pi-gateway docker0-node-exporter-fallback'
-  delete_ufw_rules_matching 'pi-gateway docker-dns'
-  delete_ufw_rules_matching 'pi-gateway docker0-dns-fallback'
   # GraphQL 20214 Caddy kullanmaz. compose subnet olmasa da eski kurali sil.
-  delete_ufw_rules_matching 'pi-gateway docker-netalertx-graphql'
-  delete_wide_pi_gateway_docker_rules
   # AdGuard/NetAlertX/node-exporter host portlari yalniz compose_default kopru alt agina acilir
   adguard_port="${ADGUARD_WEB_PORT:-8080}"
   compose_subnet="$(docker network inspect compose_default -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null || true)"
@@ -232,9 +151,6 @@ setup_ufw() {
       sudo ufw allow from 172.17.0.0/16 to any port "${NETALERTX_PORT:-20211}" proto tcp comment 'pi-gateway docker0-netalertx-fallback'
     fi
   fi
-  delete_ufw_rules_prefix 'pi-gateway tailscale'
-  delete_ufw_rules_prefix 'pi-gateway ts-panel'
-  delete_ufw_rules_prefix 'pi-gateway ts-subnet'
   if tailscale_connected || ip link show tailscale0 >/dev/null 2>&1; then
     for port in 22 80 443 8088; do
       sudo ufw allow in on tailscale0 to any port "$port" proto tcp comment "pi-gateway tailscale-$port"
@@ -269,6 +185,7 @@ setup_ufw() {
   else
     log "Tailscale arayuzu yok — tailscale0 kurali eklenmedi"
   fi
+  ufw_reconcile sweep
   sudo ufw --force enable
   sudo ufw status numbered
   log "UFW aktif"

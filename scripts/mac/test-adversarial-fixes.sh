@@ -397,10 +397,11 @@ grep -A20 'ENABLE_CADDY' "$smoke" | grep -q 'caddy-auth-configured\|CHANGE_ME\|p
 ok "W10 smoke placeholder fail"
 
 # W2: NetAlertX UI via the bridge; GraphQL 20214 stays closed
-grep -q 'pi-gateway docker-netalertx-graphql' "$firewall" || die "W2: graphql UFW temizligi yok"
+grep -q 'port 20214' "$firewall" && die "W2: GraphQL 20214 must stay closed"
+grep -q 'ufw_reconcile sweep' "$firewall" || die "W2: stale UFW rules are not swept"
 grep -q "ufw allow from \"\$compose_subnet\" to any port \"\$graphql_port\"" "$firewall" \
   && die "W2: graphql kopruye acik"
-grep -q 'delete_wide_pi_gateway_docker_rules' "$firewall" || die "W2: genis docker subnet silme yok"
+grep -q 'ufw_reconcile mark' "$firewall" || die "W2: owned rules are not reconciled (wide docker rules would survive)"
 grep -q '172.16.0.0/12' "$firewall" && die "W2: yalniz /12 string silme geri geldi"
 grep -q 'pi-gateway dhcp' "$firewall" || die "W2: adguard-dhcp UFW UDP/67 yok"
 ok "W2 netalert graphql ufw"
