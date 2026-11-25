@@ -11,7 +11,7 @@ metadata:
 ---
 # Pi Gateway ops
 
-Home server: Raspberry Pi 4B 4GB (Hibrit: OS microSD, veri + Docker `/mnt/ssd`). Repo: `~/pi-gateway`.
+Home server: Raspberry Pi 4B 4GB (Hibrit: OS microSD, veri + Docker `/mnt/ssd`). Kod: `/usr/local/lib/pi-gateway` (salt okunur).
 
 ## Stack (güncel SSOT)
 
@@ -23,7 +23,7 @@ NetAlertX (`devices.home`), CrowdSec (`DOCKER-USER` + journald) + UFW, Restic, T
 
 ## Yetki modeli
 
-Sandbox: `sudo` ve Docker soketi yok, repo ve `.env` salt okunur. Tüm tanılama ve onarım `pi-gateway-ops` ile:
+Sandbox: `sudo` ve Docker soketi yok; repo ve `.env` görünmez. Tüm tanılama ve onarım `pi-gateway-ops` ile:
 
 ```bash
 pi-gateway-ops snapshot              # anlık sistem fotoğrafı
@@ -46,7 +46,7 @@ Cevap kısa ve net olsun: temel metrikler, 7g eğilimler, konteyner durumu, vars
 ## Yedek
 
 - Timer: `pi-gateway-backup.timer` → `backup.sh` → `restic-backup.sh` (`/mnt/ssd/pi-gateway-data/backups/restic`).
-- Başarı: son `restic snapshot` + `~/pi-gateway/backups/<stamp>/` (secret içermez). Rutin gece yedeği sessizdir; yalnız hata olursa bildirim gider.
+- Başarı: son `restic snapshot` ve yerel yedek damgası (`pi-gateway-ops report backup`). Rutin gece yedeği sessizdir; yalnız hata olursa bildirim gider.
 
 ## Bilinen notlar
 

@@ -26,13 +26,16 @@ require_cmd_soft() {
   if command -v "$cmd" >/dev/null 2>&1; then
     ok "command: $cmd"
   else
-    fail "missing command: $cmd"
+    warn "missing optional command: $cmd (compose config is then validated only on the Pi and in CI)"
   fi
 }
 
+require_cmd() {
+  if command -v "$1" >/dev/null 2>&1; then ok "command: $1"; else fail "missing command: $1"; fi
+}
 require_cmd_soft docker
-require_cmd_soft ssh
-require_cmd_soft python3
+require_cmd ssh
+require_cmd python3
 
 if command -v shellcheck >/dev/null 2>&1; then
   ok "command: shellcheck"
@@ -169,6 +172,9 @@ if [[ -f "$PROJECT_DIR/.env" ]]; then
   fi
 fi
 
+if [[ "${OPENBOT_JARVIS:-true}" == "true" && -z "${OPENBOT_OWNER_NAME:-}" ]]; then
+  fail "OPENBOT_OWNER_NAME empty — agent prompts need the operator's name"
+fi
 # Keys that .env.example does not know are usually retired settings (or leaked secrets).
 if [[ -f "$PROJECT_DIR/.env" && -f "$PROJECT_DIR/.env.example" ]]; then
   unknown="$(comm -23 \
