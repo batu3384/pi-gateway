@@ -13,7 +13,6 @@ log() { echo "[netalertx-setup] $*"; }
 source "${SCRIPT_DIR}/../lib/reap-dead-docker-scopes.sh"
 NETALERT_NOTIFY_VIA="${NETALERT_NOTIFY_VIA:-openbot}"
 case "${NETALERT_NOTIFY_VIA}" in
-  hermes|telegram) NETALERT_NOTIFY_VIA=openbot ;;
   openbot) ;;
   *)
     log "HATA: NETALERT_NOTIFY_VIA yalnız openbot (Jarvis timer)"
@@ -147,8 +146,6 @@ conf = Path(os.environ["CONF_FILE"])
 marker = Path(os.environ["MARKER"])
 subnet = os.environ["SCAN_SUBNET"]
 notify_via = os.environ.get("NETALERT_NOTIFY_VIA", "openbot")
-if notify_via in ("hermes", "telegram"):
-    notify_via = "openbot"
 webhook = "''"
 webhook_run = "'off'"
 password = os.environ["NETALERTX_PASSWORD"]

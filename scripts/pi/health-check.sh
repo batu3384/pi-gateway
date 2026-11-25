@@ -569,7 +569,7 @@ elif [[ ${#FAILURES[@]} -gt 0 ]]; then
   exit_code=0
   for f in "${FAILURES[@]}"; do
     case "$f" in
-      optional-*|offsite-*|local-backup-*|restic-offsite-*|backup-restore-drill*|bulletin-*|hermes-session-*|hermes-token-*) ;;
+      optional-*|offsite-*|local-backup-*|restic-offsite-*|backup-restore-drill*) ;;
       *) exit_code=1; break ;;
     esac
   done
@@ -588,14 +588,12 @@ elif [[ ${#FAILURES[@]} -eq 0 ]]; then
   notify_optional_recovered || true
   notify_slo_backup_ok || true
   notify_restic_offsite_ok || true
-  notify_slo_ops_ok || true
 else
   details="${FAILURES[*]}"
   has_ssd=0
   has_core=0
   has_optional=0
   has_slo=0
-  has_ops_slo=0
   _monitoring_details=()
   _optional_details=()
   for f in "${FAILURES[@]}"; do
@@ -612,9 +610,6 @@ else
         ;;
       offsite-*|local-backup-*|restic-offsite-*|backup-restore-drill*)
         has_slo=1
-        ;;
-      bulletin-*|hermes-session-*|hermes-token-*)
-        has_ops_slo=1
         ;;
       *)
         has_core=1
@@ -665,17 +660,6 @@ else
   else
     notify_slo_backup_ok || true
     notify_restic_offsite_ok || true
-  fi
-  if [[ "$has_ops_slo" -eq 1 ]]; then
-    ops_slo_details=()
-    for f in "${FAILURES[@]}"; do
-      case "$f" in
-        bulletin-*|hermes-session-*|hermes-token-*) ops_slo_details+=("$f") ;;
-      esac
-    done
-    notify_slo_ops "$host" "${ops_slo_details[*]}" || true
-  else
-    notify_slo_ops_ok || true
   fi
 fi
 if [[ "$exit_code" -eq 0 ]]; then

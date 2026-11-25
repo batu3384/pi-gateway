@@ -368,18 +368,12 @@ grep -q "NTFPRCS_INCLUDED_SECTIONS" "$PROJECT_DIR/scripts/pi/setup-netalertx.sh"
   || die "netalert-offline.sh silinmeli"
 [[ ! -f "$PROJECT_DIR/scripts/pi/watchdog.sh" ]] \
   || die "watchdog.sh silinmeli"
-[[ ! -f "$PROJECT_DIR/config/hermes/cron-jobs.template.json" ]] \
-  || die "config/hermes/cron-jobs.template.json silinmeli"
 [[ -f "$PROJECT_DIR/scripts/pi/netalert-new-device-notify.sh" ]] \
   || die "netalert-new-device-notify.sh yok"
 grep -q 'panel_url' "$PROJECT_DIR/scripts/lib/telegram-panels.py" \
   || die "telegram-panels panel_url yok"
 python3 "$PROJECT_DIR/scripts/lib/netalert-devices.py" --self-check \
   || die "netalert-devices self-check fail"
-grep -q 'setup-hermes-cron.sh' "$PROJECT_DIR/scripts/pi/post-deploy.sh" \
-  && die "post-deploy hermes cron duruyor"
-[[ ! -f "$PROJECT_DIR/host/systemd/hermes-gateway.service" ]] \
-  || die "hermes-gateway unit duruyor"
 grep 'LOADED_PLUGINS' "$compose" | grep -q 'TELEGRAM' \
   && die "netalertx compose TELEGRAM plugin duruyor"
 grep -q 'notify-outbox.py' "$PROJECT_DIR/scripts/lib/openbot-notify.sh" \
@@ -388,7 +382,7 @@ python3 "$PROJECT_DIR/scripts/lib/notify-outbox.py" self-check >/dev/null \
   || die "notify-outbox self-check failed"
 grep -q 'NETALERT_NOTIFY_VIA' "$PROJECT_DIR/scripts/pi/setup-netalertx.sh" \
   || die "setup-netalertx NOTIFY_VIA yok"
-ok "netalertx host + jarvis new-device (hermes cron yok)"
+ok "netalertx host + jarvis new-device"
 
 grep -q 'STORAGE_TYPE=hybrid' "$PROJECT_DIR/.env.example" \
   || die ".env.example hybrid varsayilan degil"
@@ -507,18 +501,9 @@ grep -q 'broken and repair failed' "$PROJECT_DIR/scripts/mac/pre-deploy-check.sh
   || die "pre-deploy broken hard-fail yok"
 ok "pre-deploy fresh soft-fail / broken hard-fail"
 
-# Legacy scripts/deploy.sh must wrap mac/deploy (no divergent ssd-root default)
-if grep -q 'STORAGE_TYPE:-ssd-root' "$PROJECT_DIR/scripts/deploy.sh" 2>/dev/null; then
-  die "scripts/deploy.sh hala ssd-root default — mac/deploy wrapper olmali"
-fi
-grep -q 'mac/deploy.sh' "$PROJECT_DIR/scripts/deploy.sh" \
-  || die "scripts/deploy.sh mac/deploy wrapper degil"
-install_link="$(readlink "$PROJECT_DIR/scripts/install.sh" 2>/dev/null || true)"
-[[ "$install_link" == "mac/install.sh" ]] \
-  || die "scripts/install.sh mac/install symlink degil ($install_link)"
-setup_link="$(readlink "$PROJECT_DIR/scripts/setup-mac.sh" 2>/dev/null || true)"
-[[ "$setup_link" == "mac/validate.sh" ]] \
-  || die "scripts/setup-mac.sh mac/validate symlink degil ($setup_link)"
-ok "legacy script symlinks"
+for legacy in scripts/deploy.sh scripts/install.sh scripts/setup-mac.sh; do
+  [[ ! -e "$PROJECT_DIR/$legacy" && ! -L "$PROJECT_DIR/$legacy" ]] || die "$legacy should not exist (use make targets)"
+done
+ok "no legacy entry points"
 
 echo "[validate-stack] Tum kontroller gecti"

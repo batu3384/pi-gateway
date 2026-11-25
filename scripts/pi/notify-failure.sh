@@ -45,7 +45,7 @@ notify_failure_skip_sla_only() {
     for token in $failure_list; do
       case "$token" in
         ssd-unmounted|ssd-unhealthy|storage-degraded*|data-ssd-symlink*|data-native-missing) ;;
-        offsite-*|local-backup-*|restic-offsite-*|optional-*|backup-restore-drill*|bulletin-*|hermes-session-*|hermes-token-*|exit_code=*) ;;
+        offsite-*|local-backup-*|restic-offsite-*|optional-*|backup-restore-drill*|exit_code=*) ;;
         *) return 1 ;;
       esac
     done
@@ -60,7 +60,7 @@ notify_failure_skip_sla_only() {
     saw_line=1
     case "$line" in
       ssd-unmounted|ssd-unhealthy|storage-degraded*|data-ssd-symlink*|data-native-missing) ;;
-      offsite-*|local-backup-*|restic-offsite-*|optional-*|backup-restore-drill*|bulletin-*|hermes-session-*|hermes-token-*|exit_code=0) ;;
+      offsite-*|local-backup-*|restic-offsite-*|optional-*|backup-restore-drill*|exit_code=0) ;;
       *) return 1 ;;
     esac
   done < <(printf '%s' "$d" | tr ';' '\n' | sort -u)

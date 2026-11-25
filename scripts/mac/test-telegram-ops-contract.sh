@@ -16,8 +16,6 @@ grep -q 'env-file' "$ops" || die "restic env-file yok"
 for skill in menu dns ssd backup recover; do
   [[ -f "$ROOT/config/openbot/fleet/skills/$skill/SKILL.md" ]] || die "skill $skill yok"
 done
-[[ ! -f "$ROOT/config/hermes/skills/paneller/SKILL.md" ]] || die "paneller skill kaldirilmali"
-[[ ! -f "$ROOT/config/hermes/skills/recover-ask/SKILL.md" ]] || die "recover-ask duplicate skill kaldirilmali"
 grep -q -- '--stdout' "$ops" || die "telegram-ops --stdout modu yok"
 [[ "$(python3 "$panels" use_reply_keyboard 2>/dev/null)" == "0" ]] || die "use_reply_keyboard 0 olmali"
 grep -q 'journalctl' "$metrics" || die "ssd-usb-metrics journalctl yok"

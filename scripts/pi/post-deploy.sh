@@ -186,7 +186,9 @@ if [[ -x "$SCRIPT_DIR/setup-openbot-fleet.sh" ]]; then
   REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/setup-openbot-fleet.sh" --files-only \
     || log "WARN: OpenBot filo dosya senkronu atlandi"
 fi
-run_step_soft "OpenBot Jarvis sync" "$SCRIPT_DIR/setup-openbot-jarvis-migration.sh"
+if [[ -f "${OPENBOT_ZAI_ENV:-/mnt/ssd/openbot/zai.env}" ]]; then
+  run_step_soft "OpenBot Jarvis model" "$SCRIPT_DIR/setup-openbot-zai-jarvis.sh"
+fi
 run_step_soft "OpenBot Jarvis automation" "$SCRIPT_DIR/setup-openbot-jarvis-automation.sh"
 OPENBOT_HEAL_QUICK=true run_step_soft "OpenBot filo heal" "$SCRIPT_DIR/heal-openbot-fleet.sh"
 run_step_soft "Compose orphan cleanup" "$SCRIPT_DIR/cleanup-compose-orphans.sh"

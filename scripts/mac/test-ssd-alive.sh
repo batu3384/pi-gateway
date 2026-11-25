@@ -250,8 +250,6 @@ grep -q 'grafana' "$PROJECT_DIR/scripts/lib/telegram-panels.py" \
   || die "telegram-panels grafana yok"
 grep -q 'name: menu' "$PROJECT_DIR/config/openbot/fleet/skills/menu/SKILL.md" \
   || die "menu skill name=menu yok"
-[[ ! -f "$PROJECT_DIR/scripts/pi/setup-hermes-menu-skill.sh" ]] \
-  || die "setup-hermes-menu-skill duruyor"
 grep -q 'Heimdall' "$PROJECT_DIR/config/openbot/fleet/jarvis.md" \
   || die "jarvis.md Heimdall kimliği yok"
 grep -q 'Forgejo, Syncthing' "$PROJECT_DIR/config/openbot/fleet/jarvis.md" \
@@ -260,15 +258,9 @@ grep -q 'name: pi-gateway-ops' "$PROJECT_DIR/config/openbot/fleet/skills/pi-gate
   || die "pi-gateway-ops skill yok"
 grep -q 'Forgejo, Syncthing' "$PROJECT_DIR/config/openbot/fleet/skills/pi-gateway-ops/SKILL.md" \
   || die "pi-gateway-ops yok listesi eksik"
-[[ ! -f "$PROJECT_DIR/scripts/pi/setup-hermes-identity.sh" ]] \
-  || die "setup-hermes-identity duruyor"
-grep -q 'setup-hermes-identity.sh' "$PROJECT_DIR/scripts/pi/post-deploy-code.sh" \
-  && die "code deploy hermes identity duruyor"
-grep -q 'setup-hermes-identity.sh' "$PROJECT_DIR/scripts/pi/post-deploy.sh" \
-  && die "full deploy hermes identity duruyor"
 grep -q 'heal-openbot-fleet.sh' "$PROJECT_DIR/scripts/pi/post-deploy-code.sh" \
   || die "code deploy openbot heal yok"
-ok "deploy hermes identity yok"
+ok "openbot heal wired into code deploy"
 PANEL_PROTOCOL='' ENABLE_TLS=true LAN_DOMAIN=home PI_STATIC_IP=192.168.1.50 \
   python3 "$PROJECT_DIR/scripts/lib/telegram-panels.py" panels_json \
   | grep -q 'https://gateway.home' \
@@ -288,18 +280,8 @@ grep -q 'p/grafana' "$PROJECT_DIR/scripts/pi/setup-tailscale-serve.sh" \
   || die "telegram-bot.sh silinmeli"
 [[ ! -f "$PROJECT_DIR/scripts/pi/setup-telegram-bot.sh" ]] \
   || die "setup-telegram-bot.sh silinmeli"
-[[ ! -f "$PROJECT_DIR/scripts/pi/setup-hermes-gateway.sh" ]] \
-  || die "setup-hermes-gateway duruyor"
-[[ ! -f "$PROJECT_DIR/scripts/pi/patch-hermes-telegram-pi.sh" ]] \
-  || die "patch-hermes-telegram duruyor"
-[[ ! -f "$PROJECT_DIR/host/systemd/hermes-gateway.service" ]] \
-  || die "hermes-gateway unit duruyor"
 grep -q 'heal-openbot-fleet.sh' "$PROJECT_DIR/scripts/pi/post-deploy.sh" \
   || die "post-deploy openbot heal yok"
-grep -q 'setup-hermes-gateway.sh' "$PROJECT_DIR/scripts/pi/post-deploy.sh" \
-  && die "post-deploy hermes setup duruyor"
-grep -q '^HERMES_TELEGRAM_GATEWAY=true' "$PROJECT_DIR/.env.example" \
-  && die ".env.example Hermes açık"
 # ENV.md: single TELEGRAM_CHAT_ID row
 [[ "$(grep -c 'TELEGRAM_CHAT_ID' "$PROJECT_DIR/docs/ENV.md" || true)" -eq 1 ]] \
   || die "ENV.md TELEGRAM_CHAT_ID tek satir olmali"
