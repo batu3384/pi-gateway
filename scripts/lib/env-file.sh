@@ -27,7 +27,10 @@ load_env_file() {
     fi
     if [[ "${EUID}" -eq 0 ]]; then
       case "$key" in
-        PATH|LD_*|BASH_ENV|ENV|PYTHON*|SCRIPT_DIR|PI_GATEWAY_LIB_DIR|IFS|CDPATH|SHELLOPTS|BASHOPTS|HOME|USER)
+        # Variables that change how root-run tools behave are never taken from .env.
+        PATH|LD_*|BASH_ENV|ENV|PYTHON*|SCRIPT_DIR|PI_GATEWAY_LIB_DIR|IFS|CDPATH|SHELLOPTS|BASHOPTS|HOME|USER|\
+        PS4|PROMPT_COMMAND|GLOBIGNORE|BASH_XTRACEFD|TMPDIR|CURL_HOME|XDG_*|DOCKER_HOST|DOCKER_CONFIG|\
+        DOCKER_CONTEXT|NODE_OPTIONS|GIT_*|SSH_*|SUDO_*|PERL5*|RUBY*|LC_*|LANG|TZDIR)
           continue
           ;;
         REMOTE_DIR)
