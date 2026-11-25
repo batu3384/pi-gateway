@@ -62,6 +62,15 @@ ensure_lapi_listen_port() {
     printf '\napi:\n  server:\n    listen_uri: 127.0.0.1:8082\n' >>"$cfg"
   fi
 }
+# Nothing scrapes CrowdSec's Prometheus endpoint; with host networking it listened on *:6060.
+ensure_metrics_loopback() {
+  local cfg="${CONFIG}/config.yaml"
+  [[ -f "$cfg" ]] || return 0
+  local before
+  before="$(sha256sum "$cfg")"
+  sed -i -E '/^prometheus:/,/^[^[:space:]]/ s|^([[:space:]]+)listen_addr:.*|\1listen_addr: 127.0.0.1|' "$cfg"
+  [[ "$(sha256sum "$cfg")" == "$before" ]] || CROWDSEC_CONFIG_CHANGED=1
+}
 ensure_lapi_credentials() {
   local cred="${CONFIG}/local_api_credentials.yaml"
   if [[ -f "$cred" ]] && grep -q '^url:' "$cred"; then
@@ -79,11 +88,14 @@ ensure_journal_feed() {
   fi
 }
 ensure_lapi_listen_port
+ensure_metrics_loopback
 ensure_lapi_credentials
 ensure_journal_feed
 
 cd "${REMOTE_DIR}/compose"
 docker compose --env-file ../.env --profile crowdsec up -d crowdsec
+# Bind-mounted config edits are invisible to compose; restart to apply them.
+[[ "${CROWDSEC_CONFIG_CHANGED:-0}" == "1" ]] && docker restart crowdsec >/dev/null
 
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   if docker exec crowdsec cscli lapi status >/dev/null 2>&1; then
