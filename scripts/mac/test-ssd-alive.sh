@@ -246,8 +246,8 @@ grep -q 'echo 0 > /sys%p/queue/read_ahead_kb' "$PROJECT_DIR/host/udev/99-pi-gate
 ok "udev jmicron"
 
 grep -q 'ssd-alive.sh' "$PROJECT_DIR/scripts/pi/install-privileged-scripts.sh" || die "priv ssd-alive yok"
-grep -q 'grafana' "$PROJECT_DIR/scripts/lib/telegram-panels.py" \
-  || die "telegram-panels grafana yok"
+grep -q 'grafana' "$PROJECT_DIR/scripts/lib/panel-links.py" \
+  || die "panel-links grafana yok"
 grep -q 'name: menu' "$PROJECT_DIR/config/openbot/fleet/skills/menu/SKILL.md" \
   || die "menu skill name=menu yok"
 grep -q 'Heimdall' "$PROJECT_DIR/config/openbot/fleet/jarvis.md" \
@@ -262,24 +262,16 @@ grep -q 'heal-openbot-fleet.sh' "$PROJECT_DIR/scripts/pi/post-deploy-code.sh" \
   || die "code deploy openbot heal yok"
 ok "openbot heal wired into code deploy"
 PANEL_PROTOCOL='' ENABLE_TLS=true LAN_DOMAIN=home PI_STATIC_IP=192.168.1.50 \
-  python3 "$PROJECT_DIR/scripts/lib/telegram-panels.py" panels_json \
+  python3 "$PROJECT_DIR/scripts/lib/panel-links.py" panels_json \
   | grep -q 'https://gateway.home' \
-  || die "telegram-panels home URL https olmali (ENABLE_TLS)"
+  || die "panel-links home URL https olmali (ENABLE_TLS)"
 PANEL_PROTOCOL='' ENABLE_TLS=true LAN_DOMAIN=home PI_STATIC_IP=192.168.1.50 \
-  python3 "$PROJECT_DIR/scripts/lib/telegram-panels.py" self_check \
-  || die "telegram-panels self_check fail"
-PANEL_PROTOCOL='' ENABLE_TLS=true LAN_DOMAIN=home PI_STATIC_IP=192.168.1.50 \
-  python3 "$PROJECT_DIR/scripts/lib/telegram-panels.py" use_reply_keyboard \
-  | grep -qx '0' \
-  || die "telegram-panels reply keyboard kaldirildi (0 beklenir)"
+  python3 "$PROJECT_DIR/scripts/lib/panel-links.py" self_check \
+  || die "panel-links self_check fail"
 grep -q 'p/grafana' "$PROJECT_DIR/scripts/pi/setup-caddy-lan-ip.sh" \
   || die "caddy-lan-ip grafana path yok"
 grep -q 'p/grafana' "$PROJECT_DIR/scripts/pi/setup-tailscale-serve.sh" \
   || die "tailscale-serve grafana path yok"
-[[ ! -f "$PROJECT_DIR/scripts/pi/telegram-bot.sh" ]] \
-  || die "telegram-bot.sh silinmeli"
-[[ ! -f "$PROJECT_DIR/scripts/pi/setup-telegram-bot.sh" ]] \
-  || die "setup-telegram-bot.sh silinmeli"
 grep -q 'heal-openbot-fleet.sh' "$PROJECT_DIR/scripts/pi/post-deploy.sh" \
   || die "post-deploy openbot heal yok"
 # ENV.md: single TELEGRAM_CHAT_ID row

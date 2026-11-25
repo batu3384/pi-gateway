@@ -69,7 +69,7 @@ SCRIPTS=(
   scripts/pi/jarvis-snapshot.sh
   scripts/pi/jarvis-health-brief.sh
   scripts/pi/gateway-status.sh
-  scripts/pi/telegram-ops.sh
+  scripts/pi/ops-report.sh
   scripts/pi/restart-monitoring-stack.sh
   scripts/lib/ops-broker.py
   scripts/pi/pi-gateway-ops
@@ -87,7 +87,7 @@ SCRIPTS=(
   scripts/lib/ensure-data-symlink.sh
   scripts/lib/containerd-root.sh
   scripts/lib/crowdsec-journal-feed.py
-  scripts/lib/telegram-panels.py
+  scripts/lib/panel-links.py
   scripts/pi/ssd-fsck.sh
   scripts/pi/ssd-health.sh
   scripts/pi/prune-sd-space.sh

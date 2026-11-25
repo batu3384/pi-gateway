@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Telegram panel menu — URL builder + keyboard (CLI only).
+"""Panel links — URL builder + keyboard (CLI only).
 
 Callers: scripts/lib/notify.sh (alert panel links), smoke and contract tests
 
@@ -136,34 +136,6 @@ def _pick_url(panel: dict[str, Any], mode: str) -> str:
     return str(panel.get("button") or "")
 
 
-def inline_keyboard(panels: list[dict[str, Any]], mode: str = "all") -> dict[str, Any]:
-    """Modern compact layout: hero button on row 1, 2-column grid below."""
-    buttons: list[tuple[str, dict[str, str]]] = []
-    for p in panels:
-        url = _pick_url(p, mode)
-        if not url:
-            continue
-        buttons.append((str(p.get("id") or ""), {"text": p["label"], "url": url}))
-
-    rows: list[list[dict[str, str]]] = []
-    if not buttons:
-        return {"inline_keyboard": rows}
-
-    start_idx = 0
-    if buttons[0][0] == "gateway":
-        rows.append([buttons[0][1]])
-        start_idx = 1
-
-    pair: list[dict[str, str]] = []
-    for _, btn in buttons[start_idx:]:
-        pair.append(btn)
-        if len(pair) == 2:
-            rows.append(pair)
-            pair = []
-    if pair:
-        rows.append(pair)
-    return {"inline_keyboard": rows}
-
 
 def html_links(panels: list[dict[str, Any]], mode: str = "button") -> str:
     lines: list[str] = []
@@ -257,29 +229,22 @@ def self_check() -> int:
                 if ":8080" in url or ":20211" in url:
                     if "/p/" not in url:
                         bad.append(f"{p['id']}.{key} raw admin port → {url}")
-    kb = inline_keyboard(panels, "all")
-    if not kb.get("inline_keyboard") or any(len(row) > 2 for row in kb["inline_keyboard"]):
-        bad.append("invalid keyboard grid")
     if bad:
         print("FAIL:", "; ".join(bad), file=sys.stderr)
         return 1
-    print(f"OK: mode={mode}; {len(panels)} active panels; compact grid")
+    print(f"OK: mode={mode}; {len(panels)} active panels")
     return 0
 
 
 def main() -> None:
-    mode = sys.argv[1] if len(sys.argv) > 1 else "keyboard"
+    mode = sys.argv[1] if len(sys.argv) > 1 else "panels_json"
     sub = sys.argv[2] if len(sys.argv) > 2 else "all"
     if mode == "self_check":
         raise SystemExit(self_check())
     if mode == "probe":
         raise SystemExit(probe_panels())
     panels = panel_urls()
-    if mode == "keyboard":
-        print(json.dumps(inline_keyboard(panels, sub), ensure_ascii=False))
-    elif mode == "reply_keyboard":
-        print("{}")
-    elif mode == "html":
+    if mode == "html":
         print(html_links(panels, sub if sub != "all" else "button"))
     elif mode == "text":
         print(menu_text(panels, sub))
@@ -293,10 +258,6 @@ def main() -> None:
         if not match:
             raise SystemExit(f"unknown panel: {pid}")
         print(match.get("button") or match.get("home") or match.get("remote") or "")
-    elif mode == "use_reply_keyboard":
-        print("0")
-    elif mode == "menu_webapp_url":
-        print("")
     else:
         raise SystemExit(f"unknown mode: {mode}")
 

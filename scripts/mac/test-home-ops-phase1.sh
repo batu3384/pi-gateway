@@ -11,8 +11,8 @@ health="$ROOT/scripts/pi/health-check.sh"
 grep -q 'notify.sh' "$health" || die "health-check notify yok"
 ok "health-dns çift kesildi + Jarvis notify"
 
-grep -q 'Ana' "$ROOT/scripts/lib/telegram-panels.py" || die "TR Ana etiket yok"
-grep -q 'Grafikler' "$ROOT/scripts/lib/telegram-panels.py" || die "TR Grafikler yok"
+grep -q 'Ana' "$ROOT/scripts/lib/panel-links.py" || die "TR Ana etiket yok"
+grep -q 'Grafikler' "$ROOT/scripts/lib/panel-links.py" || die "TR Grafikler yok"
 ok "durum karti + TR menu"
 
 python3 "$ROOT/scripts/lib/gateway-probes.py" --self-check || die "gateway-probes"

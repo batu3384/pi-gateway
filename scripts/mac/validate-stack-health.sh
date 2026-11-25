@@ -209,7 +209,7 @@ grep -A15 '_ssd_only=1' "$sd_health" | grep -q 'ssd-health-fail|usb-ssd-disconne
 if grep -A15 '_ssd_only=1' "$sd_health" | grep -q 'kernel-io-errors'; then
   die "check-sd-health _ssd_only mmcblk SD kernel-io-errors hatasini yutuyor"
 fi
-ok "check-sd-health SSD I/O SD-kart telegrami degil (mmcblk SD hatasi gizlenmez)"
+ok "check-sd-health: SSD I/O errors are not reported as SD-card errors (mmcblk errors stay visible)"
 
 grep -q '__CADDY_BASIC_AUTH__' "$PROJECT_DIR/config/caddy/Caddyfile.template" \
   && grep -A3 'http://gateway\.__LAN_DOMAIN__' "$PROJECT_DIR/config/caddy/Caddyfile.template" | grep -q '__CADDY_BASIC_AUTH__' \
@@ -370,8 +370,8 @@ grep -q "NTFPRCS_INCLUDED_SECTIONS" "$PROJECT_DIR/scripts/pi/setup-netalertx.sh"
   || die "watchdog.sh silinmeli"
 [[ -f "$PROJECT_DIR/scripts/pi/netalert-new-device-notify.sh" ]] \
   || die "netalert-new-device-notify.sh yok"
-grep -q 'panel_url' "$PROJECT_DIR/scripts/lib/telegram-panels.py" \
-  || die "telegram-panels panel_url yok"
+grep -q 'panel_url' "$PROJECT_DIR/scripts/lib/panel-links.py" \
+  || die "panel-links panel_url yok"
 python3 "$PROJECT_DIR/scripts/lib/netalert-devices.py" --self-check \
   || die "netalert-devices self-check fail"
 grep 'LOADED_PLUGINS' "$compose" | grep -q 'TELEGRAM' \
