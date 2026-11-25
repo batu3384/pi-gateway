@@ -12,7 +12,7 @@ pages:
               - title: Gatus (Durum & SLO)
                 url: ${PANEL_PROTOCOL}://status.${LAN_DOMAIN}
                 check-url: http://gatus:8080/
-              - title: Gateway Durumu (JSON)
+              - title: Gateway Durumu
                 url: ${PANEL_PROTOCOL}://gateway.${LAN_DOMAIN}
                 check-url: http://gateway-state/state.json
               - title: Dozzle (Konteyner Logları)
