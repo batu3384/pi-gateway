@@ -178,6 +178,23 @@ remove_sudo_password_gate() {
   sudo rm -f "$file" && log "eski sudo PASSWD politikasi kaldirildi ($file)"
 }
 
+# Services inherit LANG=tr_TR.UTF-8 from /etc/locale.conf. Turkish case folding
+# (I/ı) breaks case-insensitive parsing in system tools — e.g. procps
+# "kill -s HUP" fails with EINVAL, so "systemctl reload docker" fails. Services
+# get a C ctype; messages stay localized and interactive sessions are untouched.
+set_service_ctype() {
+  local conf=/etc/systemd/system.conf.d/50-pi-gateway-locale.conf
+  local want=$'# Managed by pi-gateway (harden-host.sh)\n[Manager]\nDefaultEnvironment=LC_CTYPE=C.UTF-8\n'
+  if [[ "$(cat "$conf" 2>/dev/null)" != "${want%$'\n'}" ]]; then
+    sudo mkdir -p "${conf%/*}"
+    printf '%s' "$want" | sudo tee "$conf" >/dev/null
+    log "service LC_CTYPE=C.UTF-8 (system.conf.d)"
+  fi
+  # Runtime manager environment: applies to new service processes without a reexec.
+  systemctl show-environment 2>/dev/null | grep -qx 'LC_CTYPE=C.UTF-8' \
+    || sudo systemctl set-environment LC_CTYPE=C.UTF-8
+}
+
 main() {
   case "${1:---final}" in
     --prepare)
@@ -186,6 +203,7 @@ main() {
       harden_ssh_password || log "WARN: SSH harden atlandi"
       mask_headless_noise
       remove_sudo_password_gate
+      set_service_ctype
       log "Hazirlik sertlestirmesi tamamlandi"
       return 0
       ;;
@@ -201,6 +219,7 @@ main() {
   harden_ssh_password || log "WARN: SSH harden atlandi"
   mask_headless_noise
   remove_sudo_password_gate
+  set_service_ctype
   apply_kernel_and_nm_tuning
   tune_desktop_and_speedtest_cli
   # UFW post-deploy sonunda uygulanir (caddy-only kurallari ezilmesin)

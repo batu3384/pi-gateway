@@ -70,7 +70,10 @@ PY
 )"
   if [[ "$changed" == "1" ]]; then
     # SIGHUP reload: live-restore is a reloadable option, containers keep running.
-    run_root systemctl reload docker
+    # systemd signals dockerd directly; docker.service's "kill -s HUP" ExecReload
+    # fails under a Turkish LC_CTYPE (SIG/sig case folding).
+    run_root systemctl kill --kill-whom=main --signal=SIGHUP docker.service
+    sleep 2
     log "docker live-restore enabled (reload, no container restart)"
   fi
   [[ "$(timeout 10 docker info --format '{{.LiveRestoreEnabled}}' 2>/dev/null || true)" == "true" ]] \
