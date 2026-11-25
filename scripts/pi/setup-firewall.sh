@@ -70,9 +70,12 @@ tailscale_advertises_lan() {
 setup_ufw() {
   [[ "$ENABLE_UFW" == "true" ]] || { log "UFW atlandi (ENABLE_UFW=false)"; return 0; }
   log "UFW yapilandiriliyor (LAN: $LAN_SUBNET, mod: $UFW_ADMIN_EXPOSURE)"
-  sudo ufw default deny incoming
-  sudo ufw default allow outgoing
-  sudo ufw default deny routed
+  # "ufw default" reloads the whole ruleset (a DNS gap per call); only change what differs.
+  local defaults
+  defaults="$(sudo ufw status verbose 2>/dev/null | sed -n 's/^Default: //p')"
+  [[ "$defaults" == *"deny (incoming)"* ]] || sudo ufw default deny incoming
+  [[ "$defaults" == *"allow (outgoing)"* ]] || sudo ufw default allow outgoing
+  [[ "$defaults" == *"deny (routed)"* ]] || sudo ufw default deny routed
   ufw_reconcile mark
   sudo ufw allow from "$LAN_SUBNET" to any port 22 proto tcp comment 'pi-gateway ssh'
   sudo ufw allow from "$LAN_SUBNET" to any port 53 proto tcp comment 'pi-gateway dns'
@@ -186,7 +189,7 @@ setup_ufw() {
     log "Tailscale arayuzu yok — tailscale0 kurali eklenmedi"
   fi
   ufw_reconcile sweep
-  sudo ufw --force enable
+  sudo ufw status | grep -q '^Status: active' || sudo ufw --force enable
   sudo ufw status numbered
   log "UFW aktif"
 }
