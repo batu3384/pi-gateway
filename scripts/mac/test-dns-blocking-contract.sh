@@ -165,10 +165,8 @@ grep -q 'raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/' "$PROJEC
   || die "filter-lists.json HaGeZi guncel main raw URL yok"
 grep -q 'ADGUARD_CACHE_TTL_MIN=60' "$PROJECT_DIR/.env.example" \
   || die ".env.example ADGUARD_CACHE_TTL_MIN=60 yok"
-grep -q 'ADGUARD_CACHE_TTL_MIN:60' "$PROJECT_DIR/scripts/pi/ensure-dns-perf-profile.sh" \
-  || die "ensure-dns-perf ADGUARD_CACHE_TTL_MIN yok"
-grep -q 'ADGUARD_RATELIMIT:0' "$PROJECT_DIR/scripts/pi/ensure-dns-perf-profile.sh" \
-  || die "ensure-dns-perf ADGUARD_RATELIMIT yok"
+grep -q 'ADGUARD_CACHE_TTL_MIN:-60' "$PROJECT_DIR/scripts/pi/apply-adguard-dns.sh" \
+  || die "apply-adguard-dns ADGUARD_CACHE_TTL_MIN default yok"
 grep -q 'cache-min-ttl: 60' "$PROJECT_DIR/config/unbound/unbound.conf" \
   || die "unbound cache-min-ttl 60 degil"
 grep -q 'cache_ttl_min: 60' "$PROJECT_DIR/config/adguard/AdGuardHome.yaml.template" \
@@ -189,8 +187,8 @@ grep -q "disable_ipv6" "$PROJECT_DIR/scripts/pi/health-check.sh" \
   || die "health-check disable_ipv6 fail-closed yok"
 grep -q 'cache_clear (AAAA' "$PROJECT_DIR/scripts/pi/apply-adguard-dns.sh" \
   || die "apply-adguard-dns AAAA cache_clear yok"
-grep -q 'ADGUARD_AAAA_DISABLED:true' "$PROJECT_DIR/scripts/pi/ensure-dns-perf-profile.sh" \
-  || die "ensure-dns-perf ADGUARD_AAAA_DISABLED yok"
+grep -q 'ADGUARD_AAAA_DISABLED:-true' "$PROJECT_DIR/scripts/pi/apply-adguard-dns.sh" \
+  || die "apply-adguard-dns ADGUARD_AAAA_DISABLED default yok"
 grep -q 'ADGUARD_AAAA_DISABLED=true' "$PROJECT_DIR/.env.example" \
   || die ".env.example ADGUARD_AAAA_DISABLED yok"
 grep -q 'QTYPE_AAAA' "$PROJECT_DIR/scripts/lib/dns-dot-proxy.py" \
@@ -245,8 +243,8 @@ grep -q 'Restart=on-failure' "$PROJECT_DIR/host/systemd/pi-gateway-dns-fallback.
   || die "dns-fallback Restart=on-failure yok"
 grep -q 'Restart=no' "$PROJECT_DIR/host/systemd/pi-gateway-dns-fallback.service" \
   && die "dns-fallback Restart=no (crash :53 deligi)"
-grep -q 'DNS_HOST_FALLBACK:true' "$PROJECT_DIR/scripts/pi/ensure-dns-perf-profile.sh" \
-  || die "ensure-dns-perf DNS_HOST_FALLBACK pin yok"
+grep -q 'DNS_HOST_FALLBACK:-true' "$PROJECT_DIR/scripts/pi/dns-host-fallback.sh" \
+  || die "dns-host-fallback default kapali"
 grep -q 'MAX_INFLIGHT' "$PROJECT_DIR/scripts/lib/dns-dot-proxy.py" \
   || die "dns-dot-proxy inflight tavan yok"
 bash "$PROJECT_DIR/scripts/pi/dns-host-fallback.sh" --self-check \
@@ -644,8 +642,10 @@ grep -q 'notify_ssd_restored' "$PROJECT_DIR/scripts/pi/health-check.sh" \
   || die "health-check SSD recovery notify yok"
 grep -q 'apply-adguard-dns.sh' "$PROJECT_DIR/scripts/pi/adguard-tune.sh" \
   || die "adguard-tune apply-adguard-dns yok"
-grep -q 'ensure-dns-perf-profile.sh' "$PROJECT_DIR/scripts/pi/post-deploy-code.sh" \
-  || die "post-deploy-code ensure-dns-perf-profile yok"
+grep -q 'ensure-dns-perf-profile' "$PROJECT_DIR/scripts/pi/post-deploy-code.sh" \
+  && die "post-deploy-code still mutates the Pi .env (ensure-dns-perf-profile)"
+grep -q 'ADGUARD_ALLOW_AGGRESSIVE' "$PROJECT_DIR/scripts/mac/validate.sh" \
+  || die "validate aggressive profile guard yok"
 grep -q '_log_partial_errors' "$PROJECT_DIR/scripts/lib/quake-alert.py" \
   || die "quake partial log rate-limit yok"
 grep -q '_pi_home_script configure-adguard.sh' "$PROJECT_DIR/scripts/pi/ensure-adguard-blocking.sh" \

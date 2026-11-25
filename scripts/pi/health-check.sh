@@ -254,13 +254,16 @@ adguard_dns_ok() {
 }
 agh_dns_config_ok() {
   local base="$1" cookie="$2"
+  # Desired values go to python's environment (a prefix on the first pipeline
+  # element would only reach agh_dns_info).
+  agh_dns_info "$base" "$cookie" | \
   ADGUARD_BLOCKED_TTL="${ADGUARD_BLOCKED_TTL:-300}" \
   ADGUARD_RATELIMIT_SUBNET_IPV4="${ADGUARD_RATELIMIT_SUBNET_IPV4:-32}" \
   ADGUARD_RATELIMIT_SUBNET_IPV6="${ADGUARD_RATELIMIT_SUBNET_IPV6:-128}" \
   ADGUARD_UPSTREAM_TIMEOUT="${ADGUARD_UPSTREAM_TIMEOUT:-2}" \
   ADGUARD_CACHE_TTL_MIN="${ADGUARD_CACHE_TTL_MIN:-60}" \
   ADGUARD_AAAA_DISABLED="${ADGUARD_AAAA_DISABLED:-true}" \
-  agh_dns_info "$base" "$cookie" | python3 -c "
+  python3 -c "
 import json, os, sys
 d = json.load(sys.stdin)
 upstream = d.get('upstream_dns') or []

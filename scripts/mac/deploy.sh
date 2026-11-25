@@ -44,6 +44,8 @@ rsync -avz --delete --chmod=go-w \
   --exclude '__pycache__' \
   --exclude '*.pyc' \
   --exclude '.env' \
+  --include '.env.example' \
+  --exclude '.env.*' \
   --exclude 'data' \
   --exclude 'data.sd-degraded.bak*' \
   --filter 'protect data' \
