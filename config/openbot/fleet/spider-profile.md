@@ -5,4 +5,4 @@ Hedef rol:
 Kıdem:
 Olmaz:
 
-Bu satırlar boşken Spider ilan taramaz. Doldurmak Batuhan’a aittir.
+Bu satırlar boşken Spider ilan taramaz. Doldurmak __OWNER_NAME__’a aittir.
