@@ -93,13 +93,8 @@ ilk doğrulamadan sonra modem parolasını rotate edin.
 | `CANARY_DNS_WAIT_SEC` | `10` (`wait_dns_core` sonrası yastık; eski varsayılan 45). `wait-adguard-dns` zaten `MIN_FILTER_RULES` bekler. |
 | `UFW_ADMIN_EXPOSURE` | `full` or `caddy-only` |
 | `NOTIFY_BACKUP_OK` / `NOTIFY_DNS_WEEKLY_OK` / `NOTIFY_HERMES_UP_ON_RESTART` | `false`: rutin başarı/restart bildirimleri kapalı; yalnız gerçek hata ve kurtarmalar gönderilir |
-| `HERMES_TELEGRAM_TOOL_PROGRESS` | `off`: “terminale bakıyorum” bubble yok. Patch YAML’e `false` yazar (`off` string restart döngüsü). CLI `display.tool_progress` ayrı |
 | `NOTIFY_BOOT_MIN_DOWN_SEC` | `90`: kısa restart'larda “Sistem Başlatıldı” mesajını susturur |
-| `HERMES_MAX_WEB_SEARCHES` | `6` (19:00/23:00 bülten tavanı; sabah 3 kullanır) |
-| `HERMES_MAX_WEB_EXTRACTS` | `8` |
-| `HERMES_STALE_TIMEOUT_SEC` | `600`: `providers.zai.stale_timeout_seconds` (model id `glm-5.3` config set YASAK — walker `glm-5`/`3` yazar) |
 | Notify state | `/var/lib/pi-gateway/notify` (reboot-safe). Boot: `pi-gateway-boot-notify.service` + `last-alive` |
-| `HERMES_COMPRESS_TOKEN_CAP` | `96000`: compact/prune tavanı (GLM-5.3 %50≈500k hiç ateşlenmez). Akşam bülten ~71k sığar; sohbet yine sınırlı |
 | `CROWDSEC_BOUNCER_KEY` | Written automatically on first setup |
 
 ## SSD / storage
