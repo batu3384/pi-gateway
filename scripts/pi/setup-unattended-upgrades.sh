@@ -68,15 +68,19 @@ os.replace(tmp, path)
 print("1")
 PY
 )"
-  if [[ "$changed" == "1" ]]; then
+  [[ "$changed" == "1" ]] && log "daemon.json: live-restore=true"
+  live_restore() { timeout 10 docker info --format '{{.LiveRestoreEnabled}}' 2>/dev/null || true; }
+  if [[ "$(live_restore)" != "true" ]]; then
     # SIGHUP reload: live-restore is a reloadable option, containers keep running.
     # systemd signals dockerd directly; docker.service's "kill -s HUP" ExecReload
     # fails under a Turkish LC_CTYPE (SIG/sig case folding).
     run_root systemctl kill --kill-whom=main --signal=SIGHUP docker.service
-    sleep 2
-    log "docker live-restore enabled (reload, no container restart)"
+    for _ in 1 2 3 4 5; do
+      [[ "$(live_restore)" == "true" ]] && break
+      sleep 2
+    done
+    [[ "$(live_restore)" == "true" ]] || { log "ERROR: docker live-restore is not active"; exit 1; }
+    log "docker live-restore enabled (SIGHUP reload, no container restart)"
   fi
-  [[ "$(timeout 10 docker info --format '{{.LiveRestoreEnabled}}' 2>/dev/null || true)" == "true" ]] \
-    || { log "ERROR: docker live-restore is not active"; exit 1; }
 fi
 log "done"
