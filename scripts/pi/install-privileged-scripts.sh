@@ -215,31 +215,10 @@ fi
 
 log "OK root-owned lib: $LIB_DIR"
 
+# shellcheck source=../lib/systemd-units.sh
+source "${REMOTE_DIR}/scripts/lib/systemd-units.sh"
 install_unit() {
-  local unit="$1"
-  local src="${REMOTE_DIR}/host/systemd/${unit}"
-  local dst="/etc/systemd/system/${unit}"
-  local tmp owner
-  [[ -f "$src" ]] || {
-    log "HATA: unit yok — $src"
-    exit 1
-  }
-  owner="${SUDO_USER:-${USER:-pi}}"
-  if [[ "$owner" == "root" && "$REMOTE_DIR" =~ /home/([^/]+)/ ]]; then
-    owner="${BASH_REMATCH[1]}"
-  fi
-  tmp="$(mktemp)"
-  sed -e "s|/home/PI_USER/pi-gateway|${REMOTE_DIR}|g" \
-      -e "s|/home/PI_USER|/home/${owner}|g" \
-      -e "s|User=PI_USER|User=${owner}|g" \
-      -e "s|Group=PI_USER|Group=${owner}|g" \
-      -e "s|SocketGroup=PI_USER|SocketGroup=${owner}|g" \
-      -e "s|chown PI_USER:PI_USER|chown ${owner}:${owner}|g" \
-      -e "s|Environment=PI_USER=PI_USER|Environment=PI_USER=${owner}|g" \
-      -e "s|Environment=NOTIFY_OWNER=PI_USER|Environment=NOTIFY_OWNER=${owner}|g" \
-      "$src" >"$tmp"
-  run_root install -o root -g root -m 644 "$tmp" "$dst"
-  rm -f "$tmp"
+  pg_install_unit "$1" "$REMOTE_DIR" || { log "HATA: unit kurulamadi — $1"; exit 1; }
 }
 
 for unit in \

@@ -2,19 +2,13 @@
 # AdGuard filtre yenileme timer kurulumu (idempotent)
 set -euo pipefail
 REMOTE_DIR="${REMOTE_DIR:-/home/${USER}/pi-gateway}"
-USER_NAME="${PI_USER:-${SUDO_USER:-${USER:-pi}}}"
-[[ "$USER_NAME" == "root" && "$REMOTE_DIR" =~ /home/([^/]+)/ ]] && USER_NAME="${BASH_REMATCH[1]}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/systemd-units.sh
+source "$SCRIPT_DIR/../lib/systemd-units.sh"
 
 install_unit() {
-  local unit="$1"
-  local src="$REMOTE_DIR/host/systemd/$unit"
-  local dst="/etc/systemd/system/$unit"
-  [[ -f "$src" ]] || return 0
-  sed -e "s|/home/PI_USER/pi-gateway|${REMOTE_DIR}|g" \
-      -e "s|/home/PI_USER|/home/${USER_NAME}|g" \
-      -e "s|User=PI_USER|User=${USER_NAME}|g" \
-      -e "s|Group=PI_USER|Group=${USER_NAME}|g" \
-      "$src" | sudo tee "$dst" >/dev/null
+  [[ -f "$REMOTE_DIR/host/systemd/$1" ]] || return 0
+  pg_install_unit "$1" "$REMOTE_DIR"
 }
 
 for unit in \
