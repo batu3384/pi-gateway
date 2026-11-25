@@ -2,7 +2,7 @@
 
 Status legend: **Done** | **Now** | **Next** | **Later**
 
-Tracked work lives here and in [GitHub Issues](https://github.com/batu3384/pi-gateway/issues). Security: [Security](../../wiki/Security.md) / [Security Advisories](https://github.com/batu3384/pi-gateway/security/advisories).
+Tracked work lives here and in [GitHub Issues](https://github.com/batu3384/pi-gateway/issues). Security: [Security](security.md) / [Security Advisories](https://github.com/batu3384/pi-gateway/security/advisories).
 
 > Milestones only — not a feature wishlist.
 
@@ -11,7 +11,7 @@ Tracked work lives here and in [GitHub Issues](https://github.com/batu3384/pi-ga
 | Item | Status | Notes |
 |------|--------|-------|
 | JMicron SSD hardware stability | Now | `152d:0583` enumerate flaps; software FSM hardened Aug 2026 — ASMedia enclosure or USB2/power still ops decision |
-| Wiki sync from `wiki/` | Now | `scripts/sync-wiki.sh`; source in repo |
+| Wiki generated from `docs/` | Done | `scripts/sync-wiki.sh` + `scripts/lib/wiki-build.py` |
 | Offsite backup SLA monitoring | Done | `make backup-pull`, local backup SLO, restic 0.19.1 pin |
 
 ## Next

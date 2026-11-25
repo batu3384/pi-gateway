@@ -8,3 +8,4 @@
 5. Deploy only committed code: `make deploy-code` (code) or `make deploy` (full). `make rollback` restores the previous release.
 6. Record architectural decisions as ADRs in `docs/adr/`.
 7. Documentation is written in English; agent prompts under `config/openbot/` stay in Turkish (they address the operator).
+8. The GitHub Wiki is generated from `README.md` and `docs/` (`scripts/sync-wiki.sh`); never edit wiki pages directly.

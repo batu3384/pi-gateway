@@ -11,7 +11,7 @@
 | Layer | Component |
 |-------|-----------|
 | Network | UFW (LAN-scoped) |
-| Threat | CrowdSec + UFW sync / bouncer (sole SSH ban — fail2ban yok; CrowdSec/timer down ise UFW yine LAN kısıtlar ama auto-ban yok) |
+| Threat | CrowdSec + UFW sync / bouncer (the only SSH ban mechanism — no fail2ban; if CrowdSec or its timer is down UFW still restricts to the LAN but nothing is banned automatically) |
 | Application | Unified or per-service passwords (Caddy, AdGuard, Dozzle, Grafana, NetAlertX) |
 | DNS | AdGuard filters + Unbound (DoT `:853` + DNSSEC) |
 | Remote | Tailscale (optional) |

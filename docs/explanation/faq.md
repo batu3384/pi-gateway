@@ -18,7 +18,7 @@ Often **no** for 24/7 (`152d:0583`). Software recovery helps; ASMedia adapter is
 
 ## Where are secrets?
 
-`.env` on Pi and Mac clone — **never committed**. See [Security](../../wiki/Security.md).
+`.env` on Pi and Mac clone — **never committed**. See [Security](security.md).
 
 ## How do I update the stack?
 
