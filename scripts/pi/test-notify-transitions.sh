@@ -43,10 +43,10 @@ ok "recover"
 NOTIFY_REPEAT_SEC=3600
 export TELEGRAM_BOT_TOKEN=test-token TELEGRAM_CHAT_ID=test-chat
 notify_send_message() { return 1; }
-notify_telegram "Başarısız gönderim" "" "send-fail" || true
+notify_message "Başarısız gönderim" "" "send-fail" || true
 [[ ! -f "${NOTIFY_STATE_DIR}/send-fail" ]] || fail "başarısız gönderim cooldown tüketti"
 notify_send_message() { return 0; }
-notify_telegram "Başarılı gönderim" "" "send-fail"
+notify_message "Başarılı gönderim" "" "send-fail"
 [[ -f "${NOTIFY_STATE_DIR}/send-fail" ]] || fail "başarılı gönderim cooldown yazmadı"
 unset -f notify_send_message
 ok "send-failure cooldown"

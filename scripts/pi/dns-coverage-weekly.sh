@@ -52,5 +52,5 @@ if [[ "$status" == "ok" && "${NOTIFY_DNS_WEEKLY_OK:-false}" != "true" ]]; then
 fi
 
 body="$(notify_html_alert "$detail" "$action")"
-notify_telegram "📋 Haftalık DNS Kapsam" "$body" "dns-weekly-report" "HTML" || true
+notify_message "📋 Haftalık DNS Kapsam" "$body" "dns-weekly-report" "HTML" || true
 log "OK"

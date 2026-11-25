@@ -407,7 +407,7 @@ notify_send_message() {
   openbot_notify_send "$text" "$parse_mode"
 }
 
-notify_telegram() {
+notify_message() {
   local title="$1"
   local body="${2:-}"
   local key="${3:-alert}"
@@ -592,7 +592,7 @@ notify_container_restart_ok() {
 
 notify_crowdsec_diary() {
   local body="$1"
-  notify_telegram "🛡️ Gece Saldırı Defteri" "$(notify_escape_html "$body")" "crowdsec-diary" "HTML"
+  notify_message "🛡️ Gece Saldırı Defteri" "$(notify_escape_html "$body")" "crowdsec-diary" "HTML"
 }
 
 notify_backup_ok() {
@@ -600,7 +600,7 @@ notify_backup_ok() {
   local body
   body="$(notify_html_alert "Son başarılı yedek zaman damgası: ${stamp}.")"
   notify_state_clear "restic-fail" 2>/dev/null || true
-  notify_telegram "✅ Yedekleme Tamamlandı" "$body" "restic-ok" "HTML"
+  notify_message "✅ Yedekleme Tamamlandı" "$body" "restic-ok" "HTML"
 }
 
 notify_backup_fail() {
@@ -961,5 +961,5 @@ notify_test() {
   local gateway body
   gateway="$(panel_url gateway)"
   body="$(notify_html_alert "Bildirim kanalı ve servisler aktif." "" "Durum: $(notify_escape_html "$gateway")")"
-  notify_telegram "✅ Bildirim Testi" "$body" "test-once" "HTML"
+  notify_message "✅ Bildirim Testi" "$body" "test-once" "HTML"
 }
