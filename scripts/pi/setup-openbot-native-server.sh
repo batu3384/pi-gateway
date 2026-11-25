@@ -16,11 +16,6 @@ die() { log "HATA: $*"; exit 1; }
 [[ "${EUID}" -eq 0 ]] && die "sudo ile değil, ${OPENBOT_USER} olarak çalıştır; script içinde sudo kullanır"
 id "$OPENBOT_USER" >/dev/null 2>&1 || die "kullanıcı yok: $OPENBOT_USER"
 
-if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx openbot; then
-  log "Docker OpenBot hâlâ var — önce remove-openbot-docker.sh"
-  REMOTE_DIR="$REMOTE_DIR" bash "${SCRIPT_DIR}/remove-openbot-docker.sh"
-fi
-
 if ! command -v openbot >/dev/null 2>&1; then
   log "Native OpenBot kuruluyor (arm64, kullanıcı=$OPENBOT_USER)"
   # Download completely before running: a truncated pipe must never execute half a script.
@@ -96,9 +91,10 @@ sudo systemctl enable --now openbot.service
 sleep 8
 sudo openbot status 2>/dev/null | head -20 || true
 
-REMOTE_DIR="$REMOTE_DIR" OPENBOT_DATA_ROOT="$OPENBOT_DATA_ROOT" \
-  bash "${SCRIPT_DIR}/setup-openbot-jarvis-migration.sh" \
-  || log "WARN: jarvis migration atlandı (ilk kurulumda önce openbot login + setup-openbot-fleet.sh)"
+if [[ -f "${OPENBOT_ZAI_ENV:-/mnt/ssd/openbot/zai.env}" ]]; then
+  REMOTE_DIR="$REMOTE_DIR" bash "${SCRIPT_DIR}/setup-openbot-zai-jarvis.sh" \
+    || log "WARN: Jarvis model setup skipped (run after openbot login + setup-openbot-fleet.sh)"
+fi
 REMOTE_DIR="$REMOTE_DIR" bash "${SCRIPT_DIR}/setup-openbot-jarvis-automation.sh" \
   || log "WARN: jarvis automation atlandı (setup-openbot-fleet.sh sonrası tekrarlayın)"
 REMOTE_DIR="$REMOTE_DIR" bash "${SCRIPT_DIR}/repair-openbot-provider-runtimes.sh" \

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# NetAlertX app.db — host (Hermes cron) okuma izni.
+# NetAlertX app.db — host (netalert-new-device-notify / Jarvis) okuma izni.
 # Kök neden: container PGID=host grubu (.env NETALERTX_GID); chown 20211:host.
 set -euo pipefail
 REMOTE_DIR="${REMOTE_DIR:-/home/${USER}/pi-gateway}"

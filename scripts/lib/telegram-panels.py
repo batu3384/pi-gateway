@@ -54,9 +54,6 @@ def active_panels() -> list[tuple[str, str, str, str, int]]:
     return items
 
 
-def hermes_owns_inbox() -> bool:
-    return False
-
 
 def _run(cmd: list[str]) -> str:
     try:
@@ -296,8 +293,6 @@ def main() -> None:
         if not match:
             raise SystemExit(f"unknown panel: {pid}")
         print(match.get("button") or match.get("home") or match.get("remote") or "")
-    elif mode == "hermes_owns_inbox":
-        print("1" if hermes_owns_inbox() else "0")
     elif mode == "use_reply_keyboard":
         print("0")
     elif mode == "menu_webapp_url":

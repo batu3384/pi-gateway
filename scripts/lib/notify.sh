@@ -702,25 +702,6 @@ notify_slo_backup_ok() {
     "Yedek ve geri yükleme denemesi yeniden izin verilen aralıkta." "HTML"
 }
 
-notify_slo_ops() {
-  local host="$1"
-  local details="${2:-}"
-  local body esc_details
-  esc_details="$(notify_escape_html "$details")"
-  body="$(notify_html_alert \
-    "Bakım ve otomasyon kontrollerinden biri beklenen zamanda tamamlanmadı." \
-    "• Ayrıntı: ${esc_details}
-• İlgili zamanlayıcı ve servis günlüklerini kontrol edin.")"
-  notify_send_with_transition \
-    "health-slo-ops" "fail" "⚠️ Operasyon Kontrolü Gecikti" "$body" "HTML"
-}
-
-notify_slo_ops_ok() {
-  notify_send_with_transition \
-    "health-slo-ops" "ok" "✅ Operasyon Kontrolleri Güncel" \
-    "Önceki bakım ve otomasyon gecikmesi sona erdi." "HTML"
-}
-
 notify_disk_warn() {
   local mount="$1"
   local detail="$2"

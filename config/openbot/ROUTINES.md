@@ -3,7 +3,6 @@
 Kurulum:
 
 ```bash
-bash ~/pi-gateway/scripts/pi/remove-openbot-docker.sh
 bash ~/pi-gateway/scripts/pi/setup-openbot-native-server.sh
 # Gerekirse: sudo openbot login
 ```
