@@ -133,7 +133,6 @@ setup_ufw() {
   sudo ufw allow from "$LAN_SUBNET" to any port 53 proto udp comment 'pi-gateway dns'
   # IPv6 DNS (ULA + istege bagli GUA LAN prefix + eth0 IPv6 GUA rotasyon korumasi)
   delete_ufw_rules_matching 'pi-gateway dns6'
-  delete_ufw_rules_matching 'pi-gateway dns6-gua'
   delete_ufw_rules_matching 'pi-gateway dot-reject'
   ula_net=""
   if [[ -n "${PI_IPV6_ULA:-}" ]]; then
@@ -153,12 +152,10 @@ setup_ufw() {
     sudo ufw reject from "$LAN_IPV6_CIDR" to any port 853 proto udp comment 'pi-gateway dot-reject'
     log "IPv6 DNS LAN: $LAN_IPV6_CIDR"
   else
-    # eth0 global GUA /64 (SLAAC LAN) — ISP prefix rotasyonunda kopmamak icin arayuz-kapsamli 2000::/3
-    sudo ufw allow in on "${PI_INTERFACE:-eth0}" proto tcp from 2000::/3 to any port 53 comment 'pi-gateway dns6-gua'
-    sudo ufw allow in on "${PI_INTERFACE:-eth0}" proto udp from 2000::/3 to any port 53 comment 'pi-gateway dns6-gua'
-    sudo ufw reject in on "${PI_INTERFACE:-eth0}" proto tcp from 2000::/3 to any port 853 comment 'pi-gateway dot-reject'
-    sudo ufw reject in on "${PI_INTERFACE:-eth0}" proto udp from 2000::/3 to any port 853 comment 'pi-gateway dot-reject'
-    log "IPv6 DNS GUA LAN (${PI_INTERFACE:-eth0} 2000::/3)"
+    # Only the LAN's current global /64(s) — not all of 2000::/3. Prefix rotation is
+    # followed by pi-gateway-dns6-firewall.timer (rules added before stale ones go).
+    REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/sync-ipv6-dns-firewall.sh" \
+      || log "WARN: IPv6 GUA DNS rules not synced"
   fi
   sudo ufw allow from fe80::/10 to any port 53 proto udp comment 'pi-gateway dns6'
   sudo ufw allow from fe80::/10 to any port 53 proto tcp comment 'pi-gateway dns6'
