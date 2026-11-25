@@ -34,6 +34,7 @@ SCRIPTS=(
   scripts/lib/env-file.sh
   scripts/lib/unified-login.sh
   scripts/lib/modem_inventory.py
+  scripts/lib/ufw-reconcile.py
   scripts/lib/ssd-alive.sh
   scripts/lib/ssd-usb-metrics.py
   scripts/lib/zte-h3600p.py
