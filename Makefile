@@ -13,7 +13,7 @@ override PI_USER := $(or $(strip $(PI_USER)),pi)
 override REMOTE_DIR := $(or $(strip $(REMOTE_DIR)),/home/$(PI_USER)/pi-gateway)
 PI_SSH_HOST ?= $(if $(strip $(PI_DEPLOY_HOST)),$(strip $(PI_DEPLOY_HOST)),$(if $(strip $(PI_HOST)),$(strip $(PI_HOST)),$(strip $(PI_STATIC_IP))))
 
-.PHONY: setup validate test render deploy deploy-code deploy-fast install discover mac-dns mac-dns-clear dns-fallback harden status dns-test test-remote telegram-test backup-pull backup-cron backup-restore-drill restore-check verify-data config-drift pi-access pi-open trust-ca tls-certs firewall sync-configs docker-ssd ssd-fsck ssd-fsck-run check-pi-env doctor diagnose-remote diagnose-dns audit-dns remediate-dns suggest-ad-sniper modem-inventory diagnose-video rollout-dns-wait adguard-tune recover-stack chaos-drill tailscale-acl tailscale-dns
+.PHONY: setup validate test render deploy deploy-code rollback releases install discover mac-dns mac-dns-clear dns-fallback harden status dns-test test-remote telegram-test backup-pull backup-cron backup-restore-drill restore-check verify-data config-drift pi-access pi-open trust-ca tls-certs firewall sync-configs docker-ssd ssd-fsck ssd-fsck-run check-pi-env doctor diagnose-remote diagnose-dns audit-dns remediate-dns suggest-ad-sniper modem-inventory diagnose-video rollout-dns-wait adguard-tune recover-stack chaos-drill tailscale-acl tailscale-dns
 
 check-pi-env:
 	@test -n "$(PI_SSH_HOST)" || (echo "PI_STATIC_IP or PI_DEPLOY_HOST required — edit .env or run make discover" && exit 1)
@@ -45,9 +45,12 @@ deploy:
 deploy-code:
 	@DEPLOY_MODE=code ./scripts/mac/deploy.sh
 
-deploy-fast:
-	@chmod +x scripts/mac/deploy-fast.sh 2>/dev/null || true
-	@./scripts/mac/deploy-fast.sh
+# Restore the code snapshot taken before the last deploy (RELEASE=<name> for an older one).
+rollback: check-pi-env
+	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/deploy-release.sh" rollback $(RELEASE)'
+
+releases: check-pi-env
+	@ssh "$(PI_USER)@$(PI_SSH_HOST)" 'REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/deploy-release.sh" list'
 
 sync-configs:
 	@chmod +x scripts/mac/sync-rendered-configs.sh 2>/dev/null || true
@@ -145,29 +148,19 @@ diagnose-video: check-pi-env
 	@test -n "$(VIDEO_TEST_IP)" || (echo "VIDEO_TEST_IP gerekli (ornek: 192.168.1.x)" && exit 1)
 	@ssh "$(PI_USER)@$(PI_SSH_HOST)" 'REMOTE_DIR="$(REMOTE_DIR)" VIDEO_TEST_IP="$(VIDEO_TEST_IP)" bash "$(REMOTE_DIR)/scripts/pi/diagnose-video-path.sh"'
 
-rollout-dns-wait: check-pi-env
-	@rsync -az scripts/pi/wait-dns-rollout.sh scripts/pi/audit-dns-coverage.sh "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/scripts/pi/"
+rollout-dns-wait: deploy-code
 	@ssh "$(PI_USER)@$(PI_SSH_HOST)" 'chmod +x "$(REMOTE_DIR)/scripts/pi/wait-dns-rollout.sh" && REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/wait-dns-rollout.sh"'
 
-adguard-tune: check-pi-env
-	@rsync -az --exclude 'AdGuardHome.yaml' config/adguard/ "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/config/adguard/"
-	@rsync -az config/unbound/unbound.conf "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/config/unbound/unbound.conf"
-	@rsync -az scripts/lib/dhcp-dns-offer.sh scripts/lib/env-file.sh scripts/lib/adguard-api.sh scripts/lib/adguard-filters.py scripts/lib/modem_inventory.py scripts/lib/netalert-devices.py scripts/lib/unbound-dnssec.sh scripts/lib/adguard-metrics.py scripts/lib/stack-health.sh scripts/lib/ssd-alive.sh scripts/lib/zte-h3600p.py scripts/lib/gateway-probes.py scripts/lib/ssd-usb-metrics.py scripts/lib/notify.sh scripts/lib/openbot-notify.sh scripts/lib/openbot-paths.sh "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/scripts/lib/"
-	@rsync -az scripts/pi/apply-adguard-dns.sh scripts/pi/apply-adguard-filters.sh scripts/pi/diagnose-dns-bypass.sh scripts/pi/audit-dns-coverage.sh scripts/pi/sync-modem-inventory.sh scripts/pi/diagnose-video-path.sh scripts/pi/ensure-adguard-blocking.sh scripts/pi/ensure-ipv6-ula.sh scripts/pi/setup-rdnss-ra.sh scripts/pi/observe-rdnss-ra.sh scripts/pi/setup-adguard-timers.sh scripts/pi/setup-firewall.sh scripts/pi/health-check.sh scripts/pi/wait-dns-rollout.sh scripts/pi/canary-compose-update.sh scripts/pi/export-adguard-metrics.sh scripts/pi/export-gateway-state.sh scripts/pi/push-slo-heartbeat.sh scripts/pi/jarvis-send.sh scripts/pi/adguard-tune.sh "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/scripts/pi/"
-	@rsync -az host/systemd/pi-gateway-adguard-filters.service host/systemd/pi-gateway-adguard-filters.timer host/systemd/pi-gateway-adguard-filters-failure.service host/systemd/pi-gateway-ipv6-ula.service host/systemd/pi-gateway-modem-inventory.service host/systemd/pi-gateway-modem-inventory.timer "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/host/systemd/"
+adguard-tune: deploy-code
 	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'chmod +x "$(REMOTE_DIR)/scripts/lib/dhcp-dns-offer.sh" "$(REMOTE_DIR)/scripts/pi/"*.sh && REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/adguard-tune.sh"'
 
 recover-stack: check-pi-env
 	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/recover-stack.sh"'
 
-ssd-fsck: check-pi-env
-	@rsync -az scripts/pi/ssd-fsck.sh scripts/pi/repair-adguard-bbolt.sh "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/scripts/pi/"
-	@rsync -az scripts/lib/ssd-alive.sh "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/scripts/lib/ssd-alive.sh"
+ssd-fsck: deploy-code
 	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'chmod +x "$(REMOTE_DIR)/scripts/pi/ssd-fsck.sh" "$(REMOTE_DIR)/scripts/pi/repair-adguard-bbolt.sh" && REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/ssd-fsck.sh" --check || true'
 
-ssd-fsck-run: check-pi-env
-	@rsync -az scripts/pi/ssd-fsck.sh scripts/pi/repair-adguard-bbolt.sh scripts/pi/repair-post-ssd-recovery.sh scripts/pi/ssd-health.sh scripts/pi/health-check.sh "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/scripts/pi/"
-	@rsync -az scripts/lib/ssd-alive.sh "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/scripts/lib/ssd-alive.sh"
+ssd-fsck-run: deploy-code
 	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'chmod +x "$(REMOTE_DIR)/scripts/pi/ssd-fsck.sh" && REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/ssd-fsck.sh" --run --force'
 
 chaos-drill: check-pi-env
@@ -176,9 +169,7 @@ chaos-drill: check-pi-env
 firewall: check-pi-env
 	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/setup-firewall.sh"'
 
-docker-ssd: check-pi-env
-	@rsync -az scripts/lib/containerd-root.sh scripts/lib/env-file.sh scripts/lib/compose-profiles.sh "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/scripts/lib/"
-	@scp scripts/pi/setup-docker-ssd.sh "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/scripts/pi/setup-docker-ssd.sh"
+docker-ssd: deploy-code
 	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/setup-docker-ssd.sh"'
 
 tailscale-acl: check-pi-env
@@ -186,7 +177,6 @@ tailscale-acl: check-pi-env
 	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/setup-tailscale-acl.sh"'
 
 # Global NS=Pi 100.x + Override. Requires TAILSCALE_API_KEY=tskey-api-… in Pi .env
-tailscale-dns: check-pi-env
-	@rsync -az scripts/pi/setup-tailscale-dns.sh "$(PI_USER)@$(PI_SSH_HOST):$(REMOTE_DIR)/scripts/pi/"
+tailscale-dns: deploy-code
 	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'chmod +x "$(REMOTE_DIR)/scripts/pi/setup-tailscale-dns.sh" && REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/setup-tailscale-dns.sh"'
 	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/setup-tailscale-acl.sh"'

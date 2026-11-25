@@ -1,0 +1,23 @@
+# rsync filter shared by deploy (Mac -> Pi) and Pi-local release snapshots/rollback.
+# Excluded paths are Pi-local state or secrets and are never overwritten or deleted.
+- .git
+- __pycache__
+- *.pyc
+- .env
++ .env.example
+- .env.*
+- data
+- data.sd-degraded.bak*
+P data
+P data/**
+P data.sd-degraded.bak*
+P data.sd-degraded.bak*/**
+- config/adguard/AdGuardHome.yaml
+- config/adguard/user-rules.local.txt
+- config/caddy/Caddyfile
+- config/caddy/.tailscale-serve-block
+- config/glance/glance.yml
+- config/gatus/config.yaml
+- config/tailscale/acl.hujson
+- backups
+- *.bak
