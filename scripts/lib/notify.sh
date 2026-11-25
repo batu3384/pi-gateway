@@ -276,6 +276,8 @@ notify_rate_ok() {
   notify_ensure_dir
   now="$(date +%s)"
   last="$(cat "${NOTIFY_STATE_DIR}/${key}" 2>/dev/null || echo 0)"
+  # A corrupt state file must not suppress alerts or reach bash arithmetic.
+  [[ "$last" =~ ^[0-9]+$ ]] || last=0
   if (( now - last < cooldown )); then
     return 1
   fi
@@ -496,7 +498,7 @@ notify_dns_fail() {
   body="$(notify_html_alert \
     "$details" \
     "• Pi güç ve ağ bağlantısını kontrol edin
-• Geçici çözüm: router DNS → 8.8.8.8" \
+• Geçici çözüm: router DNS'ini modemin otomatik (ISP) DNS'ine al — WAN'a doğrudan :53 (8.8.8.8) modemde engelli" \
     "Durum: ${esc_gw}")"
   notify_send_with_transition "health-dns" "fail" "⚠️ Ev DNS Kesintisi" "$body" "HTML"
 }
@@ -742,7 +744,7 @@ notify_smart_warn() {
   local body
   body="$(notify_html_alert \
     "SSD SMART kontrolü uyarı verdi: ${detail}" \
-    "• Durum: /ssd · <code>sudo smartctl -a /dev/sda</code>")"
+    "• Durum: /ssd · <code>lsblk -o NAME,LABEL</code> → <code>sudo smartctl -a /dev/sdX</code>")"
   notify_send_with_transition "ssd-smart" "fail" "⚠️ SSD SMART Uyarısı" "$body" "HTML"
 }
 
@@ -756,7 +758,7 @@ notify_ssd_usb_flap() {
   local detail="${1:-}"
   local body
   body="$(notify_html_alert \
-    "USB/SSD bağlantısı zayıflıyor olabilir. Yazılımsal kurtarma devrede; kablo değişimi gerekmez." \
+    "USB/SSD bağlantısı zayıflıyor olabilir. Yazılımsal kurtarma devrede; tekrarlarsa kabloyu, USB köprüsünü (JMS583) ve güç kaynağını kontrol et." \
     "• Detay: $(notify_escape_html "$detail")
 • Durum: /ssd · kurtarma: /recover
 • journal: <code>journalctl -k -g usb</code>")"

@@ -45,6 +45,7 @@ harden_ssh_password() {
 # Konsol: HDMI veya SD userconf / raspi-config
 PasswordAuthentication no
 KbdInteractiveAuthentication no
+X11Forwarding no
 EOF
   if [[ -f "$dropin" ]] && cmp -s "$tmp_ssh" "$dropin" \
     && [[ ! -e /etc/ssh/sshd_config.d/99-pi-gateway.conf ]] \

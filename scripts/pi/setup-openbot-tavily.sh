@@ -57,6 +57,8 @@ sudo tee "$DROP" >/dev/null <<EOF
 [Service]
 EnvironmentFile=-${ENVF}
 EOF
+# Only a path, no secret: world-readable so daemon-reload stops warning about it.
+sudo chmod 0644 "$DROP"
 sudo systemctl daemon-reload
 if systemctl is-active --quiet openbot.service 2>/dev/null; then
   sudo systemctl restart openbot.service
