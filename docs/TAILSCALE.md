@@ -69,7 +69,7 @@ On phone, `https://gateway.home` does not trust mkcert certs. Instead:
 3. Telegram menu defaults to **`https://<panel>.home`** (works seamlessly on LAN and over Tailscale when Global DNS + subnet route are active), or **`http://100.x.x.x:PORT/`** when `TS_PANEL_DIRECT_PORTS=true`.
 
 ```bash
-make telegram-menu   # or on Pi: scripts/pi/telegram-menu.sh
+make test-remote   # or on Pi: scripts/pi/telegram-menu.sh
 REMOTE_DIR=~/pi-gateway bash scripts/pi/diagnose-remote-access.sh
 ```
 
