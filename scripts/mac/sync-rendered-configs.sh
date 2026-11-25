@@ -123,7 +123,22 @@ sys.exit(0 if strip_blocks(Path(sys.argv[1]).read_text(encoding="utf-8")) == str
 PY
   fi
   if [[ "$_caddy_same" -eq 0 ]]; then
-    cp "${STAGE}/Caddyfile" "${R}/config/caddy/Caddyfile"
+    # Keep the Pi-local panel blocks (Tailscale Serve, direct IP) across the copy so a
+    # failure in a later step can never leave Serve pointing at a missing :8088 site.
+    # Written in place: the container bind-mounts the file by inode.
+    python3 - "${STAGE}/Caddyfile" "${R}/config/caddy/Caddyfile" <<'PY'
+import re, sys
+from pathlib import Path
+staged, live = Path(sys.argv[1]), Path(sys.argv[2])
+text = staged.read_text(encoding="utf-8").rstrip() + "\n"
+old = live.read_text(encoding="utf-8") if live.exists() else ""
+for begin, end in (("# BEGIN DIRECT IP PANELS", "# END DIRECT IP PANELS"), ("# BEGIN TAILSCALE PANEL", "# END TAILSCALE PANEL")):
+    m = re.search(re.escape(begin) + r".*?" + re.escape(end) + r"[^\n]*", old, flags=re.S)
+    if m and begin not in text:
+        text += "\n" + m.group(0) + "\n"
+with open(live, "w", encoding="utf-8") as fh:
+    fh.write(text)
+PY
     echo "[sync] Caddyfile guncellendi"
     caddy_changed=1
   else

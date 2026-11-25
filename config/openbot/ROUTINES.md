@@ -19,7 +19,7 @@ Filo (`setup-openbot-fleet.sh`, veri `/mnt/ssd/openbot-native/fleet`, 10 sıral�
 | 5 dk | watchdog (LLM yok) | 13 konteyner, DNS :53, 75°C, 350MB RAM, disk %85, OOM, systemd failed, 20dk OpenBot rutin fail + günlük `shared/` rotasyonu |
 | 07:30 | Falcon | Sabah gündem (5–8 haber → `shared/tech_radar.md`) |
 | 07:45 | Spider | Kariyer ve eğitim taraması (`profile.md` + `user_profile.md` → `shared/career_pipeline.md`) |
-| 08:00 | Jarvis | Sabah sistem (`jarvis-health-brief.sh`: anlık + 7g VictoriaMetrics trend + OpenBot 24s → `shared/system_health.md`) |
+| 08:00 | Jarvis | Sabah sistem (`pi-gateway-ops brief`: anlık + 7g VictoriaMetrics trend + OpenBot 24s → `shared/system_health.md`) |
 | 08:15 | Iron | Sabah Stratejik Brifingi (tüm taze `shared/` çıktıları → 1 Büyük Taş + max 2 iş → `shared/weekly_plan.md`) |
 | eşik | Jarvis | `jarvis-send` → sohbet mesajı (anlık uyarı) |
 | 13:00 | Cipher | İngilizce pratik (A0→B2 + `shared/english_log.md` Spaced Repetition) |

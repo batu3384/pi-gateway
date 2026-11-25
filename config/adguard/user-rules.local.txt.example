@@ -1,3 +1,4 @@
-# Opsiyonel ozel kurallar (gitignore degil — Pi uzerinde kalici)
-# Ornek:
+# Optional Pi-local AdGuard rules. Copy to user-rules.local.txt on the Pi;
+# the file is gitignored and excluded from deploy, so it is never overwritten.
+# Example:
 # ||reklam.example.com^$important

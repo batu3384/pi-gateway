@@ -67,6 +67,11 @@ SCRIPTS=(
   scripts/pi/jarvis-send.sh
   scripts/pi/jarvis-snapshot.sh
   scripts/pi/jarvis-health-brief.sh
+  scripts/pi/gateway-status.sh
+  scripts/pi/telegram-ops.sh
+  scripts/pi/restart-monitoring-stack.sh
+  scripts/lib/ops-broker.py
+  scripts/pi/pi-gateway-ops
   scripts/pi/fleet-shared-rotate.sh
   scripts/pi/render-ultron-pdf.sh
   scripts/pi/sync-fleet-routines.py
@@ -227,6 +232,7 @@ install_unit() {
       -e "s|/home/PI_USER|/home/${owner}|g" \
       -e "s|User=PI_USER|User=${owner}|g" \
       -e "s|Group=PI_USER|Group=${owner}|g" \
+      -e "s|SocketGroup=PI_USER|SocketGroup=${owner}|g" \
       -e "s|chown PI_USER:PI_USER|chown ${owner}:${owner}|g" \
       -e "s|Environment=PI_USER=PI_USER|Environment=PI_USER=${owner}|g" \
       -e "s|Environment=NOTIFY_OWNER=PI_USER|Environment=NOTIFY_OWNER=${owner}|g" \
@@ -241,6 +247,7 @@ for unit in \
   pi-gateway-health.service pi-gateway-health.timer \
   pi-gateway-health-failure.service \
   pi-gateway-notify-outbox.service pi-gateway-notify-outbox.timer \
+  pi-gateway-ops.socket pi-gateway-ops@.service \
   pi-gateway-boot-notify.service \
   pi-gateway-backup.service pi-gateway-backup.timer \
   pi-gateway-adguard-config.service \
@@ -263,11 +270,30 @@ run_root systemctl disable pi-gateway-dns-fallback.service 2>/dev/null || true
 run_root systemctl daemon-reload
 run_root systemctl reset-failed pi-gateway-dns-fallback.service pi-gateway-boot-notify.service 2>/dev/null || true
 run_root systemctl enable pi-gateway-boot-notify.service 2>/dev/null || true
-run_root systemctl enable --now pi-gateway-health.timer pi-gateway-notify-outbox.timer \
+run_root systemctl enable --now pi-gateway-health.timer pi-gateway-notify-outbox.timer pi-gateway-ops.socket \
   pi-gateway-container-watchdog.timer pi-data-symlink.timer \
   pi-gateway-backup.timer pi-gateway-adguard-filters.timer \
   pi-gateway-crowdsec-journal.service 2>/dev/null || true
 log "OK systemd core/health/watchdog/fallback/boot units"
+
+# Ops broker client on PATH for the sandboxed agents and operators.
+run_root ln -sfn "${LIB_DIR}/scripts/pi/pi-gateway-ops" /usr/local/bin/pi-gateway-ops
+
+# OpenBot agents: no sudo, no Docker socket, read-only repo/state (see ops broker).
+if systemctl cat openbot.service >/dev/null 2>&1; then
+  _sandbox_src="${REMOTE_DIR}/host/systemd/openbot.service.d/50-pi-gateway-sandbox.conf"
+  _sandbox_dst=/etc/systemd/system/openbot.service.d/50-pi-gateway-sandbox.conf
+  _sandbox_tmp="$(mktemp)"
+  sed -e "s|/home/PI_USER|/home/${_pi_state_user}|g" "$_sandbox_src" >"$_sandbox_tmp"
+  if ! run_root cmp -s "$_sandbox_tmp" "$_sandbox_dst" 2>/dev/null; then
+    run_root install -o root -g root -m 644 -D "$_sandbox_tmp" "$_sandbox_dst"
+    run_root systemctl daemon-reload
+    run_root systemctl try-restart openbot.service || log "WARN: openbot restart failed"
+    log "OK openbot sandbox drop-in (restarted)"
+  fi
+  rm -f "$_sandbox_tmp"
+  unset _sandbox_src _sandbox_dst _sandbox_tmp
+fi
 
 if [[ -f "${REMOTE_DIR}/host/udev/99-pi-gateway-jmicron.rules" ]]; then
   run_root install -o root -g root -m 644 \

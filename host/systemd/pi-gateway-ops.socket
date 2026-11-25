@@ -1,0 +1,14 @@
+[Unit]
+Description=Pi Gateway ops broker socket (allowlisted privileged operations)
+
+[Socket]
+ListenStream=/run/pi-gateway-ops/ops.sock
+SocketUser=root
+SocketGroup=PI_USER
+SocketMode=0660
+DirectoryMode=0755
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target
