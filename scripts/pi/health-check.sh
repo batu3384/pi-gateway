@@ -89,8 +89,12 @@ if [[ "${DOCKER_OK}" == "1" ]] && [[ "$STACK_AUTO_RECOVER" == "true" ]] && {
     fi
   fi
 fi
+_DOCKER_PS=""
+_DOCKER_ALL=""
 if [[ "${DOCKER_INVENTORY}" == "1" ]]; then
 _DOCKER_PS="$(docker ps --format '{{.Names}} {{.Status}}' 2>/dev/null || true)"
+# One listing reused below; each docker CLI call costs ~0.15 CPU-s on the Pi.
+_DOCKER_ALL="$(docker ps -a --format '{{.Names}}' 2>/dev/null || true)"
 if ! grep -qE '^unbound Up' <<<"$_DOCKER_PS"; then
   note_fail "container unbound down"
 fi
@@ -196,7 +200,7 @@ if ! grep -q 'forward-tls-upstream: yes' "${REMOTE_DIR}/config/unbound/unbound.c
 fi
 # bind-mount: up -d process reload etmez; cache'li dig yaniltir. Restart AdGuard'i dusurur (depends_on).
 unbound_conf_stale && note_fail "unbound-stale-conf"
-if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx adguard; then
+if grep -qx adguard <<<"$_DOCKER_ALL"; then
   _agh_health="$(docker inspect adguard --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' 2>/dev/null || true)"
   if [[ "$_agh_health" != "healthy" ]]; then
     _agh_started="$(docker inspect -f '{{.State.StartedAt}}' adguard 2>/dev/null || true)"
@@ -735,8 +739,8 @@ if [[ "${ADGUARD_COVERAGE_AUDIT_ENABLED:-false}" == "true" ]] && [[ -x "$_covera
 fi
 _export="${SCRIPT_DIR}/export-gateway-state.sh"
 [[ -x "$_export" ]] || _export="${REMOTE_DIR}/scripts/pi/export-gateway-state.sh"
-if [[ "${DOCKER_OK}" == "1" ]] && docker ps -a --format '{{.Names}}' | grep -qx gateway-state; then
-  if ! docker ps --format '{{.Names}}' | grep -qx gateway-state; then
+if [[ "${DOCKER_OK}" == "1" ]] && grep -qx gateway-state <<<"$_DOCKER_ALL"; then
+  if ! grep -q '^gateway-state Up' <<<"$_DOCKER_PS"; then
     logger -t "$LOG_TAG" "gateway-state kapali — start"
     docker start gateway-state >/dev/null 2>&1 \
       || logger -t "$LOG_TAG" "WARN gateway-state start basarisiz"

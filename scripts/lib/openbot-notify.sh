@@ -2,8 +2,10 @@
 # Pi Gateway → OpenBot Jarvis uyarı köprüsü (workflow/routine webhook).
 set -euo pipefail
 
+_OPENBOT_NOTIFY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 _openbot_outbox_py() {
-  printf '%s' "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/notify-outbox.py"
+  printf '%s' "${_OPENBOT_NOTIFY_DIR}/notify-outbox.py"
 }
 
 openbot_notify_enabled() {

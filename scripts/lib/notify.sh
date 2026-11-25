@@ -18,9 +18,11 @@ NOTIFY_BOOT_MIN_DOWN_SEC="${NOTIFY_BOOT_MIN_DOWN_SEC:-90}"
 
 LAN_DOMAIN="${LAN_DOMAIN:-home}"
 
+_NOTIFY_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 _openbot_notify_lib() {
   local lib
-  lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/openbot-notify.sh"
+  lib="${_NOTIFY_LIB_DIR}/openbot-notify.sh"
   [[ -r "$lib" ]] || return 1
   # shellcheck source=openbot-notify.sh
   source "$lib"
@@ -100,16 +102,19 @@ notify_owner() {
 
 notify_ensure_dir() {
   local owner
+  # Called by every notify helper; the directories only need creating once per process.
+  [[ "${_NOTIFY_DIR_READY:-}" == "$NOTIFY_STATE_DIR" ]] && return 0
   owner="$(notify_owner)"
   if [[ "${EUID}" -eq 0 ]]; then
     install -d -m 0775 -o "$owner" -g "$owner" "$NOTIFY_STATE_DIR" 2>/dev/null \
       || mkdir -p "$NOTIFY_STATE_DIR"
-    install -d -m 0775 -o "$owner" -g "$owner" "$(dirname "$NOTIFY_LAST_ALIVE_FILE")" 2>/dev/null \
-      || mkdir -p "$(dirname "$NOTIFY_LAST_ALIVE_FILE")"
+    install -d -m 0775 -o "$owner" -g "$owner" "${NOTIFY_LAST_ALIVE_FILE%/*}" 2>/dev/null \
+      || mkdir -p "${NOTIFY_LAST_ALIVE_FILE%/*}"
   else
     mkdir -p "$NOTIFY_STATE_DIR" 2>/dev/null || true
-    mkdir -p "$(dirname "$NOTIFY_LAST_ALIVE_FILE")" 2>/dev/null || true
+    mkdir -p "${NOTIFY_LAST_ALIVE_FILE%/*}" 2>/dev/null || true
   fi
+  _NOTIFY_DIR_READY="${NOTIFY_STATE_DIR}"
 }
 
 # root (recover-ro/hotplug) yazdigi state dosyasi batu health'i kilitlemesin
