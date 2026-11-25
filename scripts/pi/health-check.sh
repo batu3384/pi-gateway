@@ -141,7 +141,6 @@ else
   }
   [[ "${ENABLE_CADDY:-true}" == "true" ]] && optional_down glance
   [[ "${ENABLE_GATUS:-true}" == "true" ]] && optional_down gatus
-  [[ "${ENABLE_N8N:-false}" == "true" ]] && optional_down n8n
   optional_netalertx_ok() {
     local heal="${REMOTE_DIR}/scripts/pi/ensure-netalert-db-access.sh"
     local ignore="${REMOTE_DIR}/config/netalertx/ignore_plugin"

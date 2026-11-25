@@ -80,13 +80,6 @@ grep -q 'ENABLE_TLS' "$PROJECT_DIR/scripts/mac/render-config.sh" \
   || die "render-config ENABLE_TLS okumuyor"
 ok "ENABLE_TLS render'a bagli"
 
-grep -q 'PI_TELEGRAM_BOT_TOKEN' "$compose" \
-  && die "n8n PI_TELEGRAM env duruyor"
-ok "n8n telegram env yok"
-
-grep -q '/data/.disk-probe:/host-ssd:ro' "$compose" \
-  || die "n8n hala genis /mnt/ssd mount kullaniyor"
-ok "n8n disk-probe mount"
 
 grep -q '127.0.0.1:3040' "$compose" \
   || die "glance 127.0.0.1 bind degil"
@@ -107,10 +100,6 @@ grep -q 'DOZZLE_REMOTE_HOST' "$compose" \
   || die "dozzle socket proxy kullanmiyor"
 ok "dozzle socket proxy"
 
-if grep -q '__TELEGRAM_BOT_TOKEN__' "$PROJECT_DIR/config/n8n/"*.workflow.json 2>/dev/null; then
-  die "workflow JSON'da hala plaintext TELEGRAM placeholder var"
-fi
-ok "workflow token placeholder temiz"
 
 if grep -q 'down --remove-orphans' "$compose_up"; then
   die "recover-compose hala nükleer down --remove-orphans kullaniyor"
@@ -141,13 +130,6 @@ if grep -qE 'DegistirBunu|DegistirRestic' "$PROJECT_DIR/.env.example"; then
 fi
 ok ".env.example guvenli placeholders"
 
-grep -q 'NODES_EXCLUDE.*executeCommand' "$compose" \
-  || die "n8n executeCommand exclude yok"
-grep -q 'n8n-nodes-base.ssh' "$compose" \
-  || die "n8n ssh node exclude yok"
-grep -q 'n8n-nodes-base.ssh' "$PROJECT_DIR/scripts/pi/post-deploy-code.sh" \
-  || die "code deploy n8n ssh skip yok"
-ok "n8n code-deploy skip recreate"
 
 grep -q 'df -iP' "$health" || die "health inode df -iP yok"
 grep -q 'MemAvailable' "$health" || die "health mem esigi yok"
@@ -186,9 +168,6 @@ grep -q 'No Alertmanager' "$PROJECT_DIR/config/victoriametrics/promscrape.yml" \
   || die "victoriametrics scrape-only yorum yok"
 ok "victoriametrics scrape-only notu"
 
-grep -q 'N8N_WEBHOOK_SECRET' "$PROJECT_DIR/.env.example" \
-  || die "N8N_WEBHOOK_SECRET .env.example yok"
-ok "webhook secret tanimli"
 
 grep -q 'install-privileged-scripts' "$PROJECT_DIR/scripts/pi/bootstrap.sh" \
   || die "bootstrap privileged install cagirmiyor"
@@ -242,15 +221,6 @@ grep -A6 'devices.__LAN_DOMAIN__' "$PROJECT_DIR/config/caddy/Caddyfile.tls.templ
 ok "devices Caddy auth yok (dogru)"
 ok "gateway/status Caddy auth"
 
-grep -q 'RENDER_MARKER' "$PROJECT_DIR/scripts/pi/setup-n8n-workflows.sh" \
-  || die "n8n workflow render marker yok"
-grep -q 'ensure-n8n-encryption-key' "$PROJECT_DIR/scripts/pi/post-deploy.sh" \
-  || die "post-deploy n8n encryption key yok"
-grep -q 'deactivate_workflow "Pi Gateway — Uptime Kuma Alert"' "$PROJECT_DIR/scripts/pi/setup-n8n-workflows.sh" \
-  || die "n8n Kuma Telegram deactivate yok"
-grep -q 'update:workflow.*active=true' "$PROJECT_DIR/scripts/pi/setup-n8n-workflows.sh" \
-  || die "n8n workflow aktivasyon helper yok"
-ok "n8n webhook guncelleme + Kuma Telegram kapali"
 
 grep -q '/run/pi-gateway/stack-recover.lock' "$stack_health" \
   || die "STACK_LOCK_FILE tmpfs degil"
@@ -276,10 +246,12 @@ grep -q 'WEAK_TLS_OK' "$PROJECT_DIR/scripts/mac/validate.sh" \
   || die "validate WEAK_TLS_OK fail-closed yok"
 ok "TLS default + validate fail-closed"
 
-if grep -E 'image:.*:latest' "$compose" >/dev/null 2>&1; then
-  die "compose'da :latest kaldi — image pin zorunlu"
-fi
-ok "compose image pin (no :latest)"
+# Every image needs an explicit tag (readable, Dependabot-updatable) and an immutable digest.
+_unpinned="$(grep -E '^[[:space:]]+image:' "$compose" \
+  | grep -vE 'image: [^[:space:]@]+:[^[:space:]@]+@sha256:[0-9a-f]{64}$' || true)"
+[[ -z "$_unpinned" ]] || die "compose image tag@digest pin missing: ${_unpinned}"
+unset _unpinned
+ok "compose images pinned as tag@digest"
 
 grep -q 'NETALERTX_LISTEN_ADDR:-172.17.0.1' "$compose" \
   || die "NetAlertX listen default 172.17.0.1 degil"
@@ -324,16 +296,6 @@ ok "health-check privileged lib path"
   || die "reboot-smoke.sh yok"
 ok "reboot-smoke script"
 
-morning_wf=""
-for wf in "$PROJECT_DIR"/config/n8n/*.workflow.json; do
-  [[ -f "$wf" ]] || continue
-  if grep -q 'executeCommand' "$wf" 2>/dev/null; then
-    morning_wf="$wf"
-    break
-  fi
-done
-[[ -z "$morning_wf" ]] || die "workflow executeCommand kullaniyor: $morning_wf"
-ok "n8n workflow executeCommand yok (aktif set)"
 
 grep -q 'caddy-.*-auth-deny' "$PROJECT_DIR/scripts/pi/smoke-test.sh" \
   || die "smoke Caddy auth deny testi yok"
@@ -354,8 +316,6 @@ grep -q '_reap_netalert_binds' "$PROJECT_DIR/scripts/pi/setup-netalertx.sh" \
   || die "setup-netalertx stale bind reap yok"
 grep -q 'reap-dead-docker-scopes.sh' "$PROJECT_DIR/scripts/pi/install-privileged-scripts.sh" \
   || die "privileged docker-scope reap yok"
-[[ ! -f "$PROJECT_DIR/config/n8n/netalert-device-alert.workflow.json" ]] \
-  || die "netalert-device-alert.workflow.json silinmeli"
 grep -q 'TELEGRAM_RUN kapalı' "$PROJECT_DIR/scripts/pi/setup-netalertx.sh" \
   || die "setup-netalertx telegram plugin kapali degil"
 grep -qE 'VNDRPDT|DIGSCAN|ICMP' "$compose" \
@@ -506,10 +466,6 @@ grep -q 'TAILSCALE_ACL_OWNER' "$PROJECT_DIR/.env.example" \
 ok "notify transition testleri"
 
 # Install-path regressions (adversarial 2026-07-25)
-if grep -q 'UPTIME_KUMA_ADMIN_PASSWORD.*ENABLE_N8N' "$PROJECT_DIR/scripts/pi/post-deploy.sh"; then
-  die "UPTIME_KUMA_ADMIN_PASSWORD hala ENABLE_N8N ile gate'li"
-fi
-ok "Kuma password check N8N'den bagimsiz"
 
 grep -q 'compose-profiles.sh' "$PROJECT_DIR/scripts/mac/deploy.sh" \
   || die "deploy.sh compose-profiles tek kaynak degil"

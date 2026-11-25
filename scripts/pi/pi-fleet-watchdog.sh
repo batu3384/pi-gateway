@@ -82,7 +82,6 @@ containers=(adguard unbound glance gateway-state)
 [[ "${ENABLE_MONITORING:-true}" == "true" ]] && containers+=(victoriametrics grafana node-exporter)
 [[ "${ENABLE_NETALERTX:-true}" == "true" ]] && containers+=(netalertx)
 [[ "${ENABLE_CROWDSEC:-true}" == "true" ]] && containers+=(crowdsec)
-[[ "${ENABLE_N8N:-false}" == "true" ]] && containers+=(n8n)
 
 for c in "${containers[@]}"; do
   st="$(docker inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$c" 2>/dev/null || echo 'missing|none')"

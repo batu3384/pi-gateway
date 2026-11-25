@@ -252,7 +252,6 @@ setup_ufw() {
     fi
     if [[ "${TS_PANEL_DIRECT_PORTS:-false}" == "true" ]]; then
       ts_ports=(3040 "${GATUS_PORT:-3001}" "${DOZZLE_PORT:-9999}" "$adguard_port" "${GRAFANA_PORT:-3030}")
-      [[ "${ENABLE_N8N:-false}" == "true" ]] && ts_ports+=("${N8N_PORT:-5678}")
       for port in "${ts_ports[@]}"; do
         sudo ufw allow in on tailscale0 to any port "$port" proto tcp comment "pi-gateway tailscale-$port"
       done

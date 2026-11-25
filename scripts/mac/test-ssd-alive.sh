@@ -246,8 +246,6 @@ grep -q 'echo 0 > /sys%p/queue/read_ahead_kb' "$PROJECT_DIR/host/udev/99-pi-gate
 ok "udev jmicron"
 
 grep -q 'ssd-alive.sh' "$PROJECT_DIR/scripts/pi/install-privileged-scripts.sh" || die "priv ssd-alive yok"
-grep -q 'telegram-menu.sh' "$PROJECT_DIR/scripts/lib/telegram-panels.py" \
-  || die "telegram-panels CLI caller dokuman yok"
 grep -q 'grafana' "$PROJECT_DIR/scripts/lib/telegram-panels.py" \
   || die "telegram-panels grafana yok"
 grep -q 'name: menu' "$PROJECT_DIR/config/openbot/fleet/skills/menu/SKILL.md" \
@@ -271,8 +269,6 @@ grep -q 'setup-hermes-identity.sh' "$PROJECT_DIR/scripts/pi/post-deploy.sh" \
 grep -q 'heal-openbot-fleet.sh' "$PROJECT_DIR/scripts/pi/post-deploy-code.sh" \
   || die "code deploy openbot heal yok"
 ok "deploy hermes identity yok"
-! grep -q 'api.telegram.org' "$PROJECT_DIR/scripts/pi/telegram-menu.sh" \
-  || die "telegram-menu hâlâ Telegram API çağırıyor"
 PANEL_PROTOCOL='' ENABLE_TLS=true LAN_DOMAIN=home PI_STATIC_IP=192.168.1.50 \
   python3 "$PROJECT_DIR/scripts/lib/telegram-panels.py" panels_json \
   | grep -q 'https://gateway.home' \

@@ -11,7 +11,6 @@ read_remote_dotenv || { echo "[${PG_SCRIPT_NAME:-script}] HATA: .env dotenv pars
 PI_STATIC_IP="${PI_STATIC_IP:-127.0.0.1}"
 ADGUARD_WEB_PORT="${ADGUARD_WEB_PORT:-8080}"
 LAN_DOMAIN="${LAN_DOMAIN:-home}"
-N8N_PORT="${N8N_PORT:-5678}"
 DOZZLE_PORT="${DOZZLE_PORT:-9999}"
 NETALERTX_PORT="${NETALERTX_PORT:-20211}"
 NETALERTX_LISTEN_ADDR="${NETALERTX_LISTEN_ADDR:-172.17.0.1}"
@@ -169,9 +168,6 @@ if [[ "${ENABLE_CADDY:-true}" == "true" ]]; then
       if [[ "${ENABLE_MONITORING:-true}" == "true" ]]; then
         run_caddy_auth_checks "grafana"
       fi
-      if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-        run_caddy_auth_checks "n8n"
-      fi
       if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
         if [[ "${ENABLE_TLS:-true}" == "true" ]]; then
           run_check "netalertx-caddy-no-basic-auth" bash -c \
@@ -215,10 +211,6 @@ PY
 }
 if [[ "${ENABLE_DOZZLE:-true}" == "true" ]]; then
   run_check "dozzle" _dozzle_ok
-fi
-if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-  run_check "n8n" bash -c \
-    "for _ in 1 2 3 4 5; do curl -fsS --max-time 5 \"http://127.0.0.1:${N8N_PORT}/\" >/dev/null && exit 0; sleep 4; done; exit 1"
 fi
 if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
   run_check "netalertx" bash -c \

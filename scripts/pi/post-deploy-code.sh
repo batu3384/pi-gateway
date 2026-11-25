@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Code deploy: repo sync + privileged lib + OpenBot/notify hot path.
 # Skip: bootstrap, compose canary, UFW/CrowdSec full post-deploy.
-# n8n: yalnız NODES_EXCLUDE henüz uygulanmadıysa recreate.
 set -euo pipefail
 REMOTE_DIR="${REMOTE_DIR:-/home/${USER}/pi-gateway}"
 SCRIPT_DIR="${REMOTE_DIR}/scripts/pi"
@@ -68,16 +67,6 @@ if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; the
   soft "Tailscale panel HTTPS" "$SCRIPT_DIR/setup-tailscale-serve.sh"
 elif [[ -n "${PI_STATIC_IP:-}" && -f "${REMOTE_DIR}/config/caddy/Caddyfile" ]]; then
   soft "LAN IP panel yollari" "$SCRIPT_DIR/setup-caddy-lan-ip.sh"
-fi
-if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx n8n; then
-  n8n_ex="$(docker inspect n8n --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null | grep '^NODES_EXCLUDE=' || true)"
-  if [[ "$n8n_ex" == *n8n-nodes-base.ssh* ]]; then
-    log "n8n NODES_EXCLUDE zaten ssh kapali — recreate yok"
-  else
-    log ">> n8n recreate (NODES_EXCLUDE ssh)"
-    (cd "$REMOTE_DIR/compose" && docker compose --env-file ../.env --profile n8n up -d --no-deps n8n) \
-      || log "WARN: n8n up"
-  fi
 fi
 
 if [[ -x "$SCRIPT_DIR/setup-openbot-fleet.sh" ]]; then

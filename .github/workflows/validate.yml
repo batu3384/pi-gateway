@@ -12,7 +12,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -25,10 +25,8 @@ jobs:
       - name: Python compile check
         run: python3 -m py_compile scripts/lib/*.py scripts/pi/*.py
 
-      - name: Gitleaks
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Secret scan (pinned gitleaks + canary)
+        run: ./scripts/mac/ci-secret-scan.sh
 
       - name: Compose config (fixture .env)
         run: |

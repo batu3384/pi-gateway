@@ -206,7 +206,7 @@ if [[ "$STORAGE_TYPE" == "hybrid" || "$STORAGE_TYPE" == "ssd-data" ]]; then
           sudo mkdir -p /run/pi-gateway
           sudo touch /run/pi-gateway/storage-degraded || true
         fi
-        for _opt_svc in n8n gatus crowdsec dozzle docker-socket-proxy netalertx victoriametrics grafana node-exporter; do
+        for _opt_svc in gatus crowdsec dozzle docker-socket-proxy netalertx victoriametrics grafana node-exporter; do
           sudo docker stop "$_opt_svc" >/dev/null 2>&1 || true
         done
         if [[ -f "$REMOTE_DIR/scripts/pi/setup-docker-fallback.sh" ]]; then

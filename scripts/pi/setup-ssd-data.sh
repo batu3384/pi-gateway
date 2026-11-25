@@ -151,9 +151,6 @@ prepare_data_tree() {
     "${DATA_ROOT}/backups" \
     "${DATA_ROOT}/crowdsec" \
     "${MOUNT}/.disk-probe"
-  if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-    mkdir -p "${DATA_ROOT}/n8n"
-  fi
   chown "${user}:${user}" "$DATA_ROOT"
   local _user_dir
   for _user_dir in backups logs restic docker-volumes; do

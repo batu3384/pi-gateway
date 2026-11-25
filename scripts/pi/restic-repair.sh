@@ -18,7 +18,10 @@ if is_ssd_root_mode; then
 else
   RESTIC_REPOSITORY="${RESTIC_REPOSITORY:-/mnt/ssd/pi-gateway-data/backups/restic}"
 fi
-RESTIC_IMAGE="${RESTIC_IMAGE:-restic/restic@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510}"
+# shellcheck source=../lib/images.sh
+source "$SCRIPT_DIR/../lib/images.sh"
+RESTIC_IMAGE="${RESTIC_IMAGE:-$(pg_compose_image restic || true)}"
+[[ -n "$RESTIC_IMAGE" ]] || { echo "[restic] ERROR: restic image not found in compose/docker-compose.yml" >&2; exit 1; }
 RESTIC_TIMEOUT_SEC="${RESTIC_TIMEOUT_SEC:-7200}"
 
 [[ -d "$RESTIC_REPOSITORY" ]] || { log "repo yok — atlandi"; exit 0; }

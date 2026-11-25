@@ -53,7 +53,7 @@ fi
 if [[ "$DEPLOY_DEGRADED" -eq 1 ]]; then
   log "WARN: storage degraded — yalnizca DNS/firewall post-deploy (app setup atlanir)"
 fi
-for key in AGH_ADMIN_PASSWORD DOZZLE_ADMIN_PASSWORD RESTIC_PASSWORD N8N_WEBHOOK_SECRET; do
+for key in AGH_ADMIN_PASSWORD DOZZLE_ADMIN_PASSWORD RESTIC_PASSWORD; do
   val="${!key:-}"
   case "$val" in
     ""|CHANGE_ME*|Degistir*)
@@ -61,9 +61,6 @@ for key in AGH_ADMIN_PASSWORD DOZZLE_ADMIN_PASSWORD RESTIC_PASSWORD N8N_WEBHOOK_
         continue
       fi
       if [[ "$key" == "RESTIC_PASSWORD" && "${ENABLE_RESTIC:-true}" != "true" ]]; then
-        continue
-      fi
-      if [[ "$key" == "N8N_WEBHOOK_SECRET" && "${ENABLE_N8N:-false}" != "true" ]]; then
         continue
       fi
       log "HATA: $key bos veya placeholder — .env duzelt"
@@ -168,10 +165,6 @@ if [[ "${ENABLE_RESTIC:-true}" == "true" ]]; then
 fi
 if [[ "${ENABLE_DOZZLE:-true}" == "true" && "${UNIFIED_LOGIN:-true}" != "true" && "${SYNC_SERVICE_PASSWORDS:-false}" != "true" ]]; then
   run_step_critical "Dozzle auth" "$SCRIPT_DIR/setup-dozzle.sh"
-fi
-if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-  run_step_critical "n8n encryption key" "$SCRIPT_DIR/ensure-n8n-encryption-key.sh"
-  run_step_critical "n8n otomasyonlar" "$SCRIPT_DIR/setup-n8n-workflows.sh"
 fi
 if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
   run_step_critical "NetAlertX ag envanteri" "$SCRIPT_DIR/setup-netalertx.sh"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Telegram panel menu — URL builder + keyboard (CLI only).
 
-Callers: telegram-menu.sh, hermes-menu.sh, telegram-status-card.py
+Callers: scripts/lib/notify.sh (alert panel links), smoke and contract tests
 
 Access modes:
   - Default (ENABLE_TLS=true, TS_PANEL_DIRECT_PORTS=false):
@@ -51,8 +51,6 @@ def active_panels() -> list[tuple[str, str, str, str, int]]:
         items.append(("devices", "🌐 Ağ Cihazları", "devices", "/p/devices/", _port("NETALERTX_PORT", 20211)))
     if env_bool("ENABLE_DOZZLE", True):
         items.append(("logs", "📜 Kayıtlar", "logs", "/p/logs/", _port("DOZZLE_PORT", 9999)))
-    if env_bool("ENABLE_N8N", False):
-        items.append(("n8n", "⚙️ Otomasyon", "n8n", "/p/n8n/", _port("N8N_PORT", 5678)))
     return items
 
 
@@ -246,8 +244,6 @@ def self_check() -> int:
     panels = panel_urls()
     mode = panels[0]["remote_mode"] if panels else "none"
     ids = {p["id"] for p in panels}
-    if not env_bool("ENABLE_N8N", False) and "n8n" in ids:
-        bad.append("disabled n8n exposed in panels")
     for p in panels:
         btn = p.get("button") or ""
         if ".ts.net" in btn:

@@ -102,12 +102,16 @@ print(f"{start}\n{end}")
 PY
 }
 
+# Password is passed on stdin (-i), never on the command line.
 generate_password_hash() {
-  local user="$1" pass="$2"
+  local user="$1" pass="$2" image
   if command -v htpasswd >/dev/null 2>&1; then
-    htpasswd -nbB "$user" "$pass" | cut -d: -f2-
+    printf '%s\n' "$pass" | htpasswd -niB "$user" | cut -d: -f2-
   elif docker info >/dev/null 2>&1; then
-    docker run --rm httpd:2-alpine htpasswd -nbB "$user" "$pass" | cut -d: -f2-
+    # shellcheck source=images.sh
+    source "$(dirname "${BASH_SOURCE[0]}")/images.sh"
+    image="$(pg_compose_image htpasswd)" || die "htpasswd image not found in compose/docker-compose.yml"
+    printf '%s\n' "$pass" | docker run --rm -i --network none "$image" htpasswd -niB "$user" | cut -d: -f2-
   else
     die "Need htpasswd or Docker to generate AdGuard password hash"
   fi

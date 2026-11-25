@@ -123,7 +123,7 @@ if [[ "${ENABLE_CADDY:-true}" == "true" ]]; then
     log "Caddy: HTTP (LAN) — WEAK_TLS_OK gerekli (validate)"
   fi
 
-  # Hassas paneller (dns/git/sync/n8n/logs) — Caddy basic_auth
+  # Admin panels are protected by Caddy basic_auth.
   CADDY_AUTH_USER="${CADDY_AUTH_USER:-${AGH_ADMIN_USER:-admin}}"
   CADDY_AUTH_PASSWORD="${CADDY_AUTH_PASSWORD:-${AGH_ADMIN_PASSWORD:-}}"
   [[ -n "$CADDY_AUTH_PASSWORD" ]] || die "CADDY_AUTH_PASSWORD veya AGH_ADMIN_PASSWORD gerekli (Caddy basic_auth)"

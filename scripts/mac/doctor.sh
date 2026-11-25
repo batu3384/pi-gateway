@@ -74,16 +74,6 @@ if [[ -f "$PROJECT_DIR/.env" ]]; then
   check_pw "RESTIC_PASSWORD" "${RESTIC_PASSWORD:-}" "${ENABLE_RESTIC:-true}"
   check_pw "GRAFANA_ADMIN_PASSWORD" "${GRAFANA_ADMIN_PASSWORD:-}" "${ENABLE_MONITORING:-true}"
 
-  if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-    if [[ -z "${N8N_ENCRYPTION_KEY:-}" ]]; then
-      fail "N8N_ENCRYPTION_KEY required when ENABLE_N8N=true (openssl rand -hex 24)"
-    elif [[ "${#N8N_ENCRYPTION_KEY}" -lt 32 ]]; then
-      fail "N8N_ENCRYPTION_KEY must be at least 32 characters"
-    else
-      ok "N8N_ENCRYPTION_KEY set"
-    fi
-  fi
-
   if [[ -z "${PI_STATIC_IP:-}" ]]; then
     warn "PI_STATIC_IP empty — run make discover when Pi is online"
   else
@@ -140,9 +130,6 @@ if [[ -f "$PROJECT_DIR/.env" ]]; then
       ok "TLS certs present (config/caddy/certs/${domain}.pem)"
     else
       fail "ENABLE_TLS=true but certs missing — run: make tls-certs"
-    fi
-    if [[ "${ENABLE_N8N:-false}" == "true" && "${N8N_SECURE_COOKIE:-true}" != "true" ]]; then
-      fail "N8N_SECURE_COOKIE=true required when ENABLE_TLS=true"
     fi
   fi
 

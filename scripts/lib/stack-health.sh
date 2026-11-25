@@ -179,7 +179,7 @@ clear_storage_degraded() {
 degraded_stop_optional_apps() {
   local remote_dir="${1:-${REMOTE_DIR:-}}"
   local svc
-  for svc in n8n gatus crowdsec dozzle docker-socket-proxy netalertx victoriametrics grafana node-exporter openbot; do
+  for svc in gatus crowdsec dozzle docker-socket-proxy netalertx victoriametrics grafana node-exporter openbot; do
     docker stop "$svc" >/dev/null 2>&1 || true
   done
   if systemctl is-active --quiet openbot.service 2>/dev/null; then

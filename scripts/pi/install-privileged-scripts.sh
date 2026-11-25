@@ -38,6 +38,7 @@ SCRIPTS=(
   scripts/lib/ssd-usb-metrics.py
   scripts/lib/zte-h3600p.py
   scripts/lib/compose-profiles.sh
+  scripts/lib/images.sh
   scripts/pi/export-gateway-state.sh
   scripts/pi/export-adguard-metrics.sh
   scripts/pi/push-slo-heartbeat.sh

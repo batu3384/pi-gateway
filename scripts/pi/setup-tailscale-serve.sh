@@ -13,7 +13,6 @@ PI_IP="${PI_STATIC_IP:-}"
 ADGUARD_WEB_PORT="${ADGUARD_WEB_PORT:-8080}"
 NETALERTX_PORT="${NETALERTX_PORT:-20211}"
 NETALERTX_LISTEN_ADDR="${NETALERTX_LISTEN_ADDR:-172.17.0.1}"
-ENABLE_N8N="${ENABLE_N8N:-false}"
 STATE_OWNER="${PI_USER:-${SUDO_USER:-${USER:-pi}}}"
 CADDYFILE="${REMOTE_DIR}/config/caddy/Caddyfile"
 MARKER="${REMOTE_DIR}/config/caddy/.tailscale-serve-block"
@@ -39,23 +38,14 @@ print(json.load(sys.stdin).get('Self',{}).get('DNSName','').rstrip('.'))
 log "Tailscale panel: https://${TS_DNS}"
 # Caddy: path tabanli uzaktan erisim blogu
 if [[ -f "$CADDYFILE" ]]; then
-  python3 - "$CADDYFILE" "$MARKER" "$TS_DNS" "$LAN_DOMAIN" "$PI_IP" "$ADGUARD_WEB_PORT" "$NETALERTX_PORT" "$NETALERTX_LISTEN_ADDR" "$ENABLE_N8N" <<'PY'
+  python3 - "$CADDYFILE" "$MARKER" "$TS_DNS" "$LAN_DOMAIN" "$PI_IP" "$ADGUARD_WEB_PORT" "$NETALERTX_PORT" "$NETALERTX_LISTEN_ADDR" <<'PY'
 import sys
 from pathlib import Path
-caddyfile, marker, ts_dns, domain, pi_ip, agh_port, nax_port, nax_host, enable_n8n = sys.argv[1:10]
+caddyfile, marker, ts_dns, domain, pi_ip, agh_port, nax_port, nax_host = sys.argv[1:9]
 path = Path(caddyfile)
 text = path.read_text()
 start = f"# BEGIN TAILSCALE PANEL {ts_dns}"
 end = f"# END TAILSCALE PANEL {ts_dns}"
-n8n_block = ""
-if enable_n8n == "true":
-    n8n_block = """\thandle /p/n8n* {
-\t\turi strip_prefix /p/n8n
-\t\treverse_proxy n8n:5678 {
-\t\t\theader_down Location / /p/n8n/
-\t\t}
-\t}
-"""
 # Tailscale Serve terminates TLS on 100.x:443, then HTTP → 127.0.0.1:8088 (loopback-only Caddy).
 # Site MUST be http:// (no tls) — otherwise Caddy 308→https loops through Serve.
 block = f"""{start}
@@ -79,7 +69,7 @@ http://{ts_dns}:8088 {{
 \t\t\theader_down Location / /p/dns/
 \t\t}}
 \t}}
-{n8n_block}\thandle /p/devices* {{
+\thandle /p/devices* {{
 \t\turi strip_prefix /p/devices
 \t\treverse_proxy {nax_host}:{nax_port} {{
 \t\t\theader_down Location / /p/devices/
