@@ -23,14 +23,14 @@ make backup-cron        # optional offsite SLA
 make status
 ```
 
-Full walkthrough: repo [`INSTALL.md`](https://github.com/batu3384/pi-gateway/blob/master/INSTALL.md).
+Full walkthrough: [Install](install.md).
 
 ## After install
 
-1. **Router DNS1** — Pi static IP (`PI_STATIC_IP`). ZTE DNS2=modem often still in OFFER (ads on LAN `:53`). IP filter FORWARD — dest `.1:53` drop INPUT resolver’ı kesmez. Mac: `make mac-dns` (yalnız ev LAN). Bu ZTE’de `adguard-dhcp`+relay DISCOVER yutuyor — modem DHCP açık kalsın. Repo: `docs/reference/dns-blocking.md`.
+1. **Router DNS1** — Pi static IP (`PI_STATIC_IP`). The ZTE still adds itself as DNS2 in the DHCP offer (ads pass through its `:53`); an IP filter on the forward chain cannot stop the modem's own resolver. Mac: `make mac-dns` (home LAN only). On this ZTE `adguard-dhcp` fails (the relay swallows DISCOVER), so keep modem DHCP on. See [DNS blocking](../reference/dns-blocking.md).
 2. **Panels** — `https://gateway.home` (Glance), `https://dns.home` (AdGuard), `https://status.home` (Gatus), `https://grafana.home` (Grafana), `https://logs.home` (Dozzle), `https://devices.home` (NetAlertX).
 3. **Trust CA on Mac** — `make trust-ca` if browser warns on mkcert.
-4. **Remote** — optional Tailscale: `docs/how-to/tailscale.md` in repo.
+4. **Remote** — optional Tailscale: [Tailscale](../how-to/tailscale.md).
 
 ## Validate without Pi
 

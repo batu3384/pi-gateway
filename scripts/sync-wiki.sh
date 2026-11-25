@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Sync wiki/ markdown to GitHub Wiki (.wiki.git).
+# Publish the GitHub Wiki generated from README.md and docs/ (.wiki.git).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-WIKI_SRC="$PROJECT_DIR/wiki"
 REPO="${GITHUB_REPOSITORY:-}"
 
 if [[ -z "$REPO" ]]; then
@@ -24,15 +23,7 @@ command -v gh >/dev/null 2>&1 || {
   exit 1
 }
 
-command -v rsync >/dev/null 2>&1 || {
-  echo "[sync-wiki] HATA: rsync gerekli" >&2
-  exit 1
-}
 
-[[ -d "$WIKI_SRC" ]] || {
-  echo "[sync-wiki] HATA: $WIKI_SRC yok" >&2
-  exit 1
-}
 
 WIKI_URL="https://github.com/${REPO}.wiki.git"
 WIKI_WEB="https://github.com/${REPO}/wiki"
@@ -58,10 +49,9 @@ if ! clone_err="$(git clone "$WIKI_URL" "$WIKI_DIR" 2>&1)"; then
   exit 1
 fi
 
-rsync -av --delete \
-  --exclude='.git/' \
-  --exclude='README.md' \
-  "$WIKI_SRC/" "$WIKI_DIR/"
+# The wiki is generated from README.md and docs/ (single source); stale pages are removed.
+find "$WIKI_DIR" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+python3 "$PROJECT_DIR/scripts/lib/wiki-build.py" "$WIKI_DIR" "https://github.com/${REPO}"
 
 cd "$WIKI_DIR"
 git add -A

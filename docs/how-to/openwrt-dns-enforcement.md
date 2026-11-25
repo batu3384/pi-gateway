@@ -1,39 +1,36 @@
-# OpenWrt DNS enforcement geçişi
+# Enforce DNS with OpenWrt
 
-Bu dosya geçiş tasarımıdır; ZTE H3600P üzerinde otomatik değişiklik yapmaz.
-Kalıcı enforcement için istemcilerin DHCP ve IPv6 RA kaynağı OpenWrt olmalıdır.
+A cutover design for full DNS enforcement. It does not change the ZTE H3600P; lasting
+enforcement requires that OpenWrt is the only DHCP and IPv6 RA source for the clients.
 
-## Hedef akış
+## Target flow
 
 ```text
-ZTE (bridge/ONT veya izole upstream)
-  -> OpenWrt LAN DHCP + tek IPv6 RA
-  -> LAN istemcileri
-  -> TCP/UDP 53 redirect -> Pi AdGuard Home
+ZTE (bridge/ONT or isolated upstream)
+  -> OpenWrt LAN DHCP + a single IPv6 RA
+  -> LAN clients
+  -> TCP/UDP 53 redirected -> Pi AdGuard Home
   -> Unbound DoT upstream
 ```
 
-ZTE bridge desteklemiyorsa OpenWrt WAN'ı ZTE LAN'ına alın ve double-NAT/DMZ
-etkisini önce ayrı bir test VLAN'ında doğrulayın. ZTE LAN'ında kalan istemciler
-OpenWrt kurallarıyla korunmaz.
+If the ZTE cannot bridge, put the OpenWrt WAN on the ZTE LAN and first verify the
+double-NAT / DMZ effects on a separate test VLAN. Clients that stay on the ZTE LAN are
+not protected by OpenWrt rules.
 
-## Uygulama sırası
+## Steps
 
-1. Pi IPv4 DNS ve stabil `PI_IPV6_ULA` adresini kaydedin. Pi'de `:53` ve ULA
-   DNS cevabını doğrulayın.
-2. OpenWrt test LAN/VLAN'ında DHCP Option 6'yı yalnız Pi IPv4 adresiyle yayınlayın.
-   İkinci resolver eklemeyin.
-3. OpenWrt RA/RDNSS'i yalnız Pi ULA ile yayınlayın. ZTE'nin ikinci RA/DNS
-   reklamı LAN'a ulaşmamalı; aksi durumda sonuç `best-effort` kabul edilir.
-4. Önce LAN'dan Pi'ye doğrudan DNS erişimini, sonra redirect'i açın.
-5. LAN TCP/UDP `53` trafiğini Pi'ye DNAT edin; WAN'a çıkan doğrudan `53` ve
-   `853` trafiğini reddedin. Pi'nin Unbound upstream'i DoT `853` olduğundan
-   WAN `53` reddi Unbound yapılandırılmadan uygulanmaz.
-6. `make audit-dns` ve gerçek cihaz testleri geçtikten sonra VLAN'ı kademeli
-   büyütün.
+1. Record the Pi's IPv4 DNS address and its stable `PI_IPV6_ULA`; verify that `:53`
+   and the ULA answer on the Pi.
+2. On an OpenWrt test LAN/VLAN, announce DHCP option 6 with only the Pi's IPv4
+   address. No second resolver.
+3. Announce RA/RDNSS with only the Pi ULA. The ZTE's own RA/DNS announcements must
+   not reach this LAN; otherwise the result is best effort only.
+4. Allow direct DNS from the LAN to the Pi first, then enable the redirect.
+5. DNAT LAN TCP/UDP `53` to the Pi and reject direct `53` and `853` to the WAN. Unbound
+   uses DoT `853`, so do not reject WAN `53` before Unbound is on DoT.
+6. Grow the VLAN step by step only after `make audit-dns` and real device tests pass.
 
-OpenWrt firewall redirect/rule hedefi Pi'nin LAN adresi olmalıdır. Örnek
-mantık:
+The firewall redirect target is the Pi's LAN address:
 
 ```text
 LAN -> TCP/UDP 53  DNAT  PI_STATIC_IP:53
@@ -41,15 +38,15 @@ LAN -> TCP/UDP 53  WAN   REJECT
 LAN -> TCP/UDP 853 WAN   REJECT
 ```
 
-Bu kurallar `radvd` veya DHCP kaynağını değiştirmez; DHCP/RA tekliği ayrıca
-sağlanmalıdır. Bilinen DoH hostları AdGuard `doh.txt` ile engellenir. Bilinmeyen
-HTTPS resolver, uygulamaya gömülü resolver ve MITM gerektiren trafik için tam
-garanti yoktur.
+These rules do not change the DHCP or `radvd` source; a single DHCP/RA source must be
+ensured separately. Known DoH hosts are blocked by AdGuard's `doh.txt`; unknown HTTPS
+resolvers, resolvers built into apps and anything that would require MITM cannot be
+guaranteed.
 
-## Geçiş öncesi repo kapıları
+## Repository gates before cutover
 
-Bu proje ZTE veya OpenWrt'ye yazma yapmaz. Her geçişte önce Pi üzerinde salt-okunur
-kapıları çalıştırın:
+This project never writes to the ZTE or OpenWrt. Before every cutover run the
+read-only gates on the Pi:
 
 ```bash
 make validate
@@ -57,26 +54,26 @@ make diagnose-dns
 make audit-dns
 ```
 
-DHCP lease yenilendikten sonra `make rollout-dns-wait` ile gerçek OFFER ve modem
-snapshot'ını tekrar kontrol edin. `audit-dns` içindeki `STALE` kayıtlar coverage
-paydasına girmez; modem snapshot yok/eski veya eşleşmeyen cihaz varsa strict mod
-`UNKNOWN` döner. Bu sonuçlar temizlenmeden OpenWrt redirect/reject kuralları LAN'ın
-tamamına yayılmamalıdır.
+After the leases are renewed, check the real DHCP offer and the modem snapshot again
+with `make rollout-dns-wait`. `STALE` entries in `audit-dns` leave the coverage
+denominator; a missing or stale modem snapshot or an unmatched device makes the strict
+mode return `UNKNOWN`. Do not extend the redirect/reject rules to the whole LAN until
+these results are clean.
 
-## Geçiş doğrulama kapısı
+## Verification gate
 
-- DHCP OFFER: DNS yalnız Pi IPv4.
-- İstemci RA/RDNSS: Pi ULA; ikinci RA/DNS yok.
-- `dig @PI_STATIC_IP example.com A` başarılı.
-- İstemcinin public `:53` denemesi başarısız; Pi DNS çalışır.
-- TCP/UDP `853` başarısız.
-- AdGuard query log'da her aktif cihaz görünür.
-- YouTube/Instagram medya regression seti geçer.
-- Pi DNS durduğunda varsayılan politika fail-closed; modem fallback yalnız
-  açık opt-in ile kullanılır.
+- DHCP offer: DNS is only the Pi's IPv4 address.
+- Client RA/RDNSS: the Pi ULA; no second RA/DNS.
+- `dig @PI_STATIC_IP example.com A` succeeds.
+- A client's attempt to use a public `:53` fails while Pi DNS works.
+- TCP/UDP `853` fails.
+- Every active device appears in the AdGuard query log.
+- The YouTube / Instagram media regression set passes.
+- When Pi DNS stops, the default policy is fail-closed; the modem fallback is used only
+  with an explicit opt-in.
 
 ## Rollback
 
-Pi DNS veya staged VLAN testi başarısızsa OpenWrt redirect/reject kurallarını
-geri alın, eski DHCP/RA kaynağını tek başına bırakın ve istemcilerde lease
-yenileyin. ZTE paneline yazma işlemi bu proje tarafından yapılmaz.
+If Pi DNS or the staged VLAN test fails, remove the OpenWrt redirect/reject rules, leave
+the previous DHCP/RA source as the only one, and renew the client leases. This project
+does not write to the ZTE panel.

@@ -100,7 +100,7 @@ grep -q 'exit 10' "$PROJECT_DIR/scripts/pi/diagnose-video-path.sh" \
   || die "video WARN exit code yok"
 grep -q 'VIDEO_HTTP_PROBE' "$PROJECT_DIR/scripts/pi/diagnose-video-path.sh" \
   || die "video HTTPS WAN probe yok"
-grep -q 'Geçiş öncesi repo kapıları' "$PROJECT_DIR/docs/how-to/openwrt-dns-enforcement.md" \
+grep -q 'Repository gates before cutover' "$PROJECT_DIR/docs/how-to/openwrt-dns-enforcement.md" \
   || die "OpenWrt gecis oncesi repo kapilari yok"
 grep -q 'LAN -> TCP/UDP 853 WAN   REJECT' "$PROJECT_DIR/docs/how-to/openwrt-dns-enforcement.md" \
   || die "OpenWrt 853 reject kapisi yok"
@@ -517,9 +517,9 @@ grep -E 'networksetup -setdnsservers.*"\$svc".*2>/dev/null' "$PROJECT_DIR/script
   && die "dns-fallback networksetup stderr yutuyor"
 grep -q 'ZTE H3600P' "$PROJECT_DIR/README.md" \
   || die "README ZTE DNS2 yok"
-grep -q 'wiki/_Sidebar.md' "$PROJECT_DIR/wiki/README.md" \
-  || die "wiki README wiki/_Sidebar.md backtick yok"
-grep -q 'py relative import yok' "$PROJECT_DIR/docs/reference/scripts.md" \
+python3 "$PROJECT_DIR/scripts/lib/wiki-build.py" "$(mktemp -d)" >/dev/null \
+  || die "wiki generation from docs failed"
+grep -q 'no relative Python imports' "$PROJECT_DIR/docs/reference/scripts.md" \
   || die "SCRIPTS.md py CLI notu yok"
 grep -q 'MAC_DNS_GATEWAY_FALLBACK' "$PROJECT_DIR/.env.example" \
   || die ".env.example MAC_DNS_GATEWAY_FALLBACK yok"

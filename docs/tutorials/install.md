@@ -59,7 +59,7 @@ Do **not** use on ZTE H3600P — DHCP relay swallows LAN DISCOVER, house loses I
 
 Details: [docs/how-to/tailscale.md](../how-to/tailscale.md)
 
-**SSH:** deploy sonrası şifre kapalı (yalnız key). Key kaybı: HDMI/konsol veya SD `userconf` / raspi-config; `sudo rm /etc/ssh/sshd_config.d/00-pi-gateway-ssh.conf && sudo systemctl reload ssh`
+**SSH:** after deploy only keys are accepted. Lost key: use HDMI/console or the SD card's `userconf` / raspi-config, then `sudo rm /etc/ssh/sshd_config.d/00-pi-gateway-ssh.conf && sudo systemctl reload ssh`
 
 ## Commands
 

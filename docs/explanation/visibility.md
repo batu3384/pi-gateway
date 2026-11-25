@@ -1,54 +1,57 @@
-# Path B — Görünürlük (Visibility)
+# Visibility
 
-Tek bakışta durum + geçmiş grafikleri.
+How the current state and the history of the gateway are shown, at a glance and over time.
 
-## Katmanlar
+## Layers
 
-| Katman | URL / yol | Ne gösterir |
-|--------|-----------|-------------|
-| Glance widget | https://gateway.home | `state.json`: SSD, DNS gecikmesi, yedek, drill |
-| Gatus | https://status.home | Servis sağlığı ve SLO push kalp atışları |
-| VictoriaMetrics | `127.0.0.1:9090` (loopback) | Hafif PromQL metrik deposu (`128MB` bellek sınırı) |
-| Grafana | https://grafana.home | CPU, disk, DNS gecikmesi, AdGuard ve SLO grafikleri |
-| Dozzle | https://logs.home | Canlı container logları (`docker-socket-proxy` üzerinden) |
+| Layer | URL / path | Shows |
+|-------|------------|-------|
+| Glance widget | https://gateway.home | `state.json`: SSD, DNS latency, backup, restore drill |
+| Gatus | https://status.home | Service health, DNS probes (AdGuard and Unbound), SLO push heartbeats |
+| VictoriaMetrics | `127.0.0.1:9090` (loopback) | Lightweight PromQL store (128 MB memory cap) |
+| Grafana | https://grafana.home | DNS availability (24 h / 30 d SLI), CPU, disk, DNS latency, AdGuard, backup and SLO panels |
+| Dozzle | https://logs.home | Live container logs (through `docker-socket-proxy`) |
 
-## Açma / kapatma
+## Enable or disable
 
 ```bash
 # .env
-ENABLE_MONITORING=true   # varsayılan: victoriametrics + grafana + node-exporter
-GRAFANA_ADMIN_PASSWORD=  # bos -> UNIFIED_LOGIN ile AGH_ADMIN_PASSWORD
-make deploy-code   # monitoring ilk kurulum / compose için: make deploy
+ENABLE_MONITORING=true   # default: victoriametrics + grafana + node-exporter
+GRAFANA_ADMIN_PASSWORD=  # empty -> AGH_ADMIN_PASSWORD with UNIFIED_LOGIN
+make deploy              # first install of the monitoring profile (later changes: make deploy-code)
 ```
 
-`ENABLE_MONITORING=false` → monitoring profile kapalı (Pi RAM tasarrufu).
+`ENABLE_MONITORING=false` turns the monitoring profile off to save RAM.
 
 ## Grafana
 
-- Giriş: `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` (unified login = `AGH_ADMIN_*`)
-- Caddy basic auth da geçerli (çift katman)
-- Hazır dashboard: **Pi Gateway** (SSD, CPU %, backup age, AdGuard blocked ratio / top clients / top blocked domains / per-list rules, İBB HKI)
+- Login: `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` (unified login = `AGH_ADMIN_*`),
+  behind Caddy basic auth as a second layer.
+- Provisioned dashboard **Pi Gateway**: DNS availability against the SLO, SSD state,
+  CPU, backup age, AdGuard blocked ratio / top clients / top blocked domains / rules per
+  list, İBB air quality, USB SSD link health.
 
-## Metrik kaynakları
+## Metric sources
 
-| Kaynak | Job | Not |
-|--------|-----|-----|
+| Source | Job | Notes |
+|--------|-----|-------|
 | `node-exporter` | `node` | CPU, disk, host |
-| Textfile | `/var/lib/pi-gateway/metrics/*.prom` | `export-gateway-state.sh` + `export-adguard-metrics.sh` + `ibb-air-quality.sh` |
-| `victoriametrics` | `victoriametrics` | Self |
+| Textfiles in `/var/lib/pi-gateway/metrics/*.prom` | `node` (textfile collector) | `export-gateway-state.sh`, `export-adguard-metrics.sh`, `ibb-air-quality.sh` |
+| Gatus | `gatus` | `gatus_results_endpoint_success` and durations (DNS SLI) |
+| VictoriaMetrics | `victoriametrics` | Self-monitoring |
 
-## Canary güncelleme
+## Canary compose updates
 
-**Full deploy** varsayılan: DNS önce → bekle → edge → kalan servisler. `make deploy-code` canary atlar.
+A full deploy updates DNS first, waits, then the edge, then the remaining services;
+`make deploy-code` does not recreate containers.
 
 ```bash
-ENABLE_CANARY_COMPOSE_UPDATE=true   # varsayılan — bu evde kapatma
+ENABLE_CANARY_COMPOSE_UPDATE=true   # default — keep it on in this home
 CANARY_DNS_WAIT_SEC=10
 make deploy
 ```
 
-Kapatmak için full’da `ENABLE_CANARY_COMPOSE_UPDATE=false`.
+## Drills
 
-## Chaos / FSM
-
-Bakım tatbikatı: `docs/how-to/ssd-incident-runbook.md` ve `make chaos-drill`.
+Maintenance drills: [SSD incident runbook](../how-to/ssd-incident-runbook.md) and
+`make chaos-drill`.

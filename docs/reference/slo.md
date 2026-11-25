@@ -1,6 +1,6 @@
 # Service Level Objectives — Pi Gateway
 
-Operational targets for Path A (Güven). Verified by `health-check`, `export-gateway-state`, and Gatus external-endpoint PUSH monitors.
+Operational targets (reliability track). Verified by `health-check`, `export-gateway-state`, and Gatus external-endpoint PUSH monitors.
 
 ## SLO table
 
