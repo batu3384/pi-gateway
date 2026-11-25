@@ -11,7 +11,7 @@ Automated Mac → Raspberry Pi deploy for a production DNS / home-lab stack.
 
 Password-only SSH is not supported for deploy (non-interactive). Use: `ssh-copy-id "$PI_USER@$PI_HOST"`.
 
-Default storage: **hybrid** — SD = OS (boot + root), SSD = `/mnt/ssd` data. See [docs/SSD-INSTALL.md](docs/SSD-INSTALL.md).
+Default storage: **hybrid** — SD = OS (boot + root), SSD = `/mnt/ssd` data. See [docs/tutorials/ssd-install.md](ssd-install.md).
 
 ## Quick install (Pi online)
 
@@ -45,11 +45,11 @@ make install   # runs doctor → discover → render → validate → deploy
 
 ### router-dns mode (default)
 
-Router admin → DHCP DNS1 = Pi static IP. ZTE H3600P still injects DNS2=gateway (LAN `:53` ads; IP filter is FORWARD). Mac: `make mac-dns` (LAN only; hotspot’a yazmaz). See [docs/DNS-BLOCKING.md](docs/DNS-BLOCKING.md).
+Router admin → DHCP DNS1 = Pi static IP. ZTE H3600P still injects DNS2=gateway (LAN `:53` ads; IP filter is FORWARD). Mac: `make mac-dns` (LAN only; hotspot’a yazmaz). See [docs/reference/dns-blocking.md](../reference/dns-blocking.md).
 
 ### adguard-dhcp mode
 
-Do **not** use on ZTE H3600P — DHCP relay swallows LAN DISCOVER, house loses IP. Other routers only: modem DHCP off **after** AdGuard `:67` is proven. Rollback: modem DHCP **on first**. [docs/ADGUARD-DHCP.md](docs/ADGUARD-DHCP.md)
+Do **not** use on ZTE H3600P — DHCP relay swallows LAN DISCOVER, house loses IP. Other routers only: modem DHCP off **after** AdGuard `:67` is proven. Rollback: modem DHCP **on first**. [docs/how-to/adguard-dhcp.md](../how-to/adguard-dhcp.md)
 
 ## Remote access
 
@@ -57,7 +57,7 @@ Do **not** use on ZTE H3600P — DHCP relay swallows LAN DISCOVER, house loses I
 2. Set `TAILSCALE_AUTHKEY=...` in `.env`  
 3. After deploy: Tailscale admin → MagicDNS / split DNS as needed  
 
-Details: [docs/TAILSCALE.md](docs/TAILSCALE.md)
+Details: [docs/how-to/tailscale.md](../how-to/tailscale.md)
 
 **SSH:** deploy sonrası şifre kapalı (yalnız key). Key kaybı: HDMI/konsol veya SD `userconf` / raspi-config; `sudo rm /etc/ssh/sshd_config.d/00-pi-gateway-ssh.conf && sudo systemctl reload ssh`
 
@@ -84,5 +84,5 @@ ssh "$PI_USER@$PI_STATIC_IP" 'sudo journalctl -t pi-gateway-health -n 20'
 
 **SSD not found:** plug USB SSD into USB 3.0, confirm `lsblk` on the Pi, re-run `make install`.
 
-Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)  
-Operations: [docs/OPERATIONS.md](docs/OPERATIONS.md)
+Architecture: [docs/explanation/architecture.md](../explanation/architecture.md)  
+Operations: [docs/how-to/operations.md](../how-to/operations.md)

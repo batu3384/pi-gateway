@@ -22,7 +22,7 @@ Client DHCP (modem)
  Unbound :5335 DoT :853  (WAN dest:53 drop)
 ```
 
-Pi gateway değil. Kutu/elle DNS yoksa tavan: availability-first, block best-effort. Detay: repo `docs/ARCHITECTURE.md`.
+Pi gateway değil. Kutu/elle DNS yoksa tavan: availability-first, block best-effort. Detay: repo `docs/explanation/architecture.md`.
 
 HTTP(S) panels: **Caddy** terminates TLS for `*.home` → Docker services.
 
@@ -48,7 +48,7 @@ healthy ──drop──► degraded (core-dns on SD)
 
 Software path: `ssd-health.sh` → port cycle / xHCI / ghost cleanup → `ssd-hotplug-handler.sh`.
 
-Runbook detail: repo `docs/runbooks/SSD-FSM.md`.
+Runbook detail: repo `docs/how-to/ssd-incident-runbook.md`.
 
 ## Health & notify
 
@@ -72,4 +72,4 @@ Architecture decisions: [docs/adr/](https://github.com/batu3384/pi-gateway/tree/
 | 004 | Backup 3-2-1 |
 | 005 | Remote access |
 
-Script map: repo `docs/SCRIPTS.md`.
+Script map: repo `docs/reference/scripts.md`.

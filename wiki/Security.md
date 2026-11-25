@@ -1,6 +1,6 @@
 # Security
 
-Summary of repo [`docs/SECURITY.md`](https://github.com/batu3384/pi-gateway/blob/master/docs/SECURITY.md) and [`.github/SECURITY.md`](https://github.com/batu3384/pi-gateway/blob/master/.github/SECURITY.md).
+Summary of repo [`docs/explanation/security.md`](https://github.com/batu3384/pi-gateway/blob/master/docs/explanation/security.md) and [`.github/SECURITY.md`](https://github.com/batu3384/pi-gateway/blob/master/.github/SECURITY.md).
 
 ## Threat model (assumptions)
 
@@ -52,6 +52,6 @@ Before publishing: rotate any credential ever in logs/chat; run `make validate`.
 
 ## Related wiki
 
-- [Getting Started](Getting-Started.md) — TLS & trust-ca
+- [Getting Started](../docs/tutorials/getting-started.md) — TLS & trust-ca
 - [Architecture](Architecture.md) — compose tiers & exposure
-- [Troubleshooting](Troubleshooting.md) — access diagnostics
+- [Troubleshooting](../docs/how-to/troubleshooting.md) — access diagnostics

@@ -55,7 +55,7 @@ if command -v rpi-eeprom-config >/dev/null 2>&1; then
     if [[ "$actual" == "$expected" ]]; then
       ok "EEPROM $key set"
     else
-      log "WARN: EEPROM $key=${actual:-missing}, beklenen $expected — docs/SSD-JMICRON-FIX.md"
+      log "WARN: EEPROM $key=${actual:-missing}, beklenen $expected — docs/how-to/ssd-jmicron-fix.md"
       eeprom_missing=1
     fi
   done

@@ -33,7 +33,7 @@
 | `ADGUARD_FILTER_API_READY_WAIT_SEC` | `120`; stack restart sonrası AGH filtering API readiness bekleme |
 | `ADGUARD_FILTER_STATE_PATH` | Boşsa `/var/lib/pi-gateway/adguard-filter-state.json` |
 | `ADGUARD_FILTER_SOURCE_CACHE_PATH` | Boşsa `/var/lib/pi-gateway/adguard-filter-source-cache.json` (ETag/If-Modified-Since) |
-| `ADGUARD_FILTER_PROFILE` | `balanced` (TIF Medium + CNAME original). `balanced-core` = Pro++ + TIF Medium + DoH (3 liste, düşük RAM). `aggressive` = TIF Full; AGH ≥2GB RAM. Fake **and** Popup Hosts not stacked (inside Pro++). TIF Full: `apply-adguard-filters` WARNs if MemAvailable <400MiB — effective profile `balanced` olur ve state bunu belirtir. See `docs/DNS-BLOCKING.md`. |
+| `ADGUARD_FILTER_PROFILE` | `balanced` (TIF Medium + CNAME original). `balanced-core` = Pro++ + TIF Medium + DoH (3 liste, düşük RAM). `aggressive` = TIF Full; AGH ≥2GB RAM. Fake **and** Popup Hosts not stacked (inside Pro++). TIF Full: `apply-adguard-filters` WARNs if MemAvailable <400MiB — effective profile `balanced` olur ve state bunu belirtir. See `docs/reference/dns-blocking.md`. |
 | `config/adguard/filter-lists.json` `budgets` | Profil başına toplam kural üst sınırı; pin’li HaGeZi SHA büyümesi bu sınırı aşarsa apply başarısız olur ve stale listeler kaldırılmaz |
 | `ROUTER_DNS_SECONDARY` | Yalnız `MAC_DNS_GATEWAY_FALLBACK=true` iken. **Bos** veya `LAN_GATEWAY`. Public resolver WAN `:53` drop ile ölür. |
 | `MAC_DNS_GATEWAY_FALLBACK` | `false` (varsayılan): `make mac-dns` modem `.1` eklemez; **yalnız LAN IP** olan Ethernet/Wi-Fi. Hotspot'a Pi+ULA yazmaz (`make mac-dns-clear`). `true`: Pi down yedek; modem LAN `:53` reklam kaçırır. |
@@ -127,7 +127,7 @@ ilk doğrulamadan sonra modem parolasını rotate edin.
 | `STACK_RECOVER_COOLDOWN_SEC` | `180` | Auto-recover wait after compose up |
 | `STACK_BOOT_GRACE_SEC` | `120` | Post-boot recover delay |
 
-Experimental `ssd-root`: `docs/SSD-ROOT.md` + `scripts/mac/migrate-sd-boot-ssd-root.sh`
+Experimental `ssd-root`: `docs/how-to/ssd-root.md` + `scripts/mac/migrate-sd-boot-ssd-root.sh`
 
 ## Backup
 
@@ -149,7 +149,7 @@ Experimental `ssd-root`: `docs/SSD-ROOT.md` + `scripts/mac/migrate-sd-boot-ssd-r
 | `RESTIC_OFFSITE_ACCESS_KEY_ID` | B2/R2 key (S3-compatible) |
 | `RESTIC_OFFSITE_SECRET_ACCESS_KEY` | B2/R2 secret |
 
-SSD restic alone is **not** 3-2-1. Run `make backup-pull` / `make backup-cron` / `make backup-restore-drill`. See [ADR-004](adr/004-backup-3321.md) and [SLO.md](SLO.md).
+SSD restic alone is **not** 3-2-1. Run `make backup-pull` / `make backup-cron` / `make backup-restore-drill`. See [ADR-004](../adr/004-backup-3321.md) and [SLO.md](slo.md).
 
 ## TLS
 

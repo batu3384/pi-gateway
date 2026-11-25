@@ -402,8 +402,8 @@ ok "ssd-root helpers"
   || die "migrate-sd-boot-ssd-root.sh yok"
 [[ -f "$PROJECT_DIR/scripts/mac/verify-ssd-root.sh" ]] \
   || die "verify-ssd-root.sh yok"
-[[ -f "$PROJECT_DIR/docs/SSD-ROOT.md" ]] \
-  || die "docs/SSD-ROOT.md yok"
+[[ -f "$PROJECT_DIR/docs/how-to/ssd-root.md" ]] \
+  || die "docs/how-to/ssd-root.md yok"
 ok "ssd-root migration artefaktlari"
 
 grep -q 'root-on-ssd' "$PROJECT_DIR/scripts/pi/smoke-test.sh" \

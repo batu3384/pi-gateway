@@ -27,7 +27,7 @@ journalctl -u pi-ssd-health -n 30 --no-pager
 REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/recover-readonly-root.sh
 ```
 
-JMicron (`152d:0583`) known flaky on Pi 4 USB3 — repo `docs/SSD-JMICRON-FIX.md`. Long-term: ASMedia enclosure.
+JMicron (`152d:0583`) known flaky on Pi 4 USB3 — repo `docs/how-to/ssd-jmicron-fix.md`. Long-term: ASMedia enclosure.
 
 ## Wrong alert: “SD kart”
 
@@ -85,8 +85,8 @@ shellcheck -S warning scripts/pi/*.sh scripts/mac/*.sh scripts/lib/*.sh
 
 | Topic | Repo doc |
 |-------|----------|
-| SSD FSM runbook | `docs/runbooks/SSD-FSM.md` |
-| Operations | `docs/OPERATIONS.md` |
-| Restore / Restic | `docs/RESTORE.md` |
+| SSD FSM runbook | `docs/how-to/ssd-incident-runbook.md` |
+| Operations | `docs/how-to/operations.md` |
+| Restore / Restic | `docs/how-to/restore.md` |
 
 Open a [GitHub Issue](https://github.com/batu3384/pi-gateway/issues) with `journalctl` snippets and `state.json`.

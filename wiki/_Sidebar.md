@@ -1,12 +1,12 @@
 **Pi Gateway**
 
 * [Home](Home.md)
-* [Getting Started](Getting-Started.md)
+* [Getting Started](../docs/tutorials/getting-started.md)
 * [Architecture](Architecture.md)
-* [Troubleshooting](Troubleshooting.md)
-* [FAQ](FAQ.md)
+* [Troubleshooting](../docs/how-to/troubleshooting.md)
+* [FAQ](../docs/explanation/faq.md)
 * [Security](Security.md)
-* [Roadmap](Roadmap.md)
+* [Roadmap](../docs/explanation/roadmap.md)
 
 ---
 

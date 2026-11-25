@@ -11,7 +11,7 @@ Operational targets for Path A (Güven). Verified by `health-check`, `export-gat
 | **Offsite backup** | age ≤ 7 days | `/var/lib/pi-gateway/last-offsite-backup` | Jarvis backup SLA alert (health exit 0), PUSH offsite |
 | **Local config backup** | age ≤ 26 h | `~/pi-gateway/backups/20*` + `pi-gateway-backup.service` | health `local-backup-*` SLO |
 | **Restore drill** | age ≤ 30 days | `last-backup-restore-drill` | health `backup-restore-drill-*`, PUSH drill |
-| **SSD restore time** | < 120s (manual) | hotplug + recover journal | runbook `docs/OPERATIONS.md` |
+| **SSD restore time** | < 120s (manual) | hotplug + recover journal | runbook `docs/how-to/operations.md` |
 | **Docker SSD consistency** | 100% when enabled | `docker_ssd_root_ok` | post-deploy-integration, smoke |
 
 ## Escape hatches
@@ -43,6 +43,6 @@ Heartbeats: `push-slo-heartbeat.sh` (health timer, every 5 min). Gatus sends no 
 
 ## Related
 
-- [ADR-004](adr/004-backup-3321.md) — 3-2-1 backup
-- [OPERATIONS.md](OPERATIONS.md) — SSD degraded runbook
-- [RESTORE.md](RESTORE.md) — disaster recovery
+- [ADR-004](../adr/004-backup-3321.md) — 3-2-1 backup
+- [OPERATIONS.md](../how-to/operations.md) — SSD degraded runbook
+- [RESTORE.md](../how-to/restore.md) — disaster recovery

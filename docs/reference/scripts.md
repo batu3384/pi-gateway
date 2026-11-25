@@ -27,7 +27,7 @@ Make: `diagnose-remote`, `diagnose-dns`, `audit-dns`, `remediate-dns`, `modem-in
 
 ## experimental (SSD-root / cutover — footguns)
 
-Prefer hybrid (ADR-001). Touch only with `docs/SSD-ROOT.md`:
+Prefer hybrid (ADR-001). Touch only with `docs/how-to/ssd-root.md`:
 
 - Mac: `migrate-sd-boot-ssd-root.sh`, `flash-ssd.sh`, `harden-ssd-boot.sh`, `repair-cutover-bootfs.sh`, `rollback-to-sd-root.sh`, `verify-ssd-root.sh`, `restore-hybrid-boot.sh`, `setup-hybrid.sh`, `fix-ssd-pi-boot.sh`
 - Pi: `setup-docker-ssd.sh`, `ssd-root-harden.sh`, `neutralize-legacy-sd-root.sh`, `fix-eeprom-usb-ssd.sh`

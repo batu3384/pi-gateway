@@ -16,7 +16,7 @@ TS_PANEL_DIRECT_PORTS="${TS_PANEL_DIRECT_PORTS:-false}"
 if [[ "$TS_PANEL_DIRECT_PORTS" != "true" ]]; then
   log "TS_PANEL_DIRECT_PORTS!=true — eski :PORT DNAT kurallari temizlenecek"
 else
-  log "WARN: :PORT erisim Caddy basic_auth bypass — tailnet ACL siki olmali (docs/TAILSCALE.md)"
+  log "WARN: :PORT erisim Caddy basic_auth bypass — tailnet ACL siki olmali (docs/how-to/tailscale.md)"
 fi
 ACL_APPLIED_MARKER="${TAILSCALE_ACL_APPLIED_MARKER:-/var/lib/pi-gateway/tailscale-acl-applied}"
 if [[ "$TS_PANEL_DIRECT_PORTS" == "true" \

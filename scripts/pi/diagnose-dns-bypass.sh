@@ -143,7 +143,7 @@ if timeout 3 bash -c 'echo >/dev/tcp/1.1.1.1/853' 2>/dev/null; then
 else
   warn "Pi -> 1.1.1.1:853 erisilemiyor — Unbound DoT kirilmis olabilir"
 fi
-echo "  LAN istemci DoT: modem WAN filtresi port 853 (Pi IP ${PI_IP} haric) — docs/DNS-BLOCKING.md"
+echo "  LAN istemci DoT: modem WAN filtresi port 853 (Pi IP ${PI_IP} haric) — docs/reference/dns-blocking.md"
 
 echo ""
 echo "=== DoH bypass listesi ==="
@@ -254,7 +254,7 @@ echo "  Cozum: uBlock (tarayici) + router DNS kilidi (ikincil DNS yok)"
 echo "  Pi resolv .1 = AGH-down fallback (bootstrap); modem resolver reklam engellemez"
 echo "  Ethernet+WiFi: kablolu NIC public DNS WAN :53 drop ile olur — Mac: make mac-dns"
 echo "  Modem .1 INPUT :53: IP filtre FORWARD yetmez; istemci Pi-only (Mac: make mac-dns)"
-echo "  ZTE H3600P: adguard-dhcp + relay LAN DISCOVER yutuyor — modem DHCP acik kalsin (docs/ADGUARD-DHCP.md)"
+echo "  ZTE H3600P: adguard-dhcp + relay LAN DISCOVER yutuyor — modem DHCP acik kalsin (docs/how-to/adguard-dhcp.md)"
 echo "  IPv6: radvd 3–4s modem LL AdvRDNSSLifetime 0; modem RA 900s last-RA"
 echo ""
 echo "Sonuc: ${ok} OK, ${fail_count} FAIL"

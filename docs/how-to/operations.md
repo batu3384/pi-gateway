@@ -4,7 +4,7 @@ Pi Gateway homelab — daily use, deploy, and troubleshooting.
 
 ## Storage (hybrid — default)
 
-Production: **SD = boot + root**, **SSD = data** (`/mnt/ssd`). Details: `docs/SSD-INSTALL.md`.
+Production: **SD = boot + root**, **SSD = data** (`/mnt/ssd`). Details: `docs/tutorials/ssd-install.md`.
 
 ```bash
 findmnt -n -o SOURCE /          # mmcblk0p2 (SD root)
@@ -18,12 +18,12 @@ cat /var/lib/pi-gateway/metrics/pi_gateway_adguard.prom
 ```
 
 SSD image / hybrid boot: `scripts/mac/restore-hybrid-boot.sh`  
-Experimental ssd-root: `docs/SSD-ROOT.md`
+Experimental ssd-root: `docs/how-to/ssd-root.md`
 
 ### SSD dropped — what happens
 
 1. **Detect** — udev (`SYSTEMD_WANTS=pi-ssd-watch.service`) + `PathChanged` on by-label, or health timer (`ssd-health` write-probe).
-2. **Soft-reset** — JMicron USB authorize cycle / remount (rate-limited). See `docs/SSD-JMICRON-FIX.md`.
+2. **Soft-reset** — JMicron USB authorize cycle / remount (rate-limited). See `docs/how-to/ssd-jmicron-fix.md`.
 3. **Degraded** — flag `/run/pi-gateway/storage-degraded`; optional apps stop; Unbound+AdGuard (core-dns) on SD.
 4. **Restore** — disk healthy again → remount → symlink → full stack (no reboot required if bus responds).
 5. **Deploy / restic** — while degraded: compose stays core-dns; restic **skips** (no ephemeral SSD-repo lie).
@@ -32,7 +32,7 @@ Manual trigger: `REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/ssd-health
 
 ### SSD SMART (wear)
 
-Weekly timer `pi-gateway-ssd-smart.timer` (Sun 04:30) → `check-ssd-smart.sh`. Needs `smartmontools` (`setup-ssd-smart-timer.sh` installs). Journal: `journalctl -t pi-gateway-ssd-smart`. Wear ≥90% or realloc ≥10 → `notify_disk_warn`. JMicron USB: SMART via `-d sat` if `-d auto` empty; wear/realloc ATA kolon parse (USB köprü attribute vermezse `n/a` — health PASSED yine geçerli). Hardware flap (`152d:0583`) ≠ SMART wear — enclosure still ops decision (`docs/SSD-JMICRON-FIX.md`).
+Weekly timer `pi-gateway-ssd-smart.timer` (Sun 04:30) → `check-ssd-smart.sh`. Needs `smartmontools` (`setup-ssd-smart-timer.sh` installs). Journal: `journalctl -t pi-gateway-ssd-smart`. Wear ≥90% or realloc ≥10 → `notify_disk_warn`. JMicron USB: SMART via `-d sat` if `-d auto` empty; wear/realloc ATA kolon parse (USB köprü attribute vermezse `n/a` — health PASSED yine geçerli). Hardware flap (`152d:0583`) ≠ SMART wear — enclosure still ops decision (`docs/how-to/ssd-jmicron-fix.md`).
 
 Manual: `REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/check-ssd-smart.sh`
 
@@ -51,7 +51,7 @@ Setup: `make pi-access`
 
 ## Panels (`*.home`)
 
-Visibility stack (Path B): `docs/VISIBILITY.md` — Grafana, VictoriaMetrics, Glance widget, Gatus.
+Visibility stack (Path B): `docs/explanation/visibility.md` — Grafana, VictoriaMetrics, Glance widget, Gatus.
 
 With `ENABLE_TLS=true` (default), all panels use **HTTPS** (`https://*.home`). HTTP only with `WEAK_TLS_OK=yes`.
 
@@ -79,7 +79,7 @@ Status & SLO page: `https://status.home` (after Caddy auth).
 
 Mac HTTPS cert warning: `make trust-ca`.
 
-Remote access (telefon): Tailscale **Connected** — paneller `http://100.x/p/…` (MagicDNS şart değil). **Filtre ev dışı:** Use Tailscale DNS + admin global NS=`100.x` + Override (`docs/TAILSCALE.md`). Private DNS / iCloud Relay / Chrome Secure DNS kapalı. Pi: `setup-caddy-lan-ip` / Tailscale Serve → `127.0.0.1:8088` (yalnız loopback authless vhost; LAN `:80/:443` Basic Auth korunur).
+Remote access (telefon): Tailscale **Connected** — paneller `http://100.x/p/…` (MagicDNS şart değil). **Filtre ev dışı:** Use Tailscale DNS + admin global NS=`100.x` + Override (`docs/how-to/tailscale.md`). Private DNS / iCloud Relay / Chrome Secure DNS kapalı. Pi: `setup-caddy-lan-ip` / Tailscale Serve → `127.0.0.1:8088` (yalnız loopback authless vhost; LAN `:80/:443` Basic Auth korunur).
 
 ## DNS rollout
 
@@ -190,7 +190,7 @@ Health timer writes:
 - `/var/lib/pi-gateway/metrics/pi_gateway_adguard.prom` — AdGuard stats / per-list rules / top clients+blocked
 - `/var/lib/pi-gateway/metrics/pi_gateway_ibb.prom` — İBB HKI (en yakın istasyon, 30 dk)
 
-SLO PUSH heartbeats → Gatus external endpoints (`docs/SLO.md`).
+SLO PUSH heartbeats → Gatus external endpoints (`docs/reference/slo.md`).
 
 ## Backup confidence (3-2-1)
 
@@ -261,7 +261,7 @@ Verify: `systemctl cat pi-gateway-backup.service | grep -E 'User=|REMOTE_DIR'` a
 
 ## Related docs
 
-- `docs/ENV.md` — all environment variables
-- `docs/SECURITY.md` — security model
-- `docs/RESTORE.md` — disaster recovery
+- `docs/reference/environment.md` — all environment variables
+- `docs/explanation/security.md` — security model
+- `docs/how-to/restore.md` — disaster recovery
 - `config/tailscale/acl.hujson.example` — Tailscale ACL template
