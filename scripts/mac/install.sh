@@ -40,6 +40,7 @@ log "Step 1/4 Network discovery"
 
 log "Step 2/4 Render configs"
 load_env
+"$SCRIPT_DIR/ensure-secrets.sh"
 "$SCRIPT_DIR/render-config.sh"
 
 log "Step 3/4 Validate"
