@@ -213,5 +213,6 @@ if [[ "$DEPLOY_DEGRADED" -eq 0 ]]; then
   run_step_optional "Home ops timers" "$SCRIPT_DIR/setup-home-ops-timers.sh"
   run_step_critical "Post-deploy integration" "$SCRIPT_DIR/post-deploy-integration.sh"
 fi
+run_step_optional "Automatic security updates" "$SCRIPT_DIR/setup-unattended-upgrades.sh"
 run_step_optional "Host sertlestirme" "$SCRIPT_DIR/harden-host.sh"
 log "Post-deploy tamamlandi"
