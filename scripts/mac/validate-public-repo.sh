@@ -22,7 +22,7 @@ if grep -E '^export$' Makefile >/dev/null 2>&1; then
 fi
 
 # Tracked dosyalarda gercek secret pattern (placeholder haric; pipefail SIGPIPE-safe capture)
-_tok_hits="$(git grep -nE 'AA[A-Za-z0-9_-]{30,}' -- ':!*.example' ':!scripts/mac/validate-public-repo.sh' 2>/dev/null \
+_tok_hits="$(git grep -nE '[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}' -- ':!*.example' ':!scripts/mac/validate-public-repo.sh' 2>/dev/null \
   | grep -v 'CHANGE_ME' | grep -v 'YOUR_' || true)"
 if [[ -n "$_tok_hits" ]]; then
   printf '%s\n' "$_tok_hits" | head -5 >&2
