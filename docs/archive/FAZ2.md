@@ -2,7 +2,7 @@
 
 > **Forgejo / Syncthing removed** from the stack. Phase 2 is Restic-only.
 >
-> **TLS varsayılan.** Panel URL'leri `https://*.home` — bkz. [OPERATIONS.md](OPERATIONS.md).
+> **TLS is the default.** Panel URLs are `https://*.home` — see [Operations](../how-to/operations.md).
 
 ## Services
 
@@ -10,7 +10,7 @@
 |---------|-----|------|
 | Restic | (background) | Daily backup on SSD |
 
-`PI_STATIC_IP` = LAN IP in `.env` (SSH / doğrudan port erişimi).
+`PI_STATIC_IP` = LAN IP in `.env` (SSH / direct port access).
 
 ## Restic backup
 
@@ -28,7 +28,7 @@ ssh "$PI_USER@$PI_STATIC_IP" 'REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/
 
 Automatic: `pi-gateway-backup.timer` (daily).
 
-**3-2-1 doğrulama (Mac):**
+**3-2-1 verification (Mac):**
 ```bash
 make backup-pull
 make restore-check
