@@ -69,7 +69,7 @@ On phone, `https://gateway.home` does not trust mkcert certs. Instead:
 3. Panel links default to **`https://<panel>.home`** (works seamlessly on LAN and over Tailscale when Global DNS + subnet route are active), or **`http://100.x.x.x:PORT/`** when `TS_PANEL_DIRECT_PORTS=true`.
 
 ```bash
-make test-remote   # or on Pi: scripts/pi/telegram-menu.sh
+make test-remote
 REMOTE_DIR=~/pi-gateway bash scripts/pi/diagnose-remote-access.sh
 ```
 
@@ -103,4 +103,4 @@ ssh "$PI_USER@100.x.x.x"
 
 ## Security note
 
-UFW on `tailscale0`: `22/80/443` TCP, `:53` UDP+TCP (AdGuard), and if `TS_PANEL_DIRECT_PORTS=true` the Telegram panel TCP ports. WAN `:53` stays closed.
+UFW on `tailscale0`: `22/80/443` TCP, `:53` UDP+TCP (AdGuard), and if `TS_PANEL_DIRECT_PORTS=true` the direct panel TCP ports. WAN `:53` stays closed.

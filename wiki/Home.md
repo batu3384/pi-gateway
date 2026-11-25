@@ -1,6 +1,6 @@
 # Pi Gateway Wiki
 
-Production DNS / home-lab gateway for **Raspberry Pi 4B**: AdGuard + Unbound, Caddy, Glance, Gatus, VictoriaMetrics + Grafana, Hermes Telegram assistant — deployed from a Mac with one pipeline.
+Production DNS / home-lab gateway for **Raspberry Pi 4B**: AdGuard + Unbound, Caddy, Glance, Gatus, VictoriaMetrics + Grafana, OpenBot Jarvis assistant — deployed from a Mac with one pipeline.
 
 **Repo:** [github.com/batu3384/pi-gateway](https://github.com/batu3384/pi-gateway)
 

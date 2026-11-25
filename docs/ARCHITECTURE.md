@@ -21,7 +21,7 @@ Production-grade single-node home dev/DNS server for Raspberry Pi 4B.
 | **dns-core** | `unbound`, `adguard` (always) | LAN DNS — keep up even when SSD degraded (+ host DoT `:53` fallback) |
 | **panels** | `caddy`, `glance`, `gateway-state`, `gatus`, `dozzle` | `*.home` UI via Caddy+TLS (`docker-socket-proxy` isolates Docker API) |
 | **monitoring** | `victoriametrics`, `grafana`, `node-exporter` | Low-RAM metrics store (`128MB` cap) + dashboards |
-| **security & lan** | `netalert`, `crowdsec` | LAN ARP/client inventory + SSH/service ban engine (`n8n` retired/off by default) |
+| **security & lan** | `netalert`, `crowdsec` | LAN ARP/client inventory + SSH/service ban engine |
 | **edge** | `cloudflare` (token) | Optional public edge |
 
 Feature flags: `ENABLE_*` in `.env` → compose profiles (`scripts/lib/compose-profiles.sh`).
