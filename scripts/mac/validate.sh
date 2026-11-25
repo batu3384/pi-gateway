@@ -25,6 +25,11 @@ if [[ -z "${PI_STATIC_IP:-}" ]]; then
   log "WARN: PI_STATIC_IP not set. Run ./scripts/mac/discover-remote.sh when Pi is online"
 fi
 
+# TIF Full (aggressive) needs >2 GB free for AdGuard; opt in explicitly.
+if [[ "${ADGUARD_FILTER_PROFILE:-balanced}" == "aggressive" && "${ADGUARD_ALLOW_AGGRESSIVE:-false}" != "true" ]]; then
+  die "ADGUARD_FILTER_PROFILE=aggressive requires ADGUARD_ALLOW_AGGRESSIVE=true (RAM); use balanced"
+fi
+
 "$SCRIPT_DIR/render-config.sh"
 
 chmod +x "$SCRIPT_DIR/validate-stack-health.sh" 2>/dev/null || true

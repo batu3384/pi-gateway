@@ -31,7 +31,6 @@ crit() {
 }
 
 crit "Privileged scripts" "$SCRIPT_DIR/install-privileged-scripts.sh"
-crit "DNS perf profile" "$SCRIPT_DIR/ensure-dns-perf-profile.sh"
 crit "AdGuard wait" "$SCRIPT_DIR/wait-adguard-dns.sh"
 crit "AdGuard DNS" "$SCRIPT_DIR/apply-adguard-dns.sh"
 crit "AdGuard rewrites" "$SCRIPT_DIR/apply-adguard-rewrites.sh"

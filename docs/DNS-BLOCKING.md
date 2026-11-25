@@ -182,7 +182,7 @@ Unbound cache `16m/32m` (4 thread + persistent DoT `:853` havuzu; Cloudflare Sec
 
 **Modem Wi-Fi & LAN (H3600P):** 5 GHz **160 MHz** kanal **44** (macOS `awdl0` uyumlu), TX **%100**; 2.4 GHz **20 MHz** kanal **6** kilit. Tek SSID (Bant Geçiş açık), **SSID İzolasyonu kapalı** (`PortIsolationEnable=0` — yerel cihazlar birbirini görebilir), DHCP kira süresi **86400s (24 saat)**, **EDNS0 kapalı** (`EDNS0Enable=0` — ZTE TTN firmware'de EDNS0 açılırsa özel LAN DNS1 kilitlenip ISP DNS'e zorlanır!), misafir SSID kapalı.
 
-**Deploy regression:** Mac `.env` içinde `ADGUARD_FILTER_PROFILE=aggressive` kalırsa `deploy-code` Pi’yi geri çeker — `post-deploy-code` `ensure-dns-perf-profile.sh` ile `balanced`’a döndürür (`ADGUARD_ALLOW_AGGRESSIVE=true` ile korunur).
+**Profile guard:** `make validate` rejects `ADGUARD_FILTER_PROFILE=aggressive` unless `ADGUARD_ALLOW_AGGRESSIVE=true`; at runtime `apply-adguard-filters.sh` also falls back to `balanced` when free memory is low.
 
 ## Update
 
