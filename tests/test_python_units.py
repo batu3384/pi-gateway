@@ -99,3 +99,37 @@ class DeviceLabelTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+dot = load("dns_dot_proxy", "dns-dot-proxy.py")
+
+
+class DotCacheTest(unittest.TestCase):
+    QUERY = bytes.fromhex("abcd01000001000000000000076578616d706c6503636f6d0000010001")
+    ANSWER = bytes.fromhex("abcd81800001000100000000076578616d706c6503636f6d0000010001"
+                           "c00c00010001000000780004c0000201")
+
+    def test_self_check(self) -> None:
+        dot.self_check()
+
+    def test_truncated_and_servfail_are_not_cached(self) -> None:
+        cache = dot.AnswerCache()
+        tc = bytearray(self.ANSWER); tc[2] |= 0x02
+        sf = bytearray(self.ANSWER); sf[3] = (sf[3] & 0xF0) | 0x02
+        cache.put(self.QUERY, bytes(tc), now=0)
+        cache.put(self.QUERY, bytes(sf), now=0)
+        self.assertIsNone(cache.get(self.QUERY, now=1))
+
+    def test_lru_limit(self) -> None:
+        cache = dot.AnswerCache(limit=1)
+        other_q = self.QUERY.replace(b"example", b"exampla")
+        other_a = self.ANSWER.replace(b"example", b"exampla")
+        cache.put(self.QUERY, self.ANSWER, now=0)
+        cache.put(other_q, other_a, now=0)
+        self.assertIsNone(cache.get(self.QUERY, now=1))
+        self.assertIsNotNone(cache.get(other_q, now=1))
+
+    def test_case_randomized_query_is_a_separate_entry(self) -> None:
+        cache = dot.AnswerCache()
+        cache.put(self.QUERY, self.ANSWER, now=0)
+        self.assertIsNone(cache.get(self.QUERY.replace(b"example", b"ExAmple"), now=1))
