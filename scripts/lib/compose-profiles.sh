@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # docker compose --profile bayraklari (.env'den)
-set -euo pipefail
 
 compose_profiles() {
   local -a profiles=()

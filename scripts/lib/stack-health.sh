@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # Stack sagligi ve kurtarma kilidi (health-check, watchdog, recover-ro)
-set -euo pipefail
 # recover-ro TimeoutStartSec (360) altinda kalmali; waiter biraz daha uzun bekler
 STACK_RECOVER_WAIT_SEC="${STACK_RECOVER_WAIT_SEC:-330}"
 STACK_LOCK_FILE="${STACK_LOCK_FILE:-/run/pi-gateway/stack-recover.lock}"

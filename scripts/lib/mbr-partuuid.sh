@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # macOS'ta MBR disk imzasindan Raspberry Pi PARTUUID uretir.
-set -euo pipefail
 
 mbr_partuuid_from_raw_file() {
   local raw="$1" part_no="$2" bytes b1 b2 b3 b4
