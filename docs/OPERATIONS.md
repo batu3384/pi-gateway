@@ -45,7 +45,7 @@ Manual: `REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/check-ssd-smart.sh
 | `pi-open` | Open `https://gateway.home` in browser (`http://` if TLS off) |
 | `pi-logs` | `https://logs.home` |
 | `pi-status` | `https://status.home` |
-| `make telegram-menu` | Telegram panel menu |
+| `make test-remote` | Telegram panel menu |
 
 Setup: `make pi-access`
 
@@ -118,7 +118,7 @@ ZTE H3600P aynı Layer-2 ağda modem `.1:53` erişimini Pi’ye göndermez. Bu n
 make deploy
 
 # Code: rsync + privileged + Hermes/notify (günlük script/metin)
-make deploy-code   # alias: make deploy-fast
+make deploy-code   # alias: make deploy-code
 
 # Full ama imaj pull yok
 DEPLOY_SKIP_PULL=true make deploy
@@ -241,7 +241,7 @@ Sistem sohbeti ve tüm uyarılar native `openbot.service` (`Heimdall`) üzerinde
 | `REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/heal-openbot-fleet.sh` | Provider runtime ve filo onarımı (`OPENBOT_HEAL_PROBE_AGENTS=true` ile Falcon smoke) |
 | `REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/jarvis-snapshot.sh` | Tek komut salt-okunur anlık sistem fotoğrafı |
 | `REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/jarvis-health-brief.sh` | Anlık fotoğraf + VictoriaMetrics 7g trend + OpenBot 24s filo özeti |
-| `make telegram-test` | `notify.sh` → OpenBot Jarvis canlı uyarı testi |
+| `make notify-test` | `notify.sh` → OpenBot Jarvis canlı uyarı testi |
 
 ## Passwords
 

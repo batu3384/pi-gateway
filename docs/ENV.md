@@ -193,7 +193,7 @@ If `N8N_ENCRYPTION_KEY` is empty on Pi, `ensure-n8n-encryption-key.sh` generates
 | `NETALERTX_PASSWORD` | (empty → `AGH_ADMIN_PASSWORD`) | NetAlertX UI password |
 | `NETALERT_NOTIFY_VIA` | `telegram` | Native plugin `sendMessage`. `n8n` yok. |
 
-Details: `docs/FAZ4.md`
+Details: `docs/archive/FAZ4.md`
 
 ## Home ops (Grafana / İBB)
 
