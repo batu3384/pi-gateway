@@ -25,7 +25,7 @@ load_env_file() {
       value="${BASH_REMATCH[1]}"
       value="${value%"${value##*[![:space:]]}"}"
     fi
-    if [[ "$(id -u)" -eq 0 ]]; then
+    if [[ "${EUID}" -eq 0 ]]; then
       case "$key" in
         PATH|LD_*|BASH_ENV|ENV|PYTHON*|SCRIPT_DIR|PI_GATEWAY_LIB_DIR|IFS|CDPATH|SHELLOPTS|BASHOPTS|HOME|USER)
           continue

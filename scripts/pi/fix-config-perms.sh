@@ -19,7 +19,7 @@ fix_file() {
     cur_u="$(stat -c '%U' "$f" 2>/dev/null || true)"
     cur_g="$(stat -c '%G' "$f" 2>/dev/null || true)"
     if [[ "$cur_u" != "$OWNER" || "$cur_g" != "$OWNER" ]]; then
-      if [[ "$(id -u)" -eq 0 ]]; then
+      if [[ "${EUID}" -eq 0 ]]; then
         chown "${OWNER}:${OWNER}" "$f"
       else
         sudo chown "${OWNER}:${OWNER}" "$f"
@@ -43,7 +43,7 @@ if [[ -f "${REMOTE_DIR}/.env" ]]; then
   if [[ -n "$OWNER" && "$OWNER" != "root" ]]; then
     cur_u="$(stat -c '%U' "${REMOTE_DIR}/.env" 2>/dev/null || true)"
     [[ "$cur_u" == "$OWNER" ]] || {
-      if [[ "$(id -u)" -eq 0 ]]; then chown "${OWNER}:${OWNER}" "${REMOTE_DIR}/.env"; else sudo chown "${OWNER}:${OWNER}" "${REMOTE_DIR}/.env"; fi
+      if [[ "${EUID}" -eq 0 ]]; then chown "${OWNER}:${OWNER}" "${REMOTE_DIR}/.env"; else sudo chown "${OWNER}:${OWNER}" "${REMOTE_DIR}/.env"; fi
     }
   fi
   chmod 600 "${REMOTE_DIR}/.env" 2>/dev/null || sudo chmod 600 "${REMOTE_DIR}/.env"

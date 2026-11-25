@@ -23,7 +23,7 @@ log() { echo "[data-symlink] $*"; }
 die() { log "HATA: $*"; exit 1; }
 
 run_as_needed() {
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     "$@"
   else
     sudo "$@"

@@ -60,7 +60,7 @@ notify_panel_url() {
   local self_dir remote_dir panels_py url=""
   self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   remote_dir="${REMOTE_DIR:-${HOME}/pi-gateway}"
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     panels_py="${self_dir}/telegram-panels.py"
   else
     panels_py="${remote_dir}/scripts/lib/telegram-panels.py"
@@ -101,7 +101,7 @@ notify_owner() {
 notify_ensure_dir() {
   local owner
   owner="$(notify_owner)"
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     install -d -m 0775 -o "$owner" -g "$owner" "$NOTIFY_STATE_DIR" 2>/dev/null \
       || mkdir -p "$NOTIFY_STATE_DIR"
     install -d -m 0775 -o "$owner" -g "$owner" "$(dirname "$NOTIFY_LAST_ALIVE_FILE")" 2>/dev/null \
@@ -114,7 +114,7 @@ notify_ensure_dir() {
 
 # root (recover-ro/hotplug) yazdigi state dosyasi batu health'i kilitlemesin
 notify_own() {
-  [[ "$(id -u)" -eq 0 ]] || return 0
+  [[ "${EUID}" -eq 0 ]] || return 0
   local owner
   owner="$(notify_owner)"
   chown -h "$owner:$owner" "$@" 2>/dev/null || true

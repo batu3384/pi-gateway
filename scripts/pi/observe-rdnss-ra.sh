@@ -24,7 +24,7 @@ if ! command -v rdisc6 >/dev/null 2>&1; then
 fi
 
 runner=()
-if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+if [[ "${EUID:-${EUID}}" -ne 0 ]]; then
   runner=(sudo)
 fi
 set +e

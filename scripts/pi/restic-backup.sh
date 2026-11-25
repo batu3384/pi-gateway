@@ -30,7 +30,7 @@ fix_repo_ownership() {
     owner="$(stat -c '%U' "$REMOTE_DIR" 2>/dev/null || echo "${USER:-root}")"
   fi
   [[ -n "$owner" && "$owner" != "root" ]] || return 0
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     timeout "$RESTIC_CHOWN_TIMEOUT_SEC" chown -R "${owner}:${owner}" "$REPO_HOST_PATH" 2>/dev/null \
       || log "WARN: chown timeout/atlandi ($RESTIC_CHOWN_TIMEOUT_SEC s)"
   else

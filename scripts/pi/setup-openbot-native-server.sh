@@ -13,7 +13,7 @@ INSTALL_URL="https://raw.githubusercontent.com/nightly-labs/openbot/main/scripts
 log() { echo "[openbot-native] $*"; }
 die() { log "HATA: $*"; exit 1; }
 
-[[ "$(id -u)" -eq 0 ]] && die "sudo ile değil, ${OPENBOT_USER} olarak çalıştır; script içinde sudo kullanır"
+[[ "${EUID}" -eq 0 ]] && die "sudo ile değil, ${OPENBOT_USER} olarak çalıştır; script içinde sudo kullanır"
 id "$OPENBOT_USER" >/dev/null 2>&1 || die "kullanıcı yok: $OPENBOT_USER"
 
 if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx openbot; then

@@ -46,7 +46,7 @@ fix_repo_ownership() {
     owner="$(stat -c '%U' "$REMOTE_DIR" 2>/dev/null || echo "${USER:-root}")"
   fi
   [[ -n "$owner" && "$owner" != "root" ]] || return 0
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     timeout 120 chown -R "${owner}:${owner}" "$RESTIC_REPOSITORY" 2>/dev/null \
       || log "WARN: chown atlandi — backup-pull rsync root dosyalarinda takilabilir"
   else

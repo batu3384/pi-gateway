@@ -22,7 +22,7 @@ STATE_OWNER="${PI_USER:-${SUDO_USER:-${USER:-pi}}}"
 source "$SCRIPT_DIR/../lib/stack-health.sh"
 
 run_as_needed() {
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     "$@"
   else
     sudo "$@"
@@ -205,7 +205,7 @@ _install_state_file() {
   local src="$1" dst="$2" dir stage
   dir="$(dirname "$dst")"
   stage="${dir}/.$(basename "$dst").tmp.$$"
-  if [[ "$(id -u)" -eq 0 ]] || { [[ -d "$dir" && -w "$dir" ]] && [[ ! -e "$dst" || -w "$dst" ]]; }; then
+  if [[ "${EUID}" -eq 0 ]] || { [[ -d "$dir" && -w "$dir" ]] && [[ ! -e "$dst" || -w "$dst" ]]; }; then
     install -m 644 "$src" "$stage"
     mv -f "$stage" "$dst"
   else

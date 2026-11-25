@@ -3,7 +3,7 @@
 set -euo pipefail
 # systemd Environment=REMOTE_DIR wins; never trust root's $USER alone
 if [[ -z "${REMOTE_DIR:-}" ]]; then
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     echo "[backup] HATA: root + REMOTE_DIR bos — /home/root'a yazma. systemd User= + Environment=REMOTE_DIR kullan." >&2
     exit 1
   fi

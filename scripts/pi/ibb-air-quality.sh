@@ -43,7 +43,7 @@ install_ibb_prom() {
   if [[ -z "$owner" || "$owner" == "root" ]]; then
     owner="$(stat -c '%U' "$REMOTE_DIR" 2>/dev/null || echo "${_PI_STATE_USER}")"
   fi
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     mkdir -p "$PI_GATEWAY_METRICS_DIR"
     install -m 644 "$PROM_TMP" "$stage"
     [[ "$owner" != "root" ]] && chown "${owner}:${owner}" "$stage" 2>/dev/null || true

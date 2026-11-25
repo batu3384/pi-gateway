@@ -43,7 +43,7 @@ write_prom() {
   fi
   python3 "$METRICS_PY" "$PROM_TMP" "$up" "$STATS_FILE" "$STATUS_FILE"
   local stage="${OUT}.tmp.$$"
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     mkdir -p "$METRICS_DIR"
     install -m 644 "$PROM_TMP" "$stage"
     [[ "$state_owner" != "root" ]] && chown "${state_owner}:${state_owner}" "$stage" 2>/dev/null || true
