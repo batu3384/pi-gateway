@@ -11,7 +11,7 @@ graf_dir="${REMOTE_DIR}/data/grafana"
 graf_uid="${GRAFANA_UID:-472}"
 graf_gid="${GRAFANA_GID:-472}"
 mkdir -p "$vm_dir" "$graf_dir"
-if [[ "$(id -u)" -eq 0 ]]; then
+if [[ "${EUID}" -eq 0 ]]; then
   chown -R "${graf_uid}:${graf_gid}" "$graf_dir"
 else
   sudo chown -R "${graf_uid}:${graf_gid}" "$graf_dir"

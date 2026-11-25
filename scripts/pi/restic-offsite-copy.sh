@@ -70,7 +70,7 @@ if ! _run_offsite copy --no-lock --from-repo "local:/local"; then
 fi
 
 mkdir -p "$(dirname "$OFFSITE_COPY_MARKER")" 2>/dev/null || sudo mkdir -p "$(dirname "$OFFSITE_COPY_MARKER")"
-if [[ "$(id -u)" -eq 0 ]]; then
+if [[ "${EUID}" -eq 0 ]]; then
   date -Iseconds >"$OFFSITE_COPY_MARKER"
 else
   date -Iseconds | sudo tee "$OFFSITE_COPY_MARKER" >/dev/null

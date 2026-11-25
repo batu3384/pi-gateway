@@ -62,7 +62,7 @@ SSD_USB_REBOOT_STAMP_FILE="${SSD_USB_REBOOT_STAMP_FILE:-/var/lib/pi-gateway/ssd-
 SSD_USB_RESET_LOCK_DIR="${SSD_USB_RESET_LOCK_DIR:-/run/pi-gateway/ssd-usb-reset.lock}"
 
 _ssd_alive_root() {
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     "$@"
   else
     sudo "$@"
@@ -176,7 +176,7 @@ ssd_mount_healthy() {
   for probe in "${SSD_PROBE_FILE}" "${SSD_MOUNT}/.pi-gateway-io-probe"; do
     [[ -d "$probe" ]] && continue
     _ssd_probe_path_ok "$probe" || continue
-    if [[ "$(id -u)" -eq 0 ]]; then
+    if [[ "${EUID}" -eq 0 ]]; then
       _ssd_probe_write "$probe" && return 0
     else
       if command -v python3 >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
@@ -261,7 +261,7 @@ ssd_usb_port_fail_record() {
     done <"$SSD_USB_PORT_FAILS_FILE"
   fi
   [[ "$updated" -eq 1 ]] || printf '%s %s\n' "$port" "$fails" >>"$tmp"
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     install -m 644 "$tmp" "$SSD_USB_PORT_FAILS_FILE"
   else
     _ssd_alive_root install -m 644 "$tmp" "$SSD_USB_PORT_FAILS_FILE"
@@ -286,7 +286,7 @@ ssd_usb_port_fail_clear() {
   done <"$SSD_USB_PORT_FAILS_FILE"
   if [[ "$updated" -eq 1 ]]; then
     if [[ -s "$tmp" ]]; then
-      if [[ "$(id -u)" -eq 0 ]]; then
+      if [[ "${EUID}" -eq 0 ]]; then
         install -m 644 "$tmp" "$SSD_USB_PORT_FAILS_FILE"
       else
         _ssd_alive_root install -m 644 "$tmp" "$SSD_USB_PORT_FAILS_FILE"
@@ -314,7 +314,7 @@ ssd_usb_remember_port() {
     prev="$(_ssd_usb_port_canon "$prev")"
   fi
   _ssd_alive_root mkdir -p "$(dirname "$SSD_USB_PORT_STATE_FILE")" 2>/dev/null || true
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     printf '%s\n' "$port_sys" >"$SSD_USB_PORT_STATE_FILE"
   else
     printf '%s\n' "$port_sys" | sudo tee "$SSD_USB_PORT_STATE_FILE" >/dev/null
@@ -412,7 +412,7 @@ ssd_usb_xhci_reset_record() {
     count=0
   fi
   count=$((count + 1))
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     printf '%s %s\n' "$ts" "$count" >"$SSD_USB_XHCI_RESET_STATE_FILE"
   else
     printf '%s %s\n' "$ts" "$count" | sudo tee "$SSD_USB_XHCI_RESET_STATE_FILE" >/dev/null
@@ -442,7 +442,7 @@ ssd_usb_reset_record() {
     count=0
   fi
   count=$((count + 1))
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     printf '%s %s\n' "$ts" "$count" >"$SSD_USB_RESET_STATE_FILE"
   else
     printf '%s %s\n' "$ts" "$count" | sudo tee "$SSD_USB_RESET_STATE_FILE" >/dev/null
@@ -480,7 +480,7 @@ _ssd_dropout_epoch_record_and_check() {
   fi
   epoch_cnt=$((epoch_cnt + 1))
   _ssd_alive_root mkdir -p "$(dirname "$SSD_USB_DROPOUT_EPOCH_FILE")" 2>/dev/null || true
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     printf '%s %s\n' "$epoch_ts" "$epoch_cnt" >"$SSD_USB_DROPOUT_EPOCH_FILE"
   else
     printf '%s %s\n' "$epoch_ts" "$epoch_cnt" | sudo tee "$SSD_USB_DROPOUT_EPOCH_FILE" >/dev/null
@@ -657,7 +657,7 @@ ssd_usb_port_candidates() {
     done
     n=$(( (cursor + 1) % ${#ordered[@]} ))
     _ssd_alive_root mkdir -p "$(dirname "$SSD_USB_PORT_CURSOR_FILE")" 2>/dev/null || true
-    if [[ "$(id -u)" -eq 0 ]]; then
+    if [[ "${EUID}" -eq 0 ]]; then
       printf '%s\n' "$n" >"$SSD_USB_PORT_CURSOR_FILE"
     else
       printf '%s\n' "$n" | sudo tee "$SSD_USB_PORT_CURSOR_FILE" >/dev/null
@@ -837,7 +837,7 @@ ssd_usb_reboot_once() {
     fi
   fi
   _ssd_alive_root mkdir -p "$(dirname "$stamp")" 2>/dev/null || true
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     printf '%s\n' "$now" >"$stamp"
   else
     printf '%s\n' "$now" | sudo tee "$stamp" >/dev/null
@@ -945,7 +945,7 @@ ssd_usb_soft_reset() {
     local max_wait="${SSD_USB_RESET_LOCK_WAIT_SEC:-45}"
     local stale="${SSD_USB_RESET_LOCK_STALE_SEC:-400}"
     parent="$(dirname "$lockdir")"
-    if [[ "$(id -u)" -eq 0 ]]; then
+    if [[ "${EUID}" -eq 0 ]]; then
       mkdir -p "$parent" 2>/dev/null || true
     fi
     [[ "$max_wait" =~ ^[0-9]+$ ]] || max_wait=45

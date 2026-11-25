@@ -61,7 +61,7 @@ fi
 }
 
 smartctl_bin() {
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     "$SMARTCTL" "$@"
   else
     sudo "$SMARTCTL" "$@"

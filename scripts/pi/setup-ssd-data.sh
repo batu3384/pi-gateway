@@ -11,7 +11,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 log() { echo "$LOG_TAG $*"; }
 die() { log "HATA: $*"; exit 1; }
 require_root() {
-  [[ "$(id -u)" -eq 0 ]] || die "root gerekli: sudo $0"
+  [[ "${EUID}" -eq 0 ]] || die "root gerekli: sudo $0"
 }
 root_disk() {
   local src pk

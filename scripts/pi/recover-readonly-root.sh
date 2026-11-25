@@ -9,7 +9,7 @@ log() {
   echo "[recover-ro] $*"
 }
 run_root() {
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     "$@"
   else
     sudo "$@"
