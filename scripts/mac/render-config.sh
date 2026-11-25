@@ -164,7 +164,8 @@ if [[ "${ENABLE_GATUS:-true}" == "true" ]]; then
     fi
     export "${key?}"
   done
-  envsubst '${LAN_DOMAIN} ${ADGUARD_WEB_PORT} ${NETALERTX_PORT} ${GATUS_PUSH_TOKEN_STORAGE} ${GATUS_PUSH_TOKEN_OFFSITE} ${GATUS_PUSH_TOKEN_DRILL}' \
+  export PI_STATIC_IP
+  envsubst '${LAN_DOMAIN} ${PI_STATIC_IP} ${ADGUARD_WEB_PORT} ${NETALERTX_PORT} ${GATUS_PUSH_TOKEN_STORAGE} ${GATUS_PUSH_TOKEN_OFFSITE} ${GATUS_PUSH_TOKEN_DRILL}' \
     < "$PROJECT_DIR/config/gatus/config.yaml.template" \
     > "$PROJECT_DIR/config/gatus/config.yaml"
   chmod 600 "$PROJECT_DIR/config/gatus/config.yaml" 2>/dev/null || true

@@ -204,6 +204,8 @@ setup_ufw() {
   delete_ufw_rules_matching 'pi-gateway docker0-adguard-fallback'
   delete_ufw_rules_matching 'pi-gateway docker0-netalertx-fallback'
   delete_ufw_rules_matching 'pi-gateway docker0-node-exporter-fallback'
+  delete_ufw_rules_matching 'pi-gateway docker-dns'
+  delete_ufw_rules_matching 'pi-gateway docker0-dns-fallback'
   # GraphQL 20214 Caddy kullanmaz. compose subnet olmasa da eski kurali sil.
   delete_ufw_rules_matching 'pi-gateway docker-netalertx-graphql'
   delete_wide_pi_gateway_docker_rules
@@ -213,6 +215,9 @@ setup_ufw() {
   if [[ -n "$compose_subnet" ]]; then
     sudo ufw allow from "$compose_subnet" to any port "$adguard_port" proto tcp comment 'pi-gateway docker-adguard'
     sudo ufw allow from "$compose_subnet" to any port 9100 proto tcp comment 'pi-gateway docker-node-exporter'
+    # Gatus DNS probes query AdGuard on the host from the compose bridge.
+    sudo ufw allow from "$compose_subnet" to any port 53 proto udp comment 'pi-gateway docker-dns'
+    sudo ufw allow from "$compose_subnet" to any port 53 proto tcp comment 'pi-gateway docker-dns'
     if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
       netalert_port="${NETALERTX_PORT:-20211}"
       sudo ufw allow from "$compose_subnet" to any port "$netalert_port" proto tcp comment 'pi-gateway docker-netalertx'
@@ -221,6 +226,8 @@ setup_ufw() {
     log "WARN: compose_default subnet yok — docker0 fallback 172.17.0.0/16"
     sudo ufw allow from 172.17.0.0/16 to any port "$adguard_port" proto tcp comment 'pi-gateway docker0-adguard-fallback'
     sudo ufw allow from 172.17.0.0/16 to any port 9100 proto tcp comment 'pi-gateway docker0-node-exporter-fallback'
+    sudo ufw allow from 172.17.0.0/16 to any port 53 proto udp comment 'pi-gateway docker0-dns-fallback'
+    sudo ufw allow from 172.17.0.0/16 to any port 53 proto tcp comment 'pi-gateway docker0-dns-fallback'
     if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
       sudo ufw allow from 172.17.0.0/16 to any port "${NETALERTX_PORT:-20211}" proto tcp comment 'pi-gateway docker0-netalertx-fallback'
     fi
