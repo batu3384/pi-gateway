@@ -56,25 +56,29 @@ fix_repo_ownership() {
 }
 
 export RESTIC_PASSWORD
-log "unlock"
 run_restic unlock 2>/dev/null || true
-log "repair index"
-run_restic repair index || log "WARN: repair index"
-log "repair snapshots"
-run_restic repair snapshots 2>/dev/null || true
-log "repair packs (yavas olabilir)"
-run_restic repair packs 2>/dev/null || log "WARN: repair packs — corrupt pack kalabilir"
-if run_restic snapshots --latest 1 >/dev/null 2>&1; then
-  log "snapshots OK"
+# A healthy repository needs no repair: check first (metadata only, read-only).
+if check_out="$(run_restic check 2>&1)"; then
+  log "check OK — repair not needed"
 else
-  log "HATA: repo hala okunamiyor — restic-backup veya RESTIC_ALLOW_REINIT gerekli"
-  exit 1
-fi
-if run_restic check >/dev/null 2>&1; then
-  log "check OK"
-else
-  log "HATA: restic check basarisiz — corrupt repo; yedek klasorunu .corrupt.* tasiyip RESTIC_ALLOW_REINIT=true ile yeniden init"
-  exit 1
+  log "check failed — repairing index and snapshots"
+  run_restic repair index || log "WARN: repair index"
+  run_restic repair snapshots 2>/dev/null || true
+  # "repair packs" needs explicit pack ids; take them from the check report.
+  mapfile -t damaged < <(printf '%s\n' "$check_out" | grep -oE 'pack [0-9a-f]{64}' | awk '{print $2}' | sort -u)
+  if [[ "${#damaged[@]}" -gt 0 ]]; then
+    log "repair packs: ${#damaged[@]} damaged pack(s)"
+    run_restic repair packs "${damaged[@]}" || log "WARN: repair packs failed"
+  fi
+  if ! run_restic snapshots --latest 1 >/dev/null 2>&1; then
+    log "HATA: repo hala okunamiyor — restic-backup veya RESTIC_ALLOW_REINIT gerekli"
+    exit 1
+  fi
+  if ! run_restic check >/dev/null 2>&1; then
+    log "HATA: restic check basarisiz — corrupt repo; yedek klasorunu .corrupt.* tasiyip RESTIC_ALLOW_REINIT=true ile yeniden init"
+    exit 1
+  fi
+  log "repair OK"
 fi
 fix_repo_ownership
 log "Tamamlandi"
