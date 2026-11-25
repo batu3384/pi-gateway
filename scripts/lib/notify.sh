@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # Bildirim yardımcıları. NOTIFY_BACKEND=openbot → openbot-notify.sh → jarvis-send.sh
-set -euo pipefail
 
 # Kalıcı — /run reboot'ta silinir, recover bildirimi kaybolurdu.
 NOTIFY_STATE_DIR="${NOTIFY_STATE_DIR:-/var/lib/pi-gateway/notify}"

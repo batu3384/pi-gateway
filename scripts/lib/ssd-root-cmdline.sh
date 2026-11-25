@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # SD boot + SSD root cmdline olusturma (resize/kernel parametreleri korunur)
-set -euo pipefail
 
 ROOTDELAY="${PI_ROOTDELAY:-25}"
 _USB_QUIRK_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/usb-quirk.sh"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# shellcheck shell=bash
 
 # Sourced by mac/pi scripts for PROJECT_DIR + helpers
 # shellcheck disable=SC2034

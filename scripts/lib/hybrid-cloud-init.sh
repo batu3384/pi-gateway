@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # Hybrid: bootfs cloud-init (SSD veri diski + fresh install)
-set -euo pipefail
 
 hybrid_setup_script_path() {
   local project_dir="${1:-}"

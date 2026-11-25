@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # AdGuard Home API yardimcilari (pi scriptleri tarafindan source edilir)
-set -euo pipefail
 
 agh_login() {
   local base="$1" cookie="$2" user="$3" password="$4"
