@@ -228,4 +228,10 @@ PY
 python3 "$PROJECT_DIR/scripts/lib/sync-adguard-clients.py" --self-check
 bash "$PROJECT_DIR/scripts/pi/isp-speedtest.sh" --self-check
 
+# Behavioural unit tests (stdlib only).
+python3 -m unittest discover -s "$PROJECT_DIR/tests" -p 'test_*.py' >/dev/null 2>&1 \
+  || python3 -m unittest discover -s "$PROJECT_DIR/tests" -p 'test_*.py' \
+  || die "python unit tests failed"
+bash "$PROJECT_DIR/tests/test_systemd_units.sh" || die "systemd unit render test failed"
+
 log "Validation passed"
