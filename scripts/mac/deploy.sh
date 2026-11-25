@@ -51,6 +51,7 @@ rsync -avz --delete --chmod=go-w \
   --filter 'protect data.sd-degraded.bak*' \
   --filter 'protect data.sd-degraded.bak*/**' \
   --exclude 'config/adguard/AdGuardHome.yaml' \
+  --exclude 'config/adguard/user-rules.local.txt' \
   --exclude 'config/caddy/Caddyfile' \
   --exclude 'config/caddy/.tailscale-serve-block' \
   --exclude 'config/glance/glance.yml' \

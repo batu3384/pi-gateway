@@ -73,7 +73,7 @@ SPECS = (
         "weekly": None,
         "instruction": VOICE + (
             "Sabah sistemi (08:00). pi-gateway-ops becerisi. Haber yok. Konteyner yeniden başlatma.\n"
-            "Tek komutla anlık durum, 7 günlük VictoriaMetrics trendi ve OpenBot 24s filo özetini oku: bash ~/pi-gateway/scripts/pi/jarvis-health-brief.sh\n"
+            "Tek komutla anlık durum, 7 günlük VictoriaMetrics trendi ve OpenBot 24s filo özetini oku: pi-gateway-ops brief\n"
             "İlk cümle gece ve 7 günlük eğilimin nasıl gittiğini söylesin; ardından kritik sayılar (RAM, sıcaklık, SD/SSD, DNS, konteynerler, OpenBot rutinleri).\n"
             "Müdahale gerekmiyorsa bunu net söyle ve sus. Aynı özeti shared/system_health.md dosyasına tarihli kart olarak ekle."
         ),

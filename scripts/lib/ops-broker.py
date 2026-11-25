@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Pi Gateway ops broker — allowlisted privileged operations for the OpenBot agents.
+
+Runs as root, one process per connection (pi-gateway-ops.socket, Accept=yes);
+stdin/stdout are the client socket. The agents run sandboxed without sudo or
+Docker access; this broker is their only way to inspect or repair the stack.
+Requests are a single line of plain tokens — nothing reaches a shell.
+"""
+from __future__ import annotations
+
+import fcntl
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+LIB = Path(os.environ.get("PI_GATEWAY_LIB_DIR", "/usr/local/lib/pi-gateway"))
+REMOTE_DIR = os.environ.get("REMOTE_DIR", "")
+LOCK = Path("/run/pi-gateway-ops/actions.lock")
+TOKEN = re.compile(r"^[A-Za-z0-9._:@-]{1,64}$")
+UNIT = re.compile(r"^(pi-gateway-[a-z0-9-]+|pi-ssd-[a-z0-9-]+|pi-data-[a-z0-9-]+|pi-fleet-watchdog|openbot)\.(service|timer)$")
+MAX_OUTPUT = 64 * 1024
+READ_TIMEOUT, ACTION_TIMEOUT = 90, 360
+
+READ_SCRIPTS = {
+    "status": ["gateway-status.sh"],
+    "snapshot": ["jarvis-snapshot.sh"],
+    "brief": ["jarvis-health-brief.sh"],
+}
+REPORTS = {"dns", "ssd", "backup"}
+ACTION_SCRIPTS = {
+    "recover-stack": ["recover-stack.sh"],
+    "restart-monitoring": ["restart-monitoring-stack.sh"],
+    "health-check": ["health-check.sh"],
+}
+HELP = """pi-gateway-ops commands:
+  status | snapshot | brief          read-only status cards
+  report dns|ssd|backup              read-only reports
+  ps                                 container states
+  logs <container> [lines<=300]      container logs
+  journal <unit> [lines<=300]        pi-gateway/openbot unit journal
+  restart <container>                restart one stack container
+  recover-stack | restart-monitoring | health-check
+  recover [confirm]                  SSD recovery (two-step confirmation)
+"""
+
+
+def pi_user() -> str:
+    m = re.match(r"^/home/([a-z_][a-z0-9_-]*)/", REMOTE_DIR + "/")
+    if not m:
+        raise SystemExit("REMOTE_DIR is not under /home/<user>")
+    return m.group(1)
+
+
+def as_user(script: list[str], *args: str) -> list[str]:
+    return ["runuser", "-u", pi_user(), "--", "env", f"REMOTE_DIR={REMOTE_DIR}", "LC_ALL=C.UTF-8",
+            "bash", str(LIB / "scripts/pi" / script[0]), *script[1:], *args]
+
+
+def stack_containers() -> set[str]:
+    out = subprocess.run(["docker", "ps", "-a", "--filter", "label=com.docker.compose.project",
+                          "--format", "{{.Names}}"], capture_output=True, text=True, timeout=20)
+    return {n for n in out.stdout.split() if TOKEN.match(n)}
+
+
+def lines_arg(args: list[str]) -> str:
+    n = args[0] if args else "80"
+    if not n.isdigit() or not 1 <= int(n) <= 300:
+        raise ValueError("lines must be 1..300")
+    return n
+
+
+def plan(tokens: list[str]) -> tuple[list[str], bool]:
+    """Map a request to (argv, is_action). Raises ValueError for anything not allowlisted."""
+    cmd, args = tokens[0], tokens[1:]
+    if cmd in READ_SCRIPTS and not args:
+        return as_user(READ_SCRIPTS[cmd]), False
+    if cmd == "report" and len(args) == 1 and args[0] in REPORTS:
+        return as_user(["telegram-ops.sh", "--stdout"], args[0]), False
+    if cmd == "ps" and not args:
+        return ["docker", "ps", "-a", "--format", "table {{.Names}}\t{{.Status}}"], False
+    if cmd == "logs" and 1 <= len(args) <= 2:
+        if args[0] not in stack_containers():
+            raise ValueError("unknown container")
+        return ["docker", "logs", "--tail", lines_arg(args[1:]), args[0]], False
+    if cmd == "journal" and 1 <= len(args) <= 2:
+        if not UNIT.match(args[0]):
+            raise ValueError("unit not allowed")
+        return ["journalctl", "-u", args[0], "-n", lines_arg(args[1:]), "--no-pager", "-o", "short-iso"], False
+    if cmd == "restart" and len(args) == 1:
+        if args[0] not in stack_containers():
+            raise ValueError("unknown container")
+        return ["docker", "restart", args[0]], True
+    if cmd in ACTION_SCRIPTS and not args:
+        return as_user(ACTION_SCRIPTS[cmd]), True
+    if cmd == "recover" and args in ([], ["confirm"]):
+        return as_user(["telegram-ops.sh", "--stdout", "recover"], *(["onay"] if args else [])), True
+    raise ValueError("command not allowed")
+
+
+def respond(text: str, rc: int) -> int:
+    data = text.encode("utf-8", "replace")
+    if len(data) > MAX_OUTPUT:
+        data = data[:MAX_OUTPUT] + b"\n[output truncated]\n"
+    sys.stdout.buffer.write(data + f"\n[pi-gateway-ops] exit={rc}\n".encode())
+    sys.stdout.flush()
+    return rc
+
+
+def main() -> int:
+    raw = sys.stdin.buffer.readline(513)
+    try:
+        tokens = raw.decode("utf-8").split()
+        if not tokens or len(raw) > 512 or not all(TOKEN.match(t) for t in tokens):
+            raise ValueError("malformed request")
+        if tokens == ["help"]:
+            return respond(HELP, 0)
+        argv, is_action = plan(tokens)
+    except (UnicodeDecodeError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"pi-gateway-ops: rejected {raw[:80]!r}: {exc}", file=sys.stderr)
+        return respond(f"rejected: {exc}\n\n{HELP}", 2)
+    lock = None
+    if is_action:
+        LOCK.parent.mkdir(parents=True, exist_ok=True)
+        lock = open(LOCK, "w", encoding="utf-8")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return respond("busy: another maintenance action is running", 75)
+    print(f"pi-gateway-ops: {' '.join(tokens)}", file=sys.stderr)
+    try:
+        proc = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=ACTION_TIMEOUT if is_action else READ_TIMEOUT)
+        rc, out = proc.returncode, proc.stdout + proc.stderr
+    except subprocess.TimeoutExpired:
+        rc, out = 124, "timeout"
+    print(f"pi-gateway-ops: {tokens[0]} exit={rc}", file=sys.stderr)
+    return respond(out, rc)
+
+
+def self_check() -> None:
+    global REMOTE_DIR
+    REMOTE_DIR = "/home/pi/pi-gateway"
+    assert plan(["status"])[0][-1].endswith("gateway-status.sh")
+    assert plan(["report", "dns"])[0][-2:] == ["--stdout", "dns"]
+    assert plan(["recover", "confirm"])[1] is True and plan(["recover", "confirm"])[0][-1] == "onay"
+    assert plan(["journal", "pi-gateway-health.service", "50"])[0][:3] == ["journalctl", "-u", "pi-gateway-health.service"]
+    for bad in (["journal", "ssh.service"], ["report", "x"], ["status", "extra"], ["rm"], ["journal", "openbot.service", "999"]):
+        try:
+            plan(bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad}")
+    assert not TOKEN.match("a;b") and not TOKEN.match("$(x)") and TOKEN.match("adguard")
+    print("[ops-broker] self-check OK")
+
+
+if __name__ == "__main__":
+    if "--self-check" in sys.argv:
+        self_check()
+        sys.exit(0)
+    sys.exit(main())

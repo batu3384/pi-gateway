@@ -209,6 +209,16 @@ PY
   rm -f "$cfg"
   return "$rc"
 }
+# Serve being configured is not enough: its loopback Caddy backend must answer.
+_tailscale_serve_ok() {
+  local status code
+  status="$(tailscale serve status 2>/dev/null || true)"
+  grep -qE '443|https' <<<"$status" || return 1
+  if grep -q '127.0.0.1:8088' <<<"$status"; then
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8088/ || true)"
+    [[ "$code" =~ ^[23][0-9][0-9]$ || "$code" == "401" ]] || return 1
+  fi
+}
 if [[ "${ENABLE_DOZZLE:-true}" == "true" ]]; then
   run_check "dozzle" _dozzle_ok
 fi
@@ -296,7 +306,7 @@ if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; the
       run_check "tailscale-acl-owner" grep -Fq "${TAILSCALE_ACL_OWNER}" "${REMOTE_DIR}/config/tailscale/acl.hujson"
       ;;
   esac
-  run_check "tailscale-serve" bash -c 'tailscale serve status 2>/dev/null | grep -qE "443|https"'
+  run_check "tailscale-serve" _tailscale_serve_ok
 fi
 echo "Smoke test: $pass/$checks passed"
 [[ "$pass" -eq "$checks" ]]
