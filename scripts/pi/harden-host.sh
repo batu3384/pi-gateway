@@ -155,9 +155,11 @@ EOF
   if [[ "$(uname -m 2>/dev/null || true)" == "aarch64" ]] && [[ ! -x /usr/local/bin/speedtest ]]; then
     local st_tmp=""
     st_tmp="$(mktemp -d)"
+    # Pinned release artifact: the binary is installed as root, so verify it first.
     if curl -fsSL --max-time 25 \
       "https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-linux-aarch64.tgz" \
       -o "$st_tmp/ookla.tgz" 2>/dev/null \
+      && echo "3953d231da3783e2bf8904b6dd72767c5c6e533e163d3742fd0437affa431bd3  $st_tmp/ookla.tgz" | sha256sum -c --status \
       && tar -xzf "$st_tmp/ookla.tgz" -C "$st_tmp" speedtest 2>/dev/null \
       && [[ -s "$st_tmp/speedtest" ]]; then
       sudo install -o root -g root -m 755 "$st_tmp/speedtest" /usr/local/bin/speedtest

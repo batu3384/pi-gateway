@@ -39,14 +39,14 @@ lan_dom = os.environ["LAN_DOMAIN"]
 
 
 def api_get(path: str):
-    out = subprocess.check_output(["curl", "-fsS", "-b", cookie, f"{base}{path}"], text=True)
+    out = subprocess.check_output(["curl", "-fsS", "--max-time", "15", "-b", cookie, f"{base}{path}"], text=True)
     return json.loads(out)
 
 
 def api_post(path: str, payload: dict) -> None:
     subprocess.run(
         [
-            "curl", "-fsS", "-b", cookie, "-X", "POST", f"{base}{path}",
+            "curl", "-fsS", "--max-time", "15", "-b", cookie, "-X", "POST", f"{base}{path}",
             "-H", "Content-Type: application/json",
             "--data-binary", json.dumps(payload),
         ],

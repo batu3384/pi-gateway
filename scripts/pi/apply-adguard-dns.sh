@@ -23,7 +23,7 @@ agh_login "$BASE" "$COOKIE" "$AGH_ADMIN_USER" "$AGH_ADMIN_PASSWORD" || {
   log "AdGuard login basarisiz"
   exit 1
 }
-curl -fsS -b "$COOKIE" "${BASE}/control/dns_info" > "$DNS_INFO"
+curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/dns_info" > "$DNS_INFO"
 BLOCKED_TTL="${ADGUARD_BLOCKED_TTL:-300}"
 UPSTREAM_TIMEOUT="${ADGUARD_UPSTREAM_TIMEOUT:-2}"
 # 0 = kapali. :53 UFW ile LAN+Tailscale'e kisitli; amplifikasyon riski yok. Sayfa acilisi
@@ -124,7 +124,7 @@ else:
     body = json.dumps(desired)
     subprocess.run(
         [
-            "curl", "-fsS", "-b", cookie,
+            "curl", "-fsS", "--max-time", "15", "-b", cookie,
             "-X", "POST", f"{base}/control/dns_config",
             "-H", "Content-Type: application/json",
             "-d", body,
@@ -135,14 +135,14 @@ else:
         print(f"[adguard-dns] guncellendi: {k}={desired[k]!r}")
     if "disable_ipv6" in changed:
         subprocess.run(
-            ["curl", "-fsS", "-b", cookie, "-X", "POST", f"{base}/control/cache_clear"],
+            ["curl", "-fsS", "--max-time", "15", "-b", cookie, "-X", "POST", f"{base}/control/cache_clear"],
             check=False,
         )
         print("[adguard-dns] cache_clear (AAAA)")
 
 if aaaa_disabled and os.environ.get("AAAA_FLUSH", "") == "1":
     subprocess.run(
-        ["curl", "-fsS", "-b", cookie, "-X", "POST", f"{base}/control/cache_clear"],
+        ["curl", "-fsS", "--max-time", "15", "-b", cookie, "-X", "POST", f"{base}/control/cache_clear"],
         check=False,
     )
     print("[adguard-dns] cache_clear (AAAA_FLUSH)")
@@ -150,13 +150,13 @@ if aaaa_disabled and os.environ.get("AAAA_FLUSH", "") == "1":
 # Querylog / stats retention (gun)
 ql = json.loads(
     subprocess.check_output(
-        ["curl", "-fsS", "-b", cookie, f"{base}/control/querylog_info"],
+        ["curl", "-fsS", "--max-time", "15", "-b", cookie, f"{base}/control/querylog_info"],
         text=True,
     )
 )
 st = json.loads(
     subprocess.check_output(
-        ["curl", "-fsS", "-b", cookie, f"{base}/control/stats_info"],
+        ["curl", "-fsS", "--max-time", "15", "-b", cookie, f"{base}/control/stats_info"],
         text=True,
     )
 )
@@ -169,7 +169,7 @@ st_desired = {"interval": stats_days}
 if ql.get("enabled") is not True or int(ql.get("interval") or 0) != querylog_days:
     subprocess.run(
         [
-            "curl", "-fsS", "-b", cookie,
+            "curl", "-fsS", "--max-time", "15", "-b", cookie,
             "-X", "POST", f"{base}/control/querylog_config",
             "-H", "Content-Type: application/json",
             "-d", json.dumps(ql_desired),
@@ -182,7 +182,7 @@ else:
 if int(st.get("interval") or 0) != stats_days:
     subprocess.run(
         [
-            "curl", "-fsS", "-b", cookie,
+            "curl", "-fsS", "--max-time", "15", "-b", cookie,
             "-X", "POST", f"{base}/control/stats_config",
             "-H", "Content-Type: application/json",
             "-d", json.dumps(st_desired),
@@ -195,7 +195,7 @@ else:
 
 # Dogrulama: kritik alanlar
 verify = subprocess.check_output(
-    ["curl", "-fsS", "-b", cookie, f"{base}/control/dns_info"],
+    ["curl", "-fsS", "--max-time", "15", "-b", cookie, f"{base}/control/dns_info"],
     text=True,
 )
 final = json.loads(verify)
@@ -245,13 +245,13 @@ if any("1.1.1.1" in str(u) for u in fallback):
     sys.exit(1)
 ql_final = json.loads(
     subprocess.check_output(
-        ["curl", "-fsS", "-b", cookie, f"{base}/control/querylog_info"],
+        ["curl", "-fsS", "--max-time", "15", "-b", cookie, f"{base}/control/querylog_info"],
         text=True,
     )
 )
 st_final = json.loads(
     subprocess.check_output(
-        ["curl", "-fsS", "-b", cookie, f"{base}/control/stats_info"],
+        ["curl", "-fsS", "--max-time", "15", "-b", cookie, f"{base}/control/stats_info"],
         text=True,
     )
 )

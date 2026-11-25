@@ -36,7 +36,8 @@ fi
 if [[ "$shebang" != "#!/usr/bin/env node" ]]; then
   # Bozuk kopya bun önbelleğiyle aynı inode ise yeniden indirme şart.
   rm -rf "$pkg" "$cache"
-  "$BUN" install -g @tavily/cli
+  # Pinned (>= 7 days old when chosen); the CLI runs inside the agent sandbox.
+  "$BUN" install -g @tavily/cli@1.0.1
 fi
 cli="$(readlink -f "$cli_link")"
 [[ -f "$cli" ]] || die "tvly kurulmadı"
