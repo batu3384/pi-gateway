@@ -16,8 +16,13 @@ read_remote_dotenv || { echo "[${PG_SCRIPT_NAME:-script}] HATA: .env dotenv pars
 [[ -n "${_BOOT_ENABLE_UFW}" ]] && ENABLE_UFW="${_BOOT_ENABLE_UFW}"
 ENABLE_CROWDSEC="${ENABLE_CROWDSEC:-true}"
 echo "[bootstrap] Pi Gateway host preparation"
+# shellcheck source=../lib/apt-repo.sh
+source "$SCRIPT_DIR/../lib/apt-repo.sh"
 if ! command -v docker >/dev/null 2>&1; then
-  curl -fsSL https://get.docker.com | sh
+  pg_apt_repo docker https://download.docker.com/linux/debian/gpg \
+    9DC858229FC7DD38854AE2D88D81803C0EBFCD88 /etc/apt/keyrings/docker.asc \
+    "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(pg_os_codename) stable"
+  sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 fi
 sudo usermod -aG docker "$USER" || true
 if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
@@ -38,19 +43,23 @@ if [[ -f "$REMOTE_DIR/host/dhcpcd/pi-gateway.conf" ]]; then
   grep -q 'pi-gateway.conf' /etc/dhcpcd.conf 2>/dev/null || echo 'include /etc/dhcpcd.conf.d/pi-gateway.conf' | sudo tee -a /etc/dhcpcd.conf >/dev/null
   sudo systemctl restart dhcpcd 2>/dev/null || sudo rc-service dhcpcd restart 2>/dev/null || true
 fi
-if [[ "${ENABLE_LOG2RAM:-false}" == "true" ]] && ! command -v log2ram >/dev/null 2>&1; then
-  timeout 180 bash -c 'curl -fsSL https://github.com/azlux/log2ram/raw/master/install.sh 2>/dev/null | sudo bash' 2>/dev/null || \
-    echo "[bootstrap] log2ram install skipped"
-fi
 if ! grep -q '^dtparam=watchdog=on' /boot/firmware/config.txt 2>/dev/null; then
   echo 'dtparam=watchdog=on' | sudo tee -a /boot/firmware/config.txt >/dev/null 2>&1 || true
 fi
 sudo systemctl enable watchdog 2>/dev/null || true
 if ! command -v tailscale >/dev/null 2>&1; then
-  curl -fsSL https://tailscale.com/install.sh | sh
+  pg_apt_repo tailscale "https://pkgs.tailscale.com/stable/debian/$(pg_os_codename).noarmor.gpg" \
+    2596A99EAAB33821893C0A79458CA832957F5868 /usr/share/keyrings/tailscale-archive-keyring.gpg \
+    "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/debian $(pg_os_codename) main"
+  sudo apt-get install -y -qq tailscale
 fi
 if [[ -n "$TAILSCALE_AUTHKEY" ]]; then
-  timeout 120 sudo tailscale up --auth-key="$TAILSCALE_AUTHKEY" --hostname="$TAILSCALE_HOSTNAME" || true
+  # file: keeps the auth key out of argv (sudo logs command lines to the journal).
+  _ts_key="$(mktemp)"
+  printf '%s' "$TAILSCALE_AUTHKEY" >"$_ts_key"
+  timeout 120 sudo tailscale up --auth-key="file:${_ts_key}" --hostname="$TAILSCALE_HOSTNAME" || true
+  rm -f "$_ts_key"
+  unset _ts_key
 fi
 # DNS gateway: Tailscale MagicDNS (100.100.100.100) dis cozumlemeyi kirar — yerel AdGuard kullan
 if command -v tailscale >/dev/null 2>&1 && tailscale status --json 2>/dev/null | python3 -c \

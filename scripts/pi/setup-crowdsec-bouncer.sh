@@ -18,9 +18,15 @@ install_host_bouncer() {
     return 0
   fi
   log "Host bouncer deneniyor (apt)..."
-  if curl -fsSL https://install.crowdsec.net | sudo sh 2>/dev/null; then
-    sudo apt-get install -y -qq crowdsec-firewall-bouncer-iptables 2>/dev/null && return 0
+  # shellcheck source=../lib/apt-repo.sh
+  source "$SCRIPT_DIR/../lib/apt-repo.sh"
+  if [[ ! -f /etc/apt/sources.list.d/crowdsec_crowdsec.list ]]; then
+    pg_apt_repo crowdsec_crowdsec https://packagecloud.io/crowdsec/crowdsec/gpgkey \
+      6A89E3C2303A901A889971D3376ED5326E93CD0C /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg \
+      "deb [signed-by=/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg] https://packagecloud.io/crowdsec/crowdsec/any/ any main" \
+      || return 1
   fi
+  sudo apt-get install -y -qq crowdsec-firewall-bouncer-iptables 2>/dev/null && return 0
   return 1
 }
 configure_host_bouncer() {

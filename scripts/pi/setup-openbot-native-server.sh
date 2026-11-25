@@ -23,8 +23,13 @@ fi
 
 if ! command -v openbot >/dev/null 2>&1; then
   log "Native OpenBot kuruluyor (arm64, kullanıcı=$OPENBOT_USER)"
-  curl -fsSL "$INSTALL_URL" | sudo bash -s -- \
-    --user "$OPENBOT_USER" --display-size "$OPENBOT_DISPLAY_SIZE"
+  # Download completely before running: a truncated pipe must never execute half a script.
+  _installer="$(mktemp)"
+  curl -fsSL --retry 3 --max-time 120 -o "$_installer" "$INSTALL_URL"
+  head -1 "$_installer" | grep -q '^#!' || { log "HATA: OpenBot installer is not a script"; rm -f "$_installer"; exit 1; }
+  log "OpenBot installer sha256 $(sha256sum "$_installer" | cut -c1-16)…"
+  sudo bash "$_installer" --user "$OPENBOT_USER" --display-size "$OPENBOT_DISPLAY_SIZE"
+  rm -f "$_installer"
 else
   log "openbot zaten yüklü: $(openbot version 2>/dev/null || true)"
 fi

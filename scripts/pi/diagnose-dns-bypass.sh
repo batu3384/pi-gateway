@@ -76,7 +76,7 @@ if [[ -n "$AGH_ADMIN_PASSWORD" ]]; then
   trap 'rm -f "$COOKIE"' EXIT
   if agh_login "http://127.0.0.1:${ADGUARD_WEB_PORT}" "$COOKIE" "$AGH_ADMIN_USER" "$AGH_ADMIN_PASSWORD" 2>/dev/null; then
     api_ok=true
-    stats="$(curl -fsS -b "$COOKIE" "http://127.0.0.1:${ADGUARD_WEB_PORT}/control/stats")"
+    stats="$(curl -fsS --max-time 15 -b "$COOKIE" "http://127.0.0.1:${ADGUARD_WEB_PORT}/control/stats")"
     python3 -c "
 import json,sys
 s=json.loads(sys.argv[1])
@@ -85,8 +85,8 @@ b=s.get('num_blocked_filtering',0)
 print(f'[OK] AdGuard: {b}/{q} engellendi ({round(100*b/max(1,q),1)}%)')
 " "$stats"
     ok=$((ok + 1))
-    enabled="$(curl -fsS -b "$COOKIE" "http://127.0.0.1:${ADGUARD_WEB_PORT}/control/filtering/status" | python3 -c "import json,sys; print(sum(1 for f in json.load(sys.stdin).get('filters',[]) if f.get('enabled')))")"
-    rules="$(curl -fsS -b "$COOKIE" "http://127.0.0.1:${ADGUARD_WEB_PORT}/control/filtering/status" | python3 -c "import json,sys; print(sum((f.get('rules_count') or 0) for f in json.load(sys.stdin).get('filters',[])))")"
+    enabled="$(curl -fsS --max-time 15 -b "$COOKIE" "http://127.0.0.1:${ADGUARD_WEB_PORT}/control/filtering/status" | python3 -c "import json,sys; print(sum(1 for f in json.load(sys.stdin).get('filters',[]) if f.get('enabled')))")"
+    rules="$(curl -fsS --max-time 15 -b "$COOKIE" "http://127.0.0.1:${ADGUARD_WEB_PORT}/control/filtering/status" | python3 -c "import json,sys; print(sum((f.get('rules_count') or 0) for f in json.load(sys.stdin).get('filters',[])))")"
     pass "${enabled} filtre listesi aktif (${rules} kural)"
     [[ "${rules:-0}" -ge "${ADGUARD_MIN_FILTER_RULES:-100000}" ]] || fail "filtre kural sayisi dusuk (${rules:-0} < ${ADGUARD_MIN_FILTER_RULES:-100000})"
   else

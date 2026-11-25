@@ -336,7 +336,7 @@ PY
     fi
     [[ -n "$_filter_last_success" ]] || filter_governance_ok=false
     unset _filter_state _filter_last_success
-    rules="$(curl -fsS -b "$COOKIE" "${BASE}/control/filtering/status" | python3 -c "
+    rules="$(curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/filtering/status" | python3 -c "
 import json,sys
 d=json.load(sys.stdin)
 print(sum((f.get('rules_count') or 0) for f in d.get('filters',[])))
@@ -346,7 +346,7 @@ print('1' if d.get('enabled') is True else '0')
     rules="${rules%%$'\n'*}"
     [[ "${_filt_on:-0}" == "1" ]] || note_fail "adguard-filtering-off"
     unset _filt_on
-    rewrites="$(curl -fsS -b "$COOKIE" "${BASE}/control/rewrite/list" | python3 -c "
+    rewrites="$(curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/rewrite/list" | python3 -c "
 import json,sys
 print(len(json.load(sys.stdin)))
 " 2>/dev/null || echo 0)"
@@ -390,7 +390,7 @@ print(len(json.load(sys.stdin)))
             python3 "$_filters_py" --governance-check 2>/dev/null; then
             filter_governance_ok=true
           fi
-          rules="$(curl -fsS -b "$COOKIE" "${BASE}/control/filtering/status" | python3 -c "
+          rules="$(curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/filtering/status" | python3 -c "
 import json,sys
 d=json.load(sys.stdin)
 print(sum((f.get('rules_count') or 0) for f in d.get('filters',[])))

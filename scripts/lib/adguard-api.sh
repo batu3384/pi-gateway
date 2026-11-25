@@ -14,7 +14,7 @@ raw=sys.stdin.buffer.read().split(b"\0",1)
 if len(raw) != 2:
     raise SystemExit("credential payload missing")
 print(json.dumps({"name": raw[0].decode("utf-8"), "password": raw[1].decode("utf-8")}, ensure_ascii=False))' \
-      | curl -fsS -c "$cookie" -X POST "${base}/control/login" \
+      | curl -fsS --connect-timeout 3 --max-time 15 -c "$cookie" -X POST "${base}/control/login" \
       -H 'Content-Type: application/json' \
       --data-binary @- >/dev/null 2>&1; then
       return 0
@@ -26,5 +26,5 @@ print(json.dumps({"name": raw[0].decode("utf-8"), "password": raw[1].decode("utf
 
 agh_dns_info() {
   local base="$1" cookie="$2"
-  curl -fsS -b "$cookie" "${base}/control/dns_info"
+  curl -fsS --max-time 15 -b "$cookie" "${base}/control/dns_info"
 }

@@ -76,7 +76,7 @@ sudo systemctl stop openbot.service
 mkdir -p "${PR}"
 
 log "bun 1.4.4 (linux-arm64) yeniden kuruluyor"
-curl -fsSL -o "${tmpdir}/bun.tgz" \
+curl -fsSL --retry 3 --max-time 600 -o "${tmpdir}/bun.tgz" \
   "https://registry.npmjs.org/@oven/bun-linux-aarch64/-/bun-linux-aarch64-1.4.4.tgz"
 sha_ok "$BUN_ASSET_SHA" "${tmpdir}/bun.tgz"
 mkdir -p "${tmpdir}/bun-ex"
@@ -98,7 +98,7 @@ rm -rf "${PR}/.downloads"/*.partial* 2>/dev/null || true
 
 log "opencode 2.3.2 (linux-arm64) yeniden kuruluyor"
 rm -rf "${PR}/opencode" "${PR}/.downloads"/opencode* 2>/dev/null || true
-curl -fsSL -o "${tmpdir}/opencode.tgz" \
+curl -fsSL --retry 3 --max-time 600 -o "${tmpdir}/opencode.tgz" \
   "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.3.2.tgz"
 sha_ok "$OPENCODE_ASSET_SHA" "${tmpdir}/opencode.tgz"
 mkdir -p "${tmpdir}/oc-ex"
@@ -118,7 +118,7 @@ rm -rf "${PR}/antigravity/linux-arm64/1.5.5" \
   "${PR}/antigravity/linux-arm64/1.5.4" \
   "${dest_agy}" 2>/dev/null || true
 rm -f "${PR}/.downloads"/antigravity* 2>/dev/null || true
-curl -fsSL -o "${tmpdir}/agy.tgz" \
+curl -fsSL --retry 3 --max-time 600 -o "${tmpdir}/agy.tgz" \
   "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.12/agy_cli_linux_arm64.tar.gz"
 sha_ok "$AGY_1512_ASSET_SHA" "${tmpdir}/agy.tgz"
 mkdir -p "${tmpdir}/agy-ex"
