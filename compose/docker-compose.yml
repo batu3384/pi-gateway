@@ -8,6 +8,8 @@ x-logging: &default-logging
 services:
   unbound:
     image: klutchell/unbound:1.26.2@sha256:50cbeb32b5838a829a7226b19cb151f9535bd7f9f3190f950780f452fe807478
+    security_opt:
+      - no-new-privileges:true
     container_name: unbound
     logging: *default-logging
     restart: unless-stopped
@@ -26,6 +28,8 @@ services:
 
   adguard:
     image: adguard/adguardhome:v0.107.80@sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c
+    security_opt:
+      - no-new-privileges:true
     container_name: adguard
     logging: *default-logging
     restart: unless-stopped
@@ -50,6 +54,8 @@ services:
 
   docker-socket-proxy:
     image: tecnativa/docker-socket-proxy:latest@sha256:fd989c12c74edb8424f53f31a2054459f286967c93e113e91ea95432f066493b
+    security_opt:
+      - no-new-privileges:true
     container_name: docker-socket-proxy
     logging: *default-logging
     restart: unless-stopped
@@ -71,6 +77,8 @@ services:
 
   caddy:
     image: caddy:2.11.9@sha256:4e2425f6009577e7c651010f16679c28f7d12df3e7b1914f941a7a3370746b3c
+    security_opt:
+      - no-new-privileges:true
     container_name: caddy
     logging: *default-logging
     restart: unless-stopped
@@ -97,6 +105,8 @@ services:
 
   gateway-state:
     image: nginx:1.31.8-alpine@sha256:fed7e14be83cbd2661a75cdc5b872d936cf155d46c327084d30b8df19ae88d72
+    security_opt:
+      - no-new-privileges:true
     container_name: gateway-state
     logging: *default-logging
     restart: unless-stopped
@@ -117,6 +127,8 @@ services:
 
   glance:
     image: glanceapp/glance:v0.8.8@sha256:4d7445bc7971836858ffddee5d7501f1efbabb6e694a45b1dde1a789bb1943bb
+    security_opt:
+      - no-new-privileges:true
     container_name: glance
     logging: *default-logging
     restart: unless-stopped
@@ -141,6 +153,8 @@ services:
 
   gatus:
     image: ghcr.io/twin/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415
+    security_opt:
+      - no-new-privileges:true
     container_name: gatus
     logging: *default-logging
     restart: unless-stopped
@@ -160,6 +174,8 @@ services:
 
   dozzle:
     image: amir20/dozzle:v11.4.3@sha256:244f218c876d6ed766277e71a537f34bfb2c01829e1927737e3673a8327deeb8
+    security_opt:
+      - no-new-privileges:true
     container_name: dozzle
     logging: *default-logging
     restart: unless-stopped
@@ -218,6 +234,8 @@ services:
 
   crowdsec:
     image: crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
+    security_opt:
+      - no-new-privileges:true
     container_name: crowdsec
     logging: *default-logging
     restart: unless-stopped
@@ -244,6 +262,8 @@ services:
 
   cloudflared:
     image: cloudflare/cloudflared:2026.11.0@sha256:b94b96edf2c9c4360f8879c8580cfaa99077f19c849ec595ca2f711b27d4f344
+    security_opt:
+      - no-new-privileges:true
     container_name: cloudflared
     logging: *default-logging
     restart: unless-stopped
@@ -258,6 +278,8 @@ services:
 
   node-exporter:
     image: prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
+    security_opt:
+      - no-new-privileges:true
     container_name: node-exporter
     logging: *default-logging
     restart: unless-stopped
@@ -282,6 +304,8 @@ services:
 
   victoriametrics:
     image: victoriametrics/victoria-metrics:v1.156.0@sha256:da8a90ac0912f16589be2b96a6441a2fca4bca415c83783d972d92e3b5b66970
+    security_opt:
+      - no-new-privileges:true
     container_name: victoriametrics
     logging: *default-logging
     restart: unless-stopped
@@ -307,6 +331,8 @@ services:
 
   grafana:
     image: grafana/grafana:12.4.15@sha256:2894082f6cf7081aefdc1389265c04000812309208c190d75e8c65f7a30e4b7e
+    security_opt:
+      - no-new-privileges:true
     container_name: grafana
     logging: *default-logging
     restart: unless-stopped
@@ -333,11 +359,15 @@ services:
   # (scripts/lib/images.sh) so Dependabot keeps them updated with the stack.
   restic:
     image: restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510
+    security_opt:
+      - no-new-privileges:true
     profiles: ["tools"]
     network_mode: none
 
   htpasswd:
     image: httpd:2.4-alpine@sha256:32bd0639bcc4917ef1fd9363a1d9dd2dd9c498565118b062a10d51e43a5c3a24
+    security_opt:
+      - no-new-privileges:true
     profiles: ["tools"]
     network_mode: none
 
