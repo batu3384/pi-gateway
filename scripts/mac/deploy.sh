@@ -74,7 +74,7 @@ trap 'rm -rf "$STAGE"' EXIT
 NEW="${STAGE}/pi-gateway.env.new"
 OLD="${R}/.env"
 OUT="${R}/.env"
-PRESERVE='N8N_ENCRYPTION_KEY CROWDSEC_BOUNCER_KEY CROWDSEC_API_KEY OPENBOT_JARVIS_AUTOMATION NOTIFY_BACKEND OPENBOT_JARVIS OPENBOT_NATIVE OPENBOT_DATA_ROOT OPENBOT_STATE_DIR OPENBOT_USER OPENBOT_SERVER_NAME JARVIS_AGENT_ID NETALERTX_GID'
+PRESERVE='CROWDSEC_BOUNCER_KEY CROWDSEC_API_KEY OPENBOT_JARVIS_AUTOMATION NOTIFY_BACKEND OPENBOT_JARVIS OPENBOT_NATIVE OPENBOT_DATA_ROOT OPENBOT_STATE_DIR OPENBOT_USER OPENBOT_SERVER_NAME JARVIS_AGENT_ID NETALERTX_GID'
 python3 - "$NEW" "$OLD" "$OUT" $PRESERVE <<'PY'
 import os
 import sys
@@ -143,9 +143,6 @@ finish_urls() {
   log "  Grafana : ${proto}://grafana.${DOMAIN}"
   log "  Logs    : ${proto}://logs.${DOMAIN}"
   log "  DNS     : ${proto}://dns.${DOMAIN}"
-  if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-    log "  n8n     : ${proto}://n8n.${DOMAIN}"
-  fi
   log "  UFW     : ${UFW_ADMIN_EXPOSURE:-caddy-only}"
   if [[ "${NETWORK_MODE:-router-dns}" == "router-dns" ]]; then
     log "  ACTION  : Router DNS -> ${PI_STATIC_IP:-$PI_HOST}"

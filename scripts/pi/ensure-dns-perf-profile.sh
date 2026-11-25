@@ -40,7 +40,7 @@ for pair in \
   [[ "$cur" == "$v" ]] || set_kv "$k" "$v"
 done
 
-# Pi 4B + Grafana/n8n: TIF Full RAM. Koru: ADGUARD_ALLOW_AGGRESSIVE=true
+# Pi 4B + Grafana: TIF Full needs more RAM. Koru: ADGUARD_ALLOW_AGGRESSIVE=true
 profile="${ADGUARD_FILTER_PROFILE:-balanced}"
 if [[ "$profile" == "aggressive" ]]; then
   if [[ "${ADGUARD_ALLOW_AGGRESSIVE:-false}" == "true" ]]; then

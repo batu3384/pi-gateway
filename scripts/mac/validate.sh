@@ -21,17 +21,6 @@ if [[ "${ENABLE_TLS:-true}" != "true" ]]; then
   fi
 fi
 
-if [[ "${ENABLE_TLS:-true}" == "true" && "${ENABLE_N8N:-false}" == "true" ]]; then
-  if [[ "${N8N_SECURE_COOKIE:-true}" != "true" ]]; then
-    die "N8N_SECURE_COOKIE=true required when ENABLE_TLS=true"
-  fi
-fi
-
-if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-  [[ -n "${N8N_ENCRYPTION_KEY:-}" ]] || die "Set N8N_ENCRYPTION_KEY in .env (openssl rand -hex 24)"
-  [[ "${#N8N_ENCRYPTION_KEY}" -ge 32 ]] || die "N8N_ENCRYPTION_KEY must be at least 32 chars"
-fi
-
 if [[ -z "${PI_STATIC_IP:-}" ]]; then
   log "WARN: PI_STATIC_IP not set. Run ./scripts/mac/discover-remote.sh when Pi is online"
 fi
@@ -65,10 +54,6 @@ fi
 chmod +x "$SCRIPT_DIR/test-adversarial-fixes.sh" 2>/dev/null || true
 if [[ -f "$SCRIPT_DIR/test-adversarial-fixes.sh" ]]; then
   "$SCRIPT_DIR/test-adversarial-fixes.sh"
-fi
-chmod +x "$SCRIPT_DIR/test-hermes-bulletins.sh" 2>/dev/null || true
-if [[ -f "$SCRIPT_DIR/test-hermes-bulletins.sh" ]]; then
-  "$SCRIPT_DIR/test-hermes-bulletins.sh"
 fi
 chmod +x "$SCRIPT_DIR/test-telegram-ops-contract.sh" 2>/dev/null || true
 if [[ -f "$SCRIPT_DIR/test-telegram-ops-contract.sh" ]]; then

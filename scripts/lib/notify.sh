@@ -70,7 +70,6 @@ notify_panel_url() {
     url="$(PANEL_PROTOCOL="${PANEL_PROTOCOL:-}" ENABLE_TLS="${ENABLE_TLS:-}" \
       PI_STATIC_IP="${PI_STATIC_IP:-}" LAN_DOMAIN="${LAN_DOMAIN:-home}" \
       TS_PANEL_DIRECT_PORTS="${TS_PANEL_DIRECT_PORTS:-false}" \
-      ENABLE_N8N="${ENABLE_N8N:-false}" \
       NETALERTX_PORT="${NETALERTX_PORT:-20211}" \
       python3 "$panels_py" panel_url "$panel_id" 2>/dev/null || true)"
   fi

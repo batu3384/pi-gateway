@@ -104,6 +104,9 @@ PY
 }
 
 _cmd_backup() {
+  # shellcheck source=../lib/images.sh
+  source "$SCRIPT_DIR/../lib/images.sh"
+  RESTIC_IMAGE="${RESTIC_IMAGE:-$(pg_compose_image restic || true)}"
   export RESTIC_OFFSITE_ENABLED RESTIC_REPOSITORY RESTIC_PASSWORD RESTIC_IMAGE
   python3 - <<'PY'
 import html, json, os, subprocess, tempfile, time
@@ -125,11 +128,8 @@ else:
     lines.append("B2/R2: <code>kapalı</code>")
 repo = os.environ.get("RESTIC_REPOSITORY", "/mnt/ssd/pi-gateway-data/backups/restic")
 pwd = os.environ.get("RESTIC_PASSWORD", "")
-image = os.environ.get(
-    "RESTIC_IMAGE",
-    "restic/restic@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510",
-)
-if pwd and Path(repo).is_dir():
+image = os.environ.get("RESTIC_IMAGE", "")
+if pwd and image and Path(repo).is_dir():
     env_fd, env_path = tempfile.mkstemp(prefix="restic-env-", text=True)
     cname = f"pi-gateway-restic-ops-{os.getpid()}"
     try:

@@ -77,7 +77,7 @@ if ssd_mount_healthy; then
     exit 0
   fi
   # Debounce yalniz stack ayaktayken: 2026-09-14 20:42 USB flap sonrasi
-  # 19s icinde reentry, core dusukken 30s debounce restore'u atladı (n8n stop
+  # 19s icinde reentry, core dusukken 30s debounce restore'u atladı (app stop
   # exit 0 + unless-stopped geri gelmez; dozzle proxy yokken crash-loop).
   if hotplug_debounced \
     && [[ ! -f "${STORAGE_DEGRADED_FLAG:-/run/pi-gateway/storage-degraded}" ]] \

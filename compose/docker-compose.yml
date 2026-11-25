@@ -7,7 +7,7 @@ x-logging: &default-logging
 
 services:
   unbound:
-    image: klutchell/unbound@sha256:50cbeb32b5838a829a7226b19cb151f9535bd7f9f3190f950780f452fe807478
+    image: klutchell/unbound:1.26.2@sha256:50cbeb32b5838a829a7226b19cb151f9535bd7f9f3190f950780f452fe807478
     container_name: unbound
     logging: *default-logging
     restart: unless-stopped
@@ -25,7 +25,7 @@ services:
       disable: true
 
   adguard:
-    image: adguard/adguardhome@sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c
+    image: adguard/adguardhome:v0.107.80@sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c
     container_name: adguard
     logging: *default-logging
     restart: unless-stopped
@@ -49,7 +49,7 @@ services:
       start_period: 120s
 
   docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy@sha256:fd989c12c74edb8424f53f31a2054459f286967c93e113e91ea95432f066493b
+    image: tecnativa/docker-socket-proxy:latest@sha256:fd989c12c74edb8424f53f31a2054459f286967c93e113e91ea95432f066493b
     container_name: docker-socket-proxy
     logging: *default-logging
     restart: unless-stopped
@@ -70,7 +70,7 @@ services:
       VERSION: 1
 
   caddy:
-    image: caddy@sha256:4e2425f6009577e7c651010f16679c28f7d12df3e7b1914f941a7a3370746b3c
+    image: caddy:2.11.9@sha256:4e2425f6009577e7c651010f16679c28f7d12df3e7b1914f941a7a3370746b3c
     container_name: caddy
     logging: *default-logging
     restart: unless-stopped
@@ -96,7 +96,7 @@ services:
         condition: service_started
 
   gateway-state:
-    image: nginx@sha256:165ddde8751e75a1c907d24ef10d9f6deb08b57e0fe56caf67512486aff76d82
+    image: nginx:1.31.8-alpine@sha256:fed7e14be83cbd2661a75cdc5b872d936cf155d46c327084d30b8df19ae88d72
     container_name: gateway-state
     logging: *default-logging
     restart: unless-stopped
@@ -116,7 +116,7 @@ services:
       start_period: 15s
 
   glance:
-    image: glanceapp/glance@sha256:4d7445bc7971836858ffddee5d7501f1efbabb6e694a45b1dde1a789bb1943bb
+    image: glanceapp/glance:v0.8.8@sha256:4d7445bc7971836858ffddee5d7501f1efbabb6e694a45b1dde1a789bb1943bb
     container_name: glance
     logging: *default-logging
     restart: unless-stopped
@@ -140,7 +140,7 @@ services:
       - "host.docker.internal:host-gateway"
 
   gatus:
-    image: ghcr.io/twin/gatus@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415
+    image: ghcr.io/twin/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415
     container_name: gatus
     logging: *default-logging
     restart: unless-stopped
@@ -159,7 +159,7 @@ services:
       - "host.docker.internal:host-gateway"
 
   dozzle:
-    image: amir20/dozzle@sha256:244f218c876d6ed766277e71a537f34bfb2c01829e1927737e3673a8327deeb8
+    image: amir20/dozzle:v11.4.3@sha256:244f218c876d6ed766277e71a537f34bfb2c01829e1927737e3673a8327deeb8
     container_name: dozzle
     logging: *default-logging
     restart: unless-stopped
@@ -182,35 +182,8 @@ services:
       DOZZLE_FILTER: "status=running"
       DOZZLE_AUTH_PROVIDER: simple
 
-  n8n:
-    image: docker.n8n.io/n8nio/n8n@sha256:60ad3a0ffd2490c4f0d021b95cb4ef856c4d31fb7fa6a6ffa60fd0f4ed1d89ab
-    container_name: n8n
-    logging: *default-logging
-    restart: unless-stopped
-    mem_limit: 512m
-    cpus: "1.0"
-    pids_limit: 256
-    profiles: ["n8n"]
-    ports:
-      - "127.0.0.1:${N8N_PORT:-5678}:5678"
-    environment:
-      N8N_HOST: n8n.${LAN_DOMAIN:-home}
-      N8N_PORT: 5678
-      N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
-      N8N_SECURE_COOKIE: "${N8N_SECURE_COOKIE:-true}"
-      WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://n8n.${LAN_DOMAIN:-home}/}
-      GENERIC_TIMEZONE: ${TZ:-Europe/Istanbul}
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
-      N8N_DIAGNOSTICS_ENABLED: "false"
-      N8N_PERSONALIZATION_ENABLED: "false"
-      # executeCommand = host komut yuzeyi; disk/morning host scriptlerinde
-      NODES_EXCLUDE: '["n8n-nodes-base.executeCommand","n8n-nodes-base.ssh"]'
-    volumes:
-      - ../data/n8n:/home/node/.n8n
-      - ../data/.disk-probe:/host-ssd:ro
-
   netalertx:
-    image: ghcr.io/netalertx/netalertx@sha256:e8d800176d35a2fcc856ddc68c354a6b472e535c6ed42c52d040b715ca9bb127
+    image: ghcr.io/netalertx/netalertx:26.8.5@sha256:e8d800176d35a2fcc856ddc68c354a6b472e535c6ed42c52d040b715ca9bb127
     container_name: netalertx
     logging: *default-logging
     restart: unless-stopped
@@ -244,7 +217,7 @@ services:
     pids_limit: 256
 
   crowdsec:
-    image: crowdsecurity/crowdsec@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
+    image: crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
     container_name: crowdsec
     logging: *default-logging
     restart: unless-stopped
@@ -270,7 +243,7 @@ services:
       start_period: 120s
 
   cloudflared:
-    image: cloudflare/cloudflared@sha256:b94b96edf2c9c4360f8879c8580cfaa99077f19c849ec595ca2f711b27d4f344
+    image: cloudflare/cloudflared:2026.11.0@sha256:b94b96edf2c9c4360f8879c8580cfaa99077f19c849ec595ca2f711b27d4f344
     container_name: cloudflared
     logging: *default-logging
     restart: unless-stopped
@@ -284,7 +257,7 @@ services:
     network_mode: host
 
   node-exporter:
-    image: prom/node-exporter@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
+    image: prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
     container_name: node-exporter
     logging: *default-logging
     restart: unless-stopped
@@ -308,7 +281,7 @@ services:
       - /var/lib/pi-gateway/metrics:/textfile:ro
 
   victoriametrics:
-    image: victoriametrics/victoria-metrics@sha256:da8a90ac0912f16589be2b96a6441a2fca4bca415c83783d972d92e3b5b66970
+    image: victoriametrics/victoria-metrics:v1.156.0@sha256:da8a90ac0912f16589be2b96a6441a2fca4bca415c83783d972d92e3b5b66970
     container_name: victoriametrics
     logging: *default-logging
     restart: unless-stopped
@@ -333,7 +306,7 @@ services:
       - "host.docker.internal:host-gateway"
 
   grafana:
-    image: grafana/grafana:11.4.0@sha256:d8ea37798ccc41061a62ab080f2676dda6bf7815558499f901bdb0f533a456fb
+    image: grafana/grafana:12.4.15@sha256:2894082f6cf7081aefdc1389265c04000812309208c190d75e8c65f7a30e4b7e
     container_name: grafana
     logging: *default-logging
     restart: unless-stopped
@@ -355,6 +328,18 @@ services:
       - ../data/grafana:/var/lib/grafana
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3030}:3000"
+
+  # Tool images (never started by default). Scripts resolve their image from here
+  # (scripts/lib/images.sh) so Dependabot keeps them updated with the stack.
+  restic:
+    image: restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510
+    profiles: ["tools"]
+    network_mode: none
+
+  htpasswd:
+    image: httpd:2.4-alpine@sha256:32bd0639bcc4917ef1fd9363a1d9dd2dd9c498565118b062a10d51e43a5c3a24
+    profiles: ["tools"]
+    network_mode: none
 
 volumes:
   caddy_data:

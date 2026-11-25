@@ -1,10 +1,12 @@
 version: 2
 updates:
-  - package-ecosystem: docker
+  # Compose images are pinned as tag@digest; this ecosystem understands compose files
+  # (the plain "docker" ecosystem only scans Dockerfiles).
+  - package-ecosystem: docker-compose
     directory: /compose
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 10
     labels:
       - dependencies
       - docker

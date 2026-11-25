@@ -1,9 +1,20 @@
-# Gitleaks config — https://github.com/gitleaks/gitleaks
+# Gitleaks configuration — https://github.com/gitleaks/gitleaks
+# A custom config replaces the built-in ruleset unless it is extended;
+# without [extend] no detection rule would run at all.
 title = "pi-gateway"
 
-[allowlist]
-description = "Known false positives"
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Environment variable references, not literal secrets"
 regexes = [
-  # curl -u "${API_KEY}:" uses env var, not a literal secret
+  # curl -u "${API_KEY}:" passes an environment variable.
   '''\$\{API_KEY\}:''',
+]
+
+[[allowlists]]
+description = "CI-only fixture with placeholder values"
+paths = [
+  '''^\.github/ci\.env\.fixture$''',
 ]

@@ -13,7 +13,7 @@ override PI_USER := $(or $(strip $(PI_USER)),pi)
 override REMOTE_DIR := $(or $(strip $(REMOTE_DIR)),/home/$(PI_USER)/pi-gateway)
 PI_SSH_HOST ?= $(if $(strip $(PI_DEPLOY_HOST)),$(strip $(PI_DEPLOY_HOST)),$(if $(strip $(PI_HOST)),$(strip $(PI_HOST)),$(strip $(PI_STATIC_IP))))
 
-.PHONY: setup validate test render deploy deploy-code deploy-fast install discover mac-dns mac-dns-clear dns-fallback harden status dns-test test-remote telegram-test telegram-menu backup-pull backup-cron backup-restore-drill restore-check verify-data config-drift pi-access pi-open trust-ca tls-certs firewall sync-configs docker-ssd ssd-fsck ssd-fsck-run check-pi-env doctor diagnose-remote diagnose-dns audit-dns remediate-dns suggest-ad-sniper modem-inventory diagnose-video rollout-dns-wait adguard-tune recover-stack chaos-drill tailscale-acl tailscale-dns
+.PHONY: setup validate test render deploy deploy-code deploy-fast install discover mac-dns mac-dns-clear dns-fallback harden status dns-test test-remote telegram-test backup-pull backup-cron backup-restore-drill restore-check verify-data config-drift pi-access pi-open trust-ca tls-certs firewall sync-configs docker-ssd ssd-fsck ssd-fsck-run check-pi-env doctor diagnose-remote diagnose-dns audit-dns remediate-dns suggest-ad-sniper modem-inventory diagnose-video rollout-dns-wait adguard-tune recover-stack chaos-drill tailscale-acl tailscale-dns
 
 check-pi-env:
 	@test -n "$(PI_SSH_HOST)" || (echo "PI_STATIC_IP or PI_DEPLOY_HOST required — edit .env or run make discover" && exit 1)
@@ -87,9 +87,6 @@ test-remote: check-pi-env
 
 telegram-test: check-pi-env
 	@ssh "$(PI_USER)@$(PI_SSH_HOST)" 'REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/test-telegram.sh"'
-
-telegram-menu: check-pi-env
-	@ssh "$(PI_USER)@$(PI_SSH_HOST)" 'REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/telegram-menu.sh"'
 
 pi-access:
 	@chmod +x scripts/mac/setup-pi-access.sh 2>/dev/null || true
