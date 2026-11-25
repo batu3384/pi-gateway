@@ -279,8 +279,10 @@ grep -q 'adguard-tune' "$PROJECT_DIR/Makefile" \
   || die "Makefile adguard-tune yok"
 grep -q 'rollout-dns-wait\|wait-dns-rollout' "$PROJECT_DIR/Makefile" \
   || die "Makefile rollout-dns-wait yok"
-grep -q 'dhcp-dns-offer.sh' "$PROJECT_DIR/Makefile" \
-  || die "adguard-tune lib sync yok"
+grep -q '^adguard-tune: deploy-code' "$PROJECT_DIR/Makefile" \
+  || die "adguard-tune must deploy the code first (no partial rsync)"
+grep -q '@rsync' "$PROJECT_DIR/Makefile" \
+  && die "Makefile still syncs a partial file list"
 
 grep -q 'doh.txt' "$PROJECT_DIR/config/adguard/filter-lists.json" \
   || die "HaGeZi DoH listesi filter-lists.json yok"
@@ -347,10 +349,6 @@ grep -q 'interval: 168h' "$PROJECT_DIR/config/adguard/AdGuardHome.yaml.template"
   || die "AGH template querylog 168h yok"
 grep -q 'ADGUARD_RATELIMIT=0' "$PROJECT_DIR/docs/DNS-BLOCKING.md" \
   || die "DNS-BLOCKING knobs dokuman yok"
-awk '/^adguard-tune:/,/^recover-stack:/' "$PROJECT_DIR/Makefile" | grep -q 'apply-adguard-dns.sh' \
-  || die "Makefile adguard-tune apply-adguard-dns sync yok"
-awk '/^adguard-tune:/,/^recover-stack:/' "$PROJECT_DIR/Makefile" | grep -q 'adguard-filters.py' \
-  || die "Makefile adguard-tune adguard-filters.py sync yok"
 grep -q 'flock -w' "$PROJECT_DIR/scripts/pi/apply-adguard-filters.sh" \
   || die "apply-adguard-filters flock yok"
 grep -q 'IN_PROGRESS_FILE' "$PROJECT_DIR/scripts/pi/apply-adguard-filters.sh" \
@@ -527,10 +525,8 @@ grep -q 'MAC_DNS_GATEWAY_FALLBACK' "$PROJECT_DIR/.env.example" \
   || die ".env.example MAC_DNS_GATEWAY_FALLBACK yok"
 grep -q 'MAC_DNS_GATEWAY_FALLBACK' "$PROJECT_DIR/scripts/mac/doctor.sh" \
   || die "doctor MAC_DNS_GATEWAY_FALLBACK warn yok"
-grep -q 'ensure-ipv6-ula' "$PROJECT_DIR/Makefile" \
-  || die "Makefile ensure-ipv6-ula yok"
-grep -q 'setup-rdnss-ra' "$PROJECT_DIR/Makefile" \
-  || die "Makefile setup-rdnss-ra yok"
+grep -q 'ensure-ipv6-ula' "$PROJECT_DIR/scripts/pi/adguard-tune.sh" "$PROJECT_DIR/scripts/pi/post-deploy.sh" \
+  || die "ensure-ipv6-ula is not applied"
 grep -q 'PI_IPV6_ULA' "$PROJECT_DIR/.env.example" \
   || die ".env.example PI_IPV6_ULA yok"
 grep -q 'AdvRDNSSLifetime 0' "$PROJECT_DIR/scripts/pi/setup-rdnss-ra.sh" \
@@ -608,8 +604,8 @@ grep -q 'inventory_confidence' "$PROJECT_DIR/scripts/lib/netalert-devices.py" \
   || die "NetAlert inventory confidence yok"
 grep -q 'inventory_last_seen' "$PROJECT_DIR/scripts/lib/netalert-devices.py" \
   || die "NetAlert inventory last_seen yok"
-grep -q 'modem_inventory.py' "$PROJECT_DIR/Makefile" \
-  || die "Makefile modem inventory shared loader sync yok"
+grep -q 'scripts/lib/modem_inventory.py' "$PROJECT_DIR/scripts/pi/install-privileged-scripts.sh" \
+  || die "modem inventory shared loader is not installed"
 grep -q 'ADGUARD_FILTER_POLL_SEC' "$PROJECT_DIR/.env.example" \
   || die ".env.example ADGUARD_FILTER_POLL_SEC yok"
 grep -q 'ADGUARD_FILTER_LOCK_WAIT_SEC' "$PROJECT_DIR/.env.example" \

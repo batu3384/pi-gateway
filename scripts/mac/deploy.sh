@@ -3,7 +3,7 @@
 #
 # DEPLOY_MODE=full (default) — validate → rsync → bootstrap → compose → post-deploy → smoke
 # DEPLOY_MODE=code           — validate → rsync → post-deploy-code (privileged + OpenBot/notify)
-#   make deploy-code | make deploy-fast
+#   make deploy-code — rollback to the previous release: make rollback
 #
 # Full without image pull: DEPLOY_SKIP_PULL=true make deploy
 # Code + smoke:            DEPLOY_SMOKE=true make deploy-code
@@ -26,6 +26,12 @@ case "$DEPLOY_MODE" in
   *) die "DEPLOY_MODE=$DEPLOY_MODE — full|code" ;;
 esac
 
+# Deploys must be reproducible: the Pi records the commit it runs.
+if [[ -n "$(git -C "$PROJECT_DIR" status --porcelain 2>/dev/null)" && "${ALLOW_DIRTY_DEPLOY:-0}" != "1" ]]; then
+  die "Uncommitted changes in the working tree — commit them or set ALLOW_DIRTY_DEPLOY=1"
+fi
+DEPLOY_VERSION="$(git -C "$PROJECT_DIR" describe --always --dirty --tags 2>/dev/null || echo unknown)"
+
 "$SCRIPT_DIR/render-config.sh"
 "$SCRIPT_DIR/validate.sh"
 "$SCRIPT_DIR/pre-deploy-check.sh"
@@ -38,30 +44,17 @@ PROFILES=("${profiles[@]}")
 SSH_OPTS=(-o ConnectTimeout=15 -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
 log "Deploy mode=$DEPLOY_MODE -> $PI_USER@$SSH_HOST:$REMOTE_DIR"
 ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "mkdir -p '$REMOTE_DIR'"
+# Snapshot the current code first so "make rollback" can return to it.
+ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" \
+  "[ -x '$REMOTE_DIR/scripts/pi/deploy-release.sh' ] && REMOTE_DIR='$REMOTE_DIR' bash '$REMOTE_DIR/scripts/pi/deploy-release.sh' snapshot" \
+  || log "WARN: release snapshot skipped"
 rsync -avz --delete --chmod=go-w \
   -e "ssh -o ConnectTimeout=15 -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3" \
-  --exclude '.git' \
-  --exclude '__pycache__' \
-  --exclude '*.pyc' \
-  --exclude '.env' \
-  --include '.env.example' \
-  --exclude '.env.*' \
-  --exclude 'data' \
-  --exclude 'data.sd-degraded.bak*' \
-  --filter 'protect data' \
-  --filter 'protect data/**' \
-  --filter 'protect data.sd-degraded.bak*' \
-  --filter 'protect data.sd-degraded.bak*/**' \
-  --exclude 'config/adguard/AdGuardHome.yaml' \
-  --exclude 'config/adguard/user-rules.local.txt' \
-  --exclude 'config/caddy/Caddyfile' \
-  --exclude 'config/caddy/.tailscale-serve-block' \
-  --exclude 'config/glance/glance.yml' \
-  --exclude 'config/gatus/config.yaml' \
-  --exclude 'config/tailscale/acl.hujson' \
-  --exclude 'backups' \
-  --exclude '*.bak' \
+  --filter="merge $PROJECT_DIR/scripts/lib/deploy-rsync.filter" \
   "$PROJECT_DIR/" "$PI_USER@$SSH_HOST:$REMOTE_DIR/"
+ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" \
+  "mkdir -p /var/lib/pi-gateway && printf '%s %s %s\\n' '$DEPLOY_VERSION' '$(date -u +%FT%TZ)' '$DEPLOY_MODE' >/var/lib/pi-gateway/deployed-version" \
+  || log "WARN: deployed-version not recorded"
 DEPLOY_STAGE="${REMOTE_DIR}/.deploy-tmp.$$"
 ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "install -d -m 700 '$DEPLOY_STAGE'"
 if ! scp "${SSH_OPTS[@]}" "$PROJECT_DIR/.env" "$PI_USER@$SSH_HOST:${DEPLOY_STAGE}/pi-gateway.env.new"; then
