@@ -60,9 +60,9 @@ chmod +x "$SCRIPT_DIR/test-adversarial-fixes.sh" 2>/dev/null || true
 if [[ -f "$SCRIPT_DIR/test-adversarial-fixes.sh" ]]; then
   "$SCRIPT_DIR/test-adversarial-fixes.sh"
 fi
-chmod +x "$SCRIPT_DIR/test-telegram-ops-contract.sh" 2>/dev/null || true
-if [[ -f "$SCRIPT_DIR/test-telegram-ops-contract.sh" ]]; then
-  "$SCRIPT_DIR/test-telegram-ops-contract.sh"
+chmod +x "$SCRIPT_DIR/test-ops-report-contract.sh" 2>/dev/null || true
+if [[ -f "$SCRIPT_DIR/test-ops-report-contract.sh" ]]; then
+  "$SCRIPT_DIR/test-ops-report-contract.sh"
 fi
 chmod +x "$SCRIPT_DIR/test-home-ops-phase1.sh" 2>/dev/null || true
 if [[ -f "$SCRIPT_DIR/test-home-ops-phase1.sh" ]]; then

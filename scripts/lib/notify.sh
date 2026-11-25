@@ -63,10 +63,10 @@ notify_panel_url() {
   self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   remote_dir="${REMOTE_DIR:-${HOME}/pi-gateway}"
   if [[ "${EUID}" -eq 0 ]]; then
-    panels_py="${self_dir}/telegram-panels.py"
+    panels_py="${self_dir}/panel-links.py"
   else
-    panels_py="${remote_dir}/scripts/lib/telegram-panels.py"
-    [[ -f "$panels_py" ]] || panels_py="${self_dir}/telegram-panels.py"
+    panels_py="${remote_dir}/scripts/lib/panel-links.py"
+    [[ -f "$panels_py" ]] || panels_py="${self_dir}/panel-links.py"
   fi
   if [[ -f "$panels_py" ]]; then
     url="$(PANEL_PROTOCOL="${PANEL_PROTOCOL:-}" ENABLE_TLS="${ENABLE_TLS:-}" \

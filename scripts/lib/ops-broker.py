@@ -77,7 +77,7 @@ def plan(tokens: list[str]) -> tuple[list[str], bool]:
     if cmd in READ_SCRIPTS and not args:
         return as_user(READ_SCRIPTS[cmd]), False
     if cmd == "report" and len(args) == 1 and args[0] in REPORTS:
-        return as_user(["telegram-ops.sh", "--stdout"], args[0]), False
+        return as_user(["ops-report.sh", "--stdout"], args[0]), False
     if cmd == "ps" and not args:
         return ["docker", "ps", "-a", "--format", "table {{.Names}}\t{{.Status}}"], False
     if cmd == "logs" and 1 <= len(args) <= 2:
@@ -95,7 +95,7 @@ def plan(tokens: list[str]) -> tuple[list[str], bool]:
     if cmd in ACTION_SCRIPTS and not args:
         return as_user(ACTION_SCRIPTS[cmd]), True
     if cmd == "recover" and args in ([], ["confirm"]):
-        return as_user(["telegram-ops.sh", "--stdout", "recover"], *(["onay"] if args else [])), True
+        return as_user(["ops-report.sh", "--stdout", "recover"], *(["onay"] if args else [])), True
     raise ValueError("command not allowed")
 
 

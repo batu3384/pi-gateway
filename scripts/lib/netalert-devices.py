@@ -486,7 +486,7 @@ def poll_stream(
 
 def _devices_panel_url() -> str:
     remote_dir = os.environ.get("REMOTE_DIR", os.path.expanduser("~/pi-gateway"))
-    panels = os.path.join(remote_dir, "scripts/lib/telegram-panels.py")
+    panels = os.path.join(remote_dir, "scripts/lib/panel-links.py")
     if not os.path.isfile(panels):
         return ""
     try:

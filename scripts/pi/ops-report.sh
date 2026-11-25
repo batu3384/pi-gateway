@@ -10,16 +10,16 @@ if [[ "${1:-}" == "--stdout" ]]; then
 fi
 CMD="${1:-}"
 SUB="${2:-}"
-RECOVER_PENDING="${TELEGRAM_RECOVER_PENDING:-/var/lib/pi-gateway/telegram-recover-pending}"
-RECOVER_LAST="${TELEGRAM_RECOVER_LAST:-/run/pi-gateway/telegram-recover.last}"
+RECOVER_PENDING="${OPS_RECOVER_PENDING:-/var/lib/pi-gateway/ops-recover-pending}"
+RECOVER_LAST="${OPS_RECOVER_LAST:-/run/pi-gateway/ops-recover.last}"
 RECOVER_COOLDOWN_SEC="${TELEGRAM_RECOVER_COOLDOWN_SEC:-300}"
 RECOVER_CONFIRM_SEC="${TELEGRAM_RECOVER_CONFIRM_SEC:-60}"
 # shellcheck source=../lib/env-file.sh
 source "$SCRIPT_DIR/../lib/env-file.sh"
-read_remote_dotenv || { echo "[telegram-ops] HATA: .env" >&2; exit 1; }
+read_remote_dotenv || { echo "[ops-report] HATA: .env" >&2; exit 1; }
 # shellcheck source=../lib/notify.sh
 source "$SCRIPT_DIR/../lib/notify.sh"
-log() { echo "[telegram-ops] $*"; }
+log() { echo "[ops-report] $*"; }
 
 if [[ "$STDOUT_MODE" -eq 0 ]]; then
   notify_enabled || { log "TELEGRAM eksik"; exit 1; }
@@ -174,9 +174,9 @@ PY
 
 _recover_lockdir() {
   if mkdir -p /run/pi-gateway 2>/dev/null && [[ -w /run/pi-gateway ]]; then
-    echo "/run/pi-gateway/telegram-recover.lock"
+    echo "/run/pi-gateway/ops-recover.lock"
   else
-    echo "/tmp/pi-gateway-telegram-recover.lock"
+    echo "/tmp/pi-gateway-ops-recover.lock"
   fi
 }
 
@@ -207,7 +207,7 @@ _cmd_recover() {
   if [[ "$confirm" != "onay" && "$confirm" != "confirm" ]]; then
     mkdir -p "$(dirname "$RECOVER_PENDING")" 2>/dev/null || true
     if ! date +%s >"$RECOVER_PENDING" 2>/dev/null; then
-      RECOVER_PENDING="/run/pi-gateway/telegram-recover-pending"
+      RECOVER_PENDING="/run/pi-gateway/ops-recover-pending"
       mkdir -p /run/pi-gateway 2>/dev/null || true
       date +%s >"$RECOVER_PENDING"
     fi
@@ -220,8 +220,8 @@ Onay için <b>60 sn</b> içinde gönderin: <code>/recover onay</code>"
   fi
 
   local pending_ts now last_ts
-  if [[ ! -f "$RECOVER_PENDING" && -f "/run/pi-gateway/telegram-recover-pending" ]]; then
-    RECOVER_PENDING="/run/pi-gateway/telegram-recover-pending"
+  if [[ ! -f "$RECOVER_PENDING" && -f "/run/pi-gateway/ops-recover-pending" ]]; then
+    RECOVER_PENDING="/run/pi-gateway/ops-recover-pending"
   fi
   pending_ts="$(cat "$RECOVER_PENDING" 2>/dev/null || echo 0)"
   now="$(date +%s)"
