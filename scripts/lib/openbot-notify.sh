@@ -2,27 +2,12 @@
 # Pi Gateway → OpenBot Jarvis uyarı köprüsü (workflow/routine webhook).
 set -euo pipefail
 
-_openbot_jarvis_send_script() {
-  local self_dir pg cand
-  self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  pg="${REMOTE_DIR:-${HOME}/pi-gateway}"
-  # Root systemd birimlerinde root-owned kopya once (trust boundary)
-  if [[ "$(id -u)" -eq 0 ]]; then
-    cand="${self_dir}/../pi/jarvis-send.sh"
-    [[ -x "$cand" ]] && { printf '%s' "$cand"; return 0; }
-    return 1
-  fi
-  for cand in "${pg}/scripts/pi/jarvis-send.sh" "${self_dir}/../pi/jarvis-send.sh"; do
-    [[ -x "$cand" ]] && { printf '%s' "$cand"; return 0; }
-  done
-  return 1
+_openbot_outbox_py() {
+  printf '%s' "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/notify-outbox.py"
 }
 
 openbot_notify_enabled() {
-  if [[ "${OPENBOT_JARVIS_AUTOMATION:-}" == "true" ]] && _openbot_jarvis_send_script >/dev/null 2>&1; then
-    return 0
-  fi
-  [[ -n "${OPENBOT_ALERT_WEBHOOK_URL:-}" ]]
+  [[ "${OPENBOT_JARVIS_AUTOMATION:-}" == "true" && -f "$(_openbot_outbox_py)" ]]
 }
 
 # HTML → Heimdall kartı. Emoji başlık ve "Ne yapmalı?" Telegram kalıntısı burada biter.
@@ -55,59 +40,18 @@ print(out)
 '
 }
 
-# POST JSON: { "type": "pi-gateway.alert", "data": { "title", "body", "source" } }
+# Alerts are queued on the SD card first (durable), then a delivery attempt runs.
+# OpenBot being down or the LLM turn failing never loses the alert: the
+# pi-gateway-notify-outbox timer retries and coalesces queued alerts.
 openbot_notify_send() {
-  local text="$1"
-  local parse_mode="${2:-}"
-  local body plain title
-  local pg="${REMOTE_DIR:-${HOME}/pi-gateway}"
-  local js_path=""
-  js_path="$(_openbot_jarvis_send_script 2>/dev/null || true)"
-  if [[ "${OPENBOT_JARVIS_AUTOMATION:-}" == "true" && -n "$js_path" ]]; then
-    if [[ "$parse_mode" == "HTML" ]]; then
-      plain="$(openbot_notify_plaintext "$text")"
-    else
-      plain="$text"
-    fi
-    local js=( "$js_path" )
-    # Varsayılan: kuyruğa bırak (202). Timer birimleri LLM turunu bekleyemez.
-    if [[ "${OPENBOT_JARVIS_WAIT_DELIVERY:-false}" == "true" ]]; then
-      js+=( --wait --timeout "${OPENBOT_ALERT_WAIT_SEC:-120}" )
-    fi
-    REMOTE_DIR="$pg" OPENBOT_ALERT_WAIT_SEC="${OPENBOT_ALERT_WAIT_SEC:-120}" \
-      bash "${js[@]}" "$plain" && return 0
-    return 1
-  fi
-  [[ -n "${OPENBOT_ALERT_WEBHOOK_URL:-}" ]] || return 1
+  local text="$1" parse_mode="${2:-}" plain outbox
+  outbox="$(_openbot_outbox_py)"
   if [[ "$parse_mode" == "HTML" ]]; then
     plain="$(openbot_notify_plaintext "$text")"
   else
     plain="$text"
   fi
-  title="$(printf '%s\n' "$plain" | head -n1 | cut -c1-120)"
-  body="$plain"
-  local payload
-  payload="$(OPENBOT_TITLE="$title" OPENBOT_BODY="$body" OPENBOT_SOURCE="${OPENBOT_ALERT_SOURCE:-pi-gateway}" \
-    python3 - <<'PY'
-import json, os
-print(json.dumps({
-    "type": "pi-gateway.alert",
-    "data": {
-        "title": os.environ.get("OPENBOT_TITLE", "Pi Gateway"),
-        "body": os.environ.get("OPENBOT_BODY", ""),
-        "source": os.environ.get("OPENBOT_SOURCE", "pi-gateway"),
-    },
-}, ensure_ascii=False))
-PY
-)"
-  local curl_args=(
-    -fsS --connect-timeout 5 --max-time 30
-    -X POST
-    -H "Content-Type: application/json"
-    --data-binary "$payload"
-  )
-  if [[ -n "${OPENBOT_ALERT_WEBHOOK_SECRET:-}" ]]; then
-    curl_args+=(-H "X-OpenBot-Webhook-Secret: ${OPENBOT_ALERT_WEBHOOK_SECRET}")
-  fi
-  curl "${curl_args[@]}" "${OPENBOT_ALERT_WEBHOOK_URL}" >/dev/null
+  printf '%s' "$plain" | python3 "$outbox" enqueue --key "${NOTIFY_KEY:-alert}" >/dev/null || return 1
+  timeout 45 python3 "$outbox" flush >/dev/null 2>&1 || true
+  return 0
 }

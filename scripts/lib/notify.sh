@@ -373,7 +373,7 @@ notify_send_with_transition() {
     text="$(printf '<b>%s</b>' "$title_fmt")"
   fi
   local rc=0
-  if notify_send_message "$text" "$parse_mode"; then
+  if NOTIFY_KEY="$key" notify_send_message "$text" "$parse_mode"; then
     notify_transition_commit "$key" "$new_state"
     rm -f "${NOTIFY_STATE_DIR}/${key}.pending"
     notify_global_commit
@@ -439,7 +439,7 @@ notify_telegram() {
     text="$(printf '<b>%s</b>' "$title_fmt")"
   fi
   local rc=0
-  if notify_send_message "$text" "$parse_mode"; then
+  if NOTIFY_KEY="$key" notify_send_message "$text" "$parse_mode"; then
     notify_rate_commit "$key"
     notify_global_commit
   else

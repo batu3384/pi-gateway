@@ -59,6 +59,8 @@ SCRIPTS=(
   scripts/lib/netalert-devices.py
   scripts/lib/notify.sh
   scripts/lib/openbot-notify.sh
+  scripts/lib/notify-outbox.py
+  scripts/pi/notify-outbox-flush.sh
   scripts/lib/openbot-paths.sh
   scripts/lib/reset-gateway-units.sh
   scripts/pi/boot-notify.sh
@@ -238,6 +240,7 @@ for unit in \
   pi-fleet-watchdog.service pi-fleet-watchdog.timer \
   pi-gateway-health.service pi-gateway-health.timer \
   pi-gateway-health-failure.service \
+  pi-gateway-notify-outbox.service pi-gateway-notify-outbox.timer \
   pi-gateway-boot-notify.service \
   pi-gateway-backup.service pi-gateway-backup.timer \
   pi-gateway-adguard-config.service \
@@ -260,7 +263,7 @@ run_root systemctl disable pi-gateway-dns-fallback.service 2>/dev/null || true
 run_root systemctl daemon-reload
 run_root systemctl reset-failed pi-gateway-dns-fallback.service pi-gateway-boot-notify.service 2>/dev/null || true
 run_root systemctl enable pi-gateway-boot-notify.service 2>/dev/null || true
-run_root systemctl enable --now pi-gateway-health.timer \
+run_root systemctl enable --now pi-gateway-health.timer pi-gateway-notify-outbox.timer \
   pi-gateway-container-watchdog.timer pi-data-symlink.timer \
   pi-gateway-backup.timer pi-gateway-adguard-filters.timer \
   pi-gateway-crowdsec-journal.service 2>/dev/null || true

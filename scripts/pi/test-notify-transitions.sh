@@ -9,7 +9,6 @@ source "$SCRIPT_DIR/../lib/env-file.sh"
 source "$SCRIPT_DIR/../lib/notify.sh"
 
 export NOTIFY_STATE_DIR NOTIFY_BACKEND=openbot OPENBOT_JARVIS_AUTOMATION=true
-export OPENBOT_ALERT_WEBHOOK_URL=http://127.0.0.1:9/unused
 NOTIFY_STATE_DIR="$(mktemp -d)"
 export TELEGRAM_BOT_TOKEN='' TELEGRAM_CHAT_ID=''
 export NOTIFY_REPEAT_SEC=3600
@@ -67,7 +66,7 @@ if notify_send_with_transition "send-rc" "fail" "x" "" "HTML"; then
 fi
 unset -f notify_send_message
 source "$SCRIPT_DIR/../lib/notify.sh"
-OPENBOT_JARVIS_AUTOMATION=false OPENBOT_ALERT_WEBHOOK_URL='' \
+OPENBOT_JARVIS_AUTOMATION=false \
   notify_send_message "kapalı" && fail "kapalı kanal başarılı sayıldı"
 ok "HTML detail contract"
 

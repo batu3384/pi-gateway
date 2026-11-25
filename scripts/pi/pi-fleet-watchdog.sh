@@ -165,11 +165,12 @@ $(printf -- '- %s\n' "${problems[@]}")
 Sonraki: tanı yaz. Konteyneri yeniden başlatma. Özeti shared/system_health.md dosyasına aynı kartla işle."
 
 printf '%s\n' "$stamp alert" >>"$LOG"
-_js="${REMOTE_DIR}/scripts/pi/jarvis-send.sh"
-if REMOTE_DIR="$REMOTE_DIR" \
-  bash "$_js" "$body" >>"$LOG" 2>&1; then
+# Durable queue: the alert survives an OpenBot/LLM outage and is retried by the outbox timer.
+_outbox="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/notify-outbox.py"
+if printf '%s' "$body" | python3 "$_outbox" enqueue --key fleet-watchdog >>"$LOG" 2>&1; then
   printf '%s %s\n' "$sig" "$now" >"$STATE"
+  timeout 45 python3 "$_outbox" flush >>"$LOG" 2>&1 || true
 else
-  printf '%s jarvis-send fail\n' "$stamp" >>"$LOG"
+  printf '%s outbox enqueue fail\n' "$stamp" >>"$LOG"
   exit 1
 fi

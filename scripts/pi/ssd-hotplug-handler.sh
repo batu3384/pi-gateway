@@ -195,7 +195,7 @@ if ! dns_degraded_on_ssd_loss; then
   log "HATA: DNS_DEGRADED_ON_SSD_LOSS=false — degraded moda gecilmiyor (fail-closed)"
   # shellcheck source=../lib/notify.sh
   source "$SCRIPT_DIR/../lib/notify.sh"
-  notify_ssd_degraded "$(hostname -s)" "SSD kopma — DNS korumalı kapatma politikası etkin"
+  notify_ssd_degraded "$(hostname -s)" "SSD kopma — DNS korumalı kapatma politikası etkin" || true
   exit 1
 fi
 log "DNS degraded moda gecis (core-dns SD)"
@@ -229,11 +229,11 @@ if [[ -d "$REMOTE_DIR/compose" ]]; then
 fi
 if [[ "$compose_rc" -ne 0 ]]; then
   notify_ssd_degraded "$(hostname -s)" \
-    "USB SSD kopma — çekirdek DNS compose kurtarması başarısız"
+    "USB SSD kopma — çekirdek DNS compose kurtarması başarısız" || true
   recover_lock_release
   exit "$compose_rc"
 fi
-notify_ssd_degraded "$(hostname -s)" "USB SSD kopma — DNS SD karttan devam ediyor"
+notify_ssd_degraded "$(hostname -s)" "USB SSD kopma — DNS SD karttan devam ediyor" || true
 mark_stack_recover_cooldown
 recover_lock_release
 # shellcheck source=../lib/reset-gateway-units.sh
