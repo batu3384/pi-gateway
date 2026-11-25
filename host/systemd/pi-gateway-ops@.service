@@ -3,6 +3,7 @@ Description=Pi Gateway ops broker request
 
 [Service]
 Type=simple
+CollectMode=inactive-or-failed
 ExecStart=/usr/bin/python3 /usr/local/lib/pi-gateway/scripts/lib/ops-broker.py
 StandardInput=socket
 StandardOutput=socket
