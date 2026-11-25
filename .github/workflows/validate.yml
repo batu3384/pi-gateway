@@ -39,3 +39,6 @@ jobs:
           trap 'rm -f .env' EXIT
           chmod +x scripts/mac/validate.sh
           ./scripts/mac/validate.sh
+
+      - name: HTTPS config (throwaway certificate, caddy validate)
+        run: ./scripts/mac/ci-tls-validate.sh
