@@ -9,12 +9,17 @@ ACTION=="add|change", SUBSYSTEM=="usb", ATTR{idVendor}=="152d", ATTR{idProduct}=
   TEST=="power/usb3_hardware_lpm_u2", ATTR{power/usb3_hardware_lpm_u2}="0"
 
 # Kopma/takilma SSOT: udev → pi-ssd-watch.service (path unit yalniz PathChanged)
-ACTION=="add|remove", SUBSYSTEM=="usb", ENV{ID_VENDOR_ID}=="152d", ENV{ID_MODEL_ID}=="0583", \
+# SYSTEMD_WANTS only fires when a device appears; removal starts the handler via RUN.
+ACTION=="add", SUBSYSTEM=="usb", ENV{ID_VENDOR_ID}=="152d", ENV{ID_MODEL_ID}=="0583", \
   TAG+="systemd", ENV{SYSTEMD_WANTS}="pi-ssd-watch.service"
+ACTION=="remove", SUBSYSTEM=="usb", ENV{ID_VENDOR_ID}=="152d", ENV{ID_MODEL_ID}=="0583", \
+  RUN+="/bin/systemctl --no-block start pi-ssd-watch.service"
 
 # change = her I/O uevent — storm. add|remove yeterli; hung I/O = pi-ssd-health.timer
-ACTION=="add|remove", SUBSYSTEM=="block", ENV{ID_FS_LABEL}=="pi-data", \
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_LABEL}=="pi-data", \
   TAG+="systemd", ENV{SYSTEMD_WANTS}="pi-ssd-watch.service"
+ACTION=="remove", SUBSYSTEM=="block", ENV{ID_FS_LABEL}=="pi-data", \
+  RUN+="/bin/systemctl --no-block start pi-ssd-watch.service"
 
 # Desktop udisksd 10dk ATA SMART passthrough (libatasmart) + auto-mount engelle
 ACTION=="add|change", SUBSYSTEM=="block", SUBSYSTEMS=="usb", ATTRS{idVendor}=="152d", ATTRS{idProduct}=="0583", \

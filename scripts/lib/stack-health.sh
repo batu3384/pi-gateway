@@ -216,6 +216,7 @@ stack_recover_suppressed() {
   fi
   if [[ -f "$STACK_RECOVER_COOLDOWN_FILE" ]]; then
     last_ts="$(cat "$STACK_RECOVER_COOLDOWN_FILE" 2>/dev/null || echo 0)"
+    [[ "$last_ts" =~ ^[0-9]+$ ]] || last_ts=0
     now="$(date +%s)"
     if (( now - last_ts < cooldown )); then
       return 0
