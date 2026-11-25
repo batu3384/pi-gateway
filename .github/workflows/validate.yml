@@ -20,10 +20,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq shellcheck
-          shellcheck -S warning scripts/pi/*.sh scripts/mac/*.sh scripts/lib/*.sh host/NetworkManager/dispatcher.d/90-pi-gateway-wifi-failover
+          shellcheck -S warning scripts/pi/*.sh scripts/mac/*.sh scripts/lib/*.sh tests/*.sh host/NetworkManager/dispatcher.d/90-pi-gateway-wifi-failover
 
       - name: Python compile check
-        run: python3 -m py_compile scripts/lib/*.py scripts/pi/*.py
+        run: python3 -m py_compile scripts/lib/*.py scripts/pi/*.py tests/*.py
 
       - name: Secret scan (pinned gitleaks + canary)
         run: ./scripts/mac/ci-secret-scan.sh
