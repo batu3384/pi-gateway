@@ -1,6 +1,5 @@
 [Unit]
 Description=Pi Gateway daily backup
-After=docker.service
 
 [Timer]
 OnCalendar=daily
