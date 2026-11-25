@@ -43,7 +43,7 @@ Include: affected path, reproduction, impact.
 
 - `UFW_ADMIN_EXPOSURE=caddy-only`
 - Admin ports bound to localhost where possible
-- n8n `executeCommand` and SSH nodes disabled in compose `NODES_EXCLUDE`
+- OpenBot agents sandboxed; privileged work only via the allowlisted `pi-gateway-ops` broker
 - Gitleaks in CI (`validate` workflow)
 
 ## Public repo checklist

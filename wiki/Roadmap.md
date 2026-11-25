@@ -41,14 +41,14 @@ Tracked work lives here and in [GitHub Issues](https://github.com/batu3384/pi-ga
 | CI validate + gitleaks | Done | `fetch-depth: 0` for multi-commit scans |
 | Unified login + TLS default | Done | `UNIFIED_LOGIN`, mkcert pipeline |
 | 3-2-1 backup + restore drill | Done | ADR-004, `make backup-restore-drill` |
-| Low-noise Telegram + Hermes assistant | Done | `notify.sh` state-transition dedup, modern pinned card & `/menu /dns /ssd /backup /recover` |
+| Low-noise alerts + OpenBot Jarvis assistant | Done | `notify.sh` state-transition dedup, modern pinned card & `/menu /dns /ssd /backup /recover` |
 
 ## Timeline (summary)
 
 | Period | Milestone | Status |
 |--------|-----------|--------|
 | 2025–2026 | ADR set 001–005, Hybrid FSM + hotplug, 3-2-1 Backup SLA | Done |
-| Aug–Nov 2026 | Glance + Gatus + VictoriaMetrics migration, 5ms DoT + TCP BBR, low-noise Telegram/Hermes UX | Done |
+| Aug–Nov 2026 | Glance + Gatus + VictoriaMetrics migration, 5ms DoT + TCP BBR, low-noise alerts/Jermes UX | Done |
 | Ongoing | JMicron enclosure / hardware monitoring (`pi-ssd-health.timer`) | Active |
 
 ## Where to propose changes

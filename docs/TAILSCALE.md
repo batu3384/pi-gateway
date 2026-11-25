@@ -2,7 +2,7 @@
 
 ## Two jobs (same app)
 
-1. **Panels** — `http://100.x/p/…` (Telegram). MagicDNS not required.
+1. **Panels** — `http://100.x/p/…` (alert links). MagicDNS not required.
 2. **DNS filter away from home** — Tailscale tunnel to Pi AdGuard `:53`. Without this, cellular DNS is the ISP; ads return.
 
 Pi itself: `--accept-dns=false` (MagicDNS would break Pi `resolv.conf`). Clients: Use Tailscale DNS **on**.
@@ -60,13 +60,13 @@ Exit node later: enable **Use with exit node** on this nameserver or DNS bypasse
 
 AGH `ratelimit` default **0** = kapalı (`ADGUARD_RATELIMIT`) — :53 UFW ile LAN/Tailscale sınırlı; Override sonrası app flake olursa AdGuard log'a bak, public NS ekleme.
 
-## Tailscale Serve (recommended — remote Telegram links)
+## Tailscale Serve (recommended — remote panel links)
 
 On phone, `https://gateway.home` does not trust mkcert certs. Instead:
 
 1. Enable Serve in Admin: `/f/serve` link from deploy or ACL
 2. On Pi: `bash scripts/pi/setup-tailscale-serve.sh`
-3. Telegram menu defaults to **`https://<panel>.home`** (works seamlessly on LAN and over Tailscale when Global DNS + subnet route are active), or **`http://100.x.x.x:PORT/`** when `TS_PANEL_DIRECT_PORTS=true`.
+3. Panel links default to **`https://<panel>.home`** (works seamlessly on LAN and over Tailscale when Global DNS + subnet route are active), or **`http://100.x.x.x:PORT/`** when `TS_PANEL_DIRECT_PORTS=true`.
 
 ```bash
 make test-remote   # or on Pi: scripts/pi/telegram-menu.sh
@@ -75,9 +75,9 @@ REMOTE_DIR=~/pi-gateway bash scripts/pi/diagnose-remote-access.sh
 
 **Security:** Caddy `100.x:80/443` (path `/p/`) ve isteğe bağlı `TS_PANEL_DIRECT_PORTS=true` ile `100.x:PORT` DNAT. Direct port default **false**. Panel TCP UFW `tailscale0` + ACL `tag:pi-gateway:3001,3030,3040,8080,9999,20211` — yalnız `group:owners`. DNS `:53` AdGuard, admin UI değil. ACL kapısı tek auth (Caddy basic_auth 100.x Caddy bloğunda yok).
 
-**Auth tradeoff:** `http://100.x.x.x` Caddy block has **no basic_auth** (Telegram in-app browser cannot do Basic Auth). LAN `192.x` keeps basic_auth. Anyone on your tailnet who can reach the Pi can open panels without a password — **ACL is the only gate**. Direct port/Serve setup, ACL publish kanıtı olmadan varsayılan olarak engellenir. Do not invite untrusted devices.
+**Auth tradeoff:** `http://100.x.x.x` Caddy block has **no basic_auth** (in-app browsers cannot do Basic Auth). LAN `192.x` keeps basic_auth. Anyone on your tailnet who can reach the Pi can open panels without a password — **ACL is the only gate**. Direct port/Serve setup, ACL publish kanıtı olmadan varsayılan olarak engellenir. Do not invite untrusted devices.
 
-Phone tips: Tailscale **Connected**; open links in **Safari** (Telegram in-app browser often breaks).
+Phone tips: Tailscale **Connected**; open links in **Safari** (in-app browsers often break).
 
 Diagnostics: `bash scripts/pi/diagnose-remote-access.sh`
 
