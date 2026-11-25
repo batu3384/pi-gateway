@@ -1,0 +1,10 @@
+[Unit]
+Description=Re-sync IPv6 DNS firewall rules after ISP prefix changes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
