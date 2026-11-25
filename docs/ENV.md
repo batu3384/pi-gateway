@@ -92,22 +92,14 @@ ilk doğrulamadan sonra modem parolasını rotate edin.
 | `ENABLE_CANARY_COMPOSE_UPDATE` | `true`: deploy DNS-once, wait, then edge + apps. Bu evde kapatma — Unbound recreate + WAN `:53` drop. |
 | `CANARY_DNS_WAIT_SEC` | `10` (`wait_dns_core` sonrası yastık; eski varsayılan 45). `wait-adguard-dns` zaten `MIN_FILTER_RULES` bekler. |
 | `UFW_ADMIN_EXPOSURE` | `full` or `caddy-only` |
-| `TELEGRAM_BOT_TOKEN` | @BotFather token (notify outbox + panel; Hermes also keeps copy in `~/.hermes/.env`) |
-| `TELEGRAM_CHAT_ID` | Notify / panel hedef chat veya numeric user id |
 | `NOTIFY_BACKUP_OK` / `NOTIFY_DNS_WEEKLY_OK` / `NOTIFY_HERMES_UP_ON_RESTART` | `false`: rutin başarı/restart bildirimleri kapalı; yalnız gerçek hata ve kurtarmalar gönderilir |
-| `NETALERTX_TELEGRAM_NEW_DEVICE` | `false`: rastgele MAC (`privacy_mac`) cihaz spam'ini önlemek için yeni cihaz Telegram bildirimi varsayılan kapalı |
-| `HERMES_TELEGRAM_GATEWAY` | `true` = Hermes owns Telegram inbox (`getUpdates`); panel poller off. Allowlist: `TELEGRAM_ALLOWED_USERS` in `~/.hermes/.env` |
-| `HERMES_TELEGRAM_STREAMING` | `false`: Telegram `editMessageText` akıtma kapalı (Bot API flood). GLM API stream = `HERMES_STREAMING` |
 | `HERMES_TELEGRAM_TOOL_PROGRESS` | `off`: “terminale bakıyorum” bubble yok. Patch YAML’e `false` yazar (`off` string restart döngüsü). CLI `display.tool_progress` ayrı |
 | `NOTIFY_BOOT_MIN_DOWN_SEC` | `90`: kısa restart'larda “Sistem Başlatıldı” mesajını susturur |
-| `NOTIFY_HERMES_UP_COOLDOWN_SEC` | `120`: Hermes crash-loop sırasında inbox recovery mesajı tekrarlanmaz |
-| `HERMES_UP_NOTIFY_WAIT_SEC` | `45`: inbox recovery mesajından önce Telegram bağlantısının doğrulanacağı süre |
 | `HERMES_MAX_WEB_SEARCHES` | `6` (19:00/23:00 bülten tavanı; sabah 3 kullanır) |
 | `HERMES_MAX_WEB_EXTRACTS` | `8` |
 | `HERMES_STALE_TIMEOUT_SEC` | `600`: `providers.zai.stale_timeout_seconds` (model id `glm-5.3` config set YASAK — walker `glm-5`/`3` yazar) |
 | Notify state | `/var/lib/pi-gateway/notify` (reboot-safe). Boot: `pi-gateway-boot-notify.service` + `last-alive` |
 | `HERMES_COMPRESS_TOKEN_CAP` | `96000`: compact/prune tavanı (GLM-5.3 %50≈500k hiç ateşlenmez). Akşam bülten ~71k sığar; sohbet yine sınırlı |
-| `HERMES_SESSION_RESET_MODE` | `both`: Telegram 04:00 + 12s idle reset (cron ayrı). Unutulmuş process 2s sonra kilitlemez (`HERMES_SESSION_BG_MAX_AGE_H`) |
 | `CROWDSEC_BOUNCER_KEY` | Written automatically on first setup |
 
 ## SSD / storage
@@ -115,7 +107,7 @@ ilk doğrulamadan sonra modem parolasını rotate edin.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `STORAGE_TYPE` | `hybrid` | **Production:** SD root + SSD data (`/mnt/ssd`). `ssd-data` alias. |
-| `DNS_DEGRADED_ON_SSD_LOSS` | `true` | **Recommended.** On SSD loss, Unbound+AdGuard on SD (core-dns). n8n stay down. |
+| `DNS_DEGRADED_ON_SSD_LOSS` | `true` | **Recommended.** On SSD loss, Unbound+AdGuard on SD (core-dns). |
 | `STORAGE_FALLBACK_SD` | `false` | Back-compat: if `true`, enables same DNS degraded path. Full app stack still requires SSD. |
 | `SSD_PROBE_TIMEOUT_SEC` | `3` | Write-probe timeout for stale/hung `/mnt/ssd` |
 | `SSD_USB_RESET_MAX` | `3` | Soft-reset attempts per window (JMicron `152d:0583`) |
@@ -172,15 +164,6 @@ SSD restic alone is **not** 3-2-1. Run `make backup-pull` / `make backup-cron` /
 | `WEAK_TLS_OK` | (unset) | Required to set `ENABLE_TLS=false` |
 | `N8N_SECURE_COOKIE` | `true` | Must be true when TLS on |
 
-## n8n (Optional — `ENABLE_N8N=false` by default)
-
-| Variable | Description |
-|----------|-------------|
-| `ENABLE_N8N` | `false` (varsayılan kapalı; açmak için `true` + `make deploy`) |
-| `N8N_ENCRYPTION_KEY` | Credential encryption (≥32 chars; `openssl rand -hex 24`) |
-| `N8N_WEBHOOK_SECRET` | Optional webhook URL suffix |
-
-If `N8N_ENCRYPTION_KEY` is empty on Pi, `ensure-n8n-encryption-key.sh` generates it during post-deploy. **Do not change** — existing n8n credentials become unreadable.
 
 ## NetAlertX (network inventory)
 
@@ -191,7 +174,7 @@ If `N8N_ENCRYPTION_KEY` is empty on Pi, `ensure-n8n-encryption-key.sh` generates
 | `NETALERTX_LISTEN_ADDR` | `172.17.0.1` | Host-network docker0; Caddy `host.docker.internal` proxy. Avoid `0.0.0.0`. |
 | `NETALERTX_SCAN_SUBNETS` | (empty) | ARP scan; if empty, `LAN_SUBNET_CIDR` + `PI_INTERFACE` |
 | `NETALERTX_PASSWORD` | (empty → `AGH_ADMIN_PASSWORD`) | NetAlertX UI password |
-| `NETALERT_NOTIFY_VIA` | `telegram` | Native plugin `sendMessage`. `n8n` yok. |
+| `NETALERT_NOTIFY_VIA` | `openbot` | New-device alerts go through the alert outbox to OpenBot Jarvis. |
 
 Details: `docs/archive/FAZ4.md`
 
@@ -202,6 +185,6 @@ Details: `docs/archive/FAZ4.md`
 | `ADGUARD_METRICS_TOP_N` | `12` (max 25) | Grafana bar: top client / blocked / queried domain |
 | `IBB_AQI_STATION_ID` | empty | İBB istasyon UUID. Boş = `IBB_HOME_*` / `QUAKE_HOME_*` en yakın (Mobil atlanır) |
 | `IBB_HOME_LAT` / `IBB_HOME_LON` | `QUAKE_HOME_*` veya Aksaray civarı | En yakın HKI istasyonu |
-| `IBB_HKI_WARN` | `101` | Telegram eşik (İBB hassas gruplar / turuncu bant). scrape fail = Telegram yok |
+| `IBB_HKI_WARN` | `101` | Alert threshold (İBB sensitive groups / orange band). A failed scrape sends no alert |
 | `NOTIFY_IBB_REPEAT_SEC` | `21600` | Aynı HKI-kötü durumunda tekrar (6 saat) |
 | `IBB_HTTP_TIMEOUT_SEC` | `20` | İBB API timeout |
