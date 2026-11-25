@@ -8,7 +8,7 @@ Operational targets for Path A (Güven). Verified by `health-check`, `export-gat
 |-----|--------|--------|-------|
 | **DNS availability** | 99.9% / 30d | `stack_dns_core_ok`, dig tests | health-check, Gatus DNS/Unbound |
 | **Storage healthy** | degraded < 0.1% uptime | `storage_degraded` flag, `ssd_mount_healthy` | PUSH `slo_storage-healthy` |
-| **Offsite backup** | age ≤ 7 days | `/var/lib/pi-gateway/last-offsite-backup` | Telegram yedek SLA (health exit 0), PUSH offsite |
+| **Offsite backup** | age ≤ 7 days | `/var/lib/pi-gateway/last-offsite-backup` | Jarvis backup SLA alert (health exit 0), PUSH offsite |
 | **Local config backup** | age ≤ 26 h | `~/pi-gateway/backups/20*` + `pi-gateway-backup.service` | health `local-backup-*` SLO |
 | **Restore drill** | age ≤ 30 days | `last-backup-restore-drill` | health `backup-restore-drill-*`, PUSH drill |
 | **SSD restore time** | < 120s (manual) | hotplug + recover journal | runbook `docs/OPERATIONS.md` |
@@ -39,7 +39,7 @@ systemctl list-timers pi-gateway-ssd-smart.timer
 
 Rendered via `config/gatus/config.yaml.template` (`render-config.sh`). Tokens are derived deterministically from `.env` (`chmod 600` on rendered `config/gatus/config.yaml`, gitignored).
 
-Heartbeats: `push-slo-heartbeat.sh` (health timer, every 2 min). Gatus does not send duplicate Telegram alerts; `notify.sh` is the sole notification channel.
+Heartbeats: `push-slo-heartbeat.sh` (health timer, every 5 min). Gatus sends no alerts of its own; `notify.sh` (outbox → OpenBot Jarvis) is the sole notification channel.
 
 ## Related
 

@@ -57,7 +57,7 @@ If a token is set, external access is enabled. Expose only required hostnames; H
 ## Checklist
 
 - [ ] All default passwords changed
-- [ ] Telegram notifications tested
+- [ ] Alert delivery tested (`make notify-test`)
 - [ ] `make backup-pull` weekly cron (Mac)
 - [ ] Tailscale 2FA (account side)
 

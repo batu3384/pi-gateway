@@ -132,7 +132,7 @@ DEPLOY_SMOKE=true make deploy-code
 | `full` (default) | validate → rsync → bootstrap → canary → post-deploy → smoke | — |
 | `code` | validate → rsync → `post-deploy-code` | bootstrap, compose recreate, UFW/CrowdSec |
 
-`post-deploy-code`: privileged scripts, DNS perf, AdGuard DNS/filters, IPv6 ULA/RDNSS, `fix-config-perms`, SSD SMART timer, `restic-repair`, Hermes hot path.
+`post-deploy-code`: privileged scripts, DNS perf, AdGuard DNS/filters, IPv6 ULA/RDNSS, `fix-config-perms`, SSD SMART timer, `restic-repair`, OpenBot fleet verify/heal.
 
 Order (full): pre-check → rsync (excluding data) → bootstrap → docker compose → post-deploy → smoke test.
 
@@ -143,7 +143,7 @@ If deploy fails: run `make verify-data` to check `data/` symlink; `data/` must n
 - **UFW:** `caddy-only` — admin panels only via `*.home` (ports 80/443)
 - **Passwords:** per-service (`.env`, not in git). `.env` mode 600. Restic şifresi `.env` içinde (aynı disk; ciphertext tek başına açılmaz)
 - **SSH:** key-only (`/etc/ssh/sshd_config.d/00-pi-gateway-ssh.conf`, sshd first-wins vs cloud-init). `pi` sudo parola ister; ilk bootstrap/post-deploy SSH PTY ile çalışır.
-- **VictoriaMetrics:** Grafana PromQL uyumlu metrik deposu (`127.0.0.1:9090`). Uyarı = yalnız `health-check` + `notify.sh` (Gatus ve Alertmanager Telegram atmaz — tek kanal).
+- **VictoriaMetrics:** Grafana PromQL uyumlu metrik deposu (`127.0.0.1:9090`). Uyarı = yalnız `health-check` + `notify.sh` (Gatus bildirim göndermez — tek kanal: outbox → OpenBot Jarvis).
 - **Tailscale:** UFW `tailscale0` `22/80/443/8088` TCP + `:53` UDP+TCP (AdGuard). ACL `group:owners` / `tag:owner-device`. WAN `:53` kapalı; LAN `:853` (DoT) ve `:22000` (Syncthing) `REJECT` ile 15s istemci beklemesi ve UFW log fırtınası önlenir.
 
 SSH şifre geri (key kaybı): Pi HDMI/konsol veya SD `userconf`; sonra `sudo rm /etc/ssh/sshd_config.d/00-pi-gateway-ssh.conf && sudo systemctl reload ssh`
@@ -208,7 +208,7 @@ Başarısız restore drill `/var/lib/pi-gateway/last-backup-restore-drill-failur
 
 ## Notifications
 
-`.env`: `NOTIFY_BACKEND=openbot` (Jarvis automation). Alerts go through the durable outbox (`pi-gateway-notify-outbox.timer`); `jarvis-send --wait` (tur bitince iOS/Android push). Telegram yalnız `NOTIFY_BACKEND=telegram|both` iken.
+`.env`: `NOTIFY_BACKEND=openbot` (Jarvis automation). Alerts go through the durable outbox (`pi-gateway-notify-outbox.timer`); `jarvis-send --wait` (tur bitince iOS/Android push).
 
 | Source | What it sends |
 |--------|---------------|
