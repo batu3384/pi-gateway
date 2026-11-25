@@ -6,7 +6,7 @@
 > - Without the SSD, bootstrap fails  
 > - Setup: automatic on first `make install`, or `scripts/mac/setup-hybrid.sh`  
 >
-> **Experimental:** [SSD-ROOT.md](SSD-ROOT.md) — SD bootfs + SSD rootfs (JMicron/EEPROM risk)  
+> **Experimental:** [SSD-ROOT.md](../how-to/ssd-root.md) — SD bootfs + SSD rootfs (JMicron/EEPROM risk)  
 > **Advanced (section below):** full USB OS boot (SD removed) — not the default path
 
 ## Architecture summary

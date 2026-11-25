@@ -31,7 +31,7 @@ WEAK_TLS_OK=yes
 
 1. Keep TLS on; `UFW_ADMIN_EXPOSURE=caddy-only`
 2. Admin over Tailscale; close sensitive ports in UFW
-3. Cloudflare Tunnel only with hostname allowlist — `docs/CLOUDFLARE-TUNNEL.md`
+3. Cloudflare Tunnel only with hostname allowlist — `docs/how-to/cloudflare-tunnel.md`
 
 ## Secrets
 
@@ -71,4 +71,4 @@ Before making the repo public:
 4. `config/tailscale/acl.hujson` and `host/dhcpcd/pi-gateway.conf` render only on the Pi — not in git
 5. `TAILSCALE_ACL_OWNER` in `.env` is your real Tailscale email (not tracked)
 
-After going public: follow [.github/SECURITY.md](../.github/SECURITY.md) for security issues; in an emergency, make the repo private and rotate secrets.
+After going public: follow [.github/SECURITY.md](../../.github/SECURITY.md) for security issues; in an emergency, make the repo private and rotate secrets.

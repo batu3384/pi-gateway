@@ -113,7 +113,7 @@ DHCP ve Pi DNS başarılı diye eksik modem snapshot gizlenmez.
 
 ### Tailscale (owner telefon/Mac — ev dışı AdGuard)
 
-Panel tüneli aynı (`http://100.x`). DNS evde DHCP; dışarıda ISP — Tailscale DNS yoksa filtre sıfır. Sıra: UFW `tailscale0` `:53` UDP+TCP → ACL `tag:pi-gateway:53` (`group:owners`) → **Mac/telefon** `dig @100.x` (Pi local `dig` UFW doğrulamaz) → admin **global nameserver = Pi Tailscale IPv4** (LAN IP değil) → Override. İkinci global NS yok. Pi `--accept-dns=false`. Chrome Secure DNS / Android Private DNS / iCloud Relay Tailscale DNS’i deler. TV/IoT Tailscale yok. Ayrıntı: [TAILSCALE.md](TAILSCALE.md).
+Panel tüneli aynı (`http://100.x`). DNS evde DHCP; dışarıda ISP — Tailscale DNS yoksa filtre sıfır. Sıra: UFW `tailscale0` `:53` UDP+TCP → ACL `tag:pi-gateway:53` (`group:owners`) → **Mac/telefon** `dig @100.x` (Pi local `dig` UFW doğrulamaz) → admin **global nameserver = Pi Tailscale IPv4** (LAN IP değil) → Override. İkinci global NS yok. Pi `--accept-dns=false`. Chrome Secure DNS / Android Private DNS / iCloud Relay Tailscale DNS’i deler. TV/IoT Tailscale yok. Ayrıntı: [TAILSCALE.md](../how-to/tailscale.md).
 
 | Yap | Yapma |
 |-----|-------|
@@ -137,7 +137,7 @@ Panel tüneli aynı (`http://100.x`). DNS evde DHCP; dışarıda ISP — Tailsca
 
 ### Zorunlu kapsam (tum cihazlar)
 
-Baska modemlerde: `NETWORK_MODE=adguard-dhcp` (modem DHCP kapat). **ZTE H3600P:** relay DISCOVER yutuyor — kullanma; modem DHCP + DNS1=Pi + istemci `make mac-dns`. Bkz. `docs/ADGUARD-DHCP.md`.
+Baska modemlerde: `NETWORK_MODE=adguard-dhcp` (modem DHCP kapat). **ZTE H3600P:** relay DISCOVER yutuyor — kullanma; modem DHCP + DNS1=Pi + istemci `make mac-dns`. Bkz. `docs/how-to/adguard-dhcp.md`.
 
 ## Browser / YouTube / SSAI
 

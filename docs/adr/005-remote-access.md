@@ -21,4 +21,4 @@ Need admin from outside home without opening WAN ports on the router. Owner phon
 - Override before UFW/ACL `:53` = no DNS on Tailscale-connected phones.
 - Android Private DNS / iCloud Relay / Chrome Secure DNS bypass Tailscale DNS.
 - TV/IoT without Tailscale stay on DHCP (ZTE DNS2 leak unchanged).
-- Tunnel misconfig can publish admin UI — follow `docs/CLOUDFLARE-TUNNEL.md` checklist before deploy.
+- Tunnel misconfig can publish admin UI — follow `docs/how-to/cloudflare-tunnel.md` checklist before deploy.

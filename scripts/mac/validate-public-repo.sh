@@ -38,7 +38,7 @@ fi
 
 # Kisisel LAN IP (.100–.119 / .112). Ornek DHCP: .50. SIGPIPE+pipefail flaky — capture.
 _lan_hits="$(git grep -nE '192\.168\.1\.(10[0-9]|11[0-9]|112)' \
-  -- ':!docs/ADGUARD-DHCP.md' ':!scripts/mac/validate-public-repo.sh' 2>/dev/null || true)"
+  -- ':!docs/how-to/adguard-dhcp.md' ':!scripts/mac/validate-public-repo.sh' 2>/dev/null || true)"
 if [[ -n "$_lan_hits" ]]; then
   printf '%s\n' "$_lan_hits" | head -5 >&2
   die "Kisisel LAN IP tracked dosyada"
@@ -70,7 +70,7 @@ files = subprocess.check_output(
     text=True,
 ).splitlines()
 
-skip = {"docs/ADGUARD-DHCP.md", "scripts/mac/validate-public-repo.sh"}
+skip = {"docs/how-to/adguard-dhcp.md", "scripts/mac/validate-public-repo.sh"}
 doc_v6 = ("2001:db8:", "2001:4860:", "2606:4700:", "2620:fe:", "2a00:1450:")
 checks = [
     ("lan-ip", re.compile(r"\b192\.168\.1\.1\d{2}\b")),

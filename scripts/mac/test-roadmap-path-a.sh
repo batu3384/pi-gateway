@@ -27,7 +27,7 @@ grep -q 'smartmontools' "$ROOT/scripts/pi/setup-ssd-smart-timer.sh" || die "setu
 grep -q '/usr/sbin/smartctl' "$ROOT/scripts/pi/check-ssd-smart.sh" || die "check-ssd-smart sbin PATH yok"
 grep -q 'Percentage Used' "$ROOT/scripts/pi/check-ssd-smart.sh" || die "check-ssd-smart wear kolon parse yok"
 grep -q 'Unbound DoT' "$ROOT/wiki/Security.md" || die "wiki Security Unbound recursion yalan"
-grep -q 'pi-gateway-ssd-smart.timer' "$ROOT/docs/OPERATIONS.md" || die "OPERATIONS SMART runbook yok"
+grep -q 'pi-gateway-ssd-smart.timer' "$ROOT/docs/how-to/operations.md" || die "OPERATIONS SMART runbook yok"
 grep -q 'disable --now smartmontools.service' "$ROOT/scripts/pi/setup-ssd-smart-timer.sh" || die "smartd disable yok"
 ok "SMART timer"
 
@@ -40,7 +40,7 @@ ok "B2/R2 offsite copy"
 grep -q 'config-drift' "$ROOT/Makefile" || die "Makefile config-drift yok"
 ok "config drift"
 
-[[ -f "$ROOT/docs/SLO.md" ]] || die "SLO.md yok"
+[[ -f "$ROOT/docs/reference/slo.md" ]] || die "SLO.md yok"
 [[ -f "$ROOT/scripts/pi/push-slo-heartbeat.sh" ]] || die "push-slo-heartbeat yok"
 grep -q 'GATUS_PUSH_TOKEN_STORAGE' "$ROOT/scripts/pi/push-slo-heartbeat.sh" || die "push-slo gatus token yok"
 ok "SLO monitors"

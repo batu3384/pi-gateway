@@ -51,4 +51,4 @@ Kapatmak için full’da `ENABLE_CANARY_COMPOSE_UPDATE=false`.
 
 ## Chaos / FSM
 
-Bakım tatbikatı: `docs/runbooks/SSD-FSM.md` ve `make chaos-drill`.
+Bakım tatbikatı: `docs/how-to/ssd-incident-runbook.md` ve `make chaos-drill`.

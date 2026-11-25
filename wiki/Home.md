@@ -8,12 +8,12 @@ Production DNS / home-lab gateway for **Raspberry Pi 4B**: AdGuard + Unbound, Ca
 
 | Topic | Page |
 |-------|------|
-| Install & first boot | [Getting Started](Getting-Started.md) |
+| Install & first boot | [Getting Started](../docs/tutorials/getting-started.md) |
 | Design & traffic flow | [Architecture](Architecture.md) |
-| SSD / degraded mode | [Troubleshooting](Troubleshooting.md) |
-| Common questions | [FAQ](FAQ.md) |
+| SSD / degraded mode | [Troubleshooting](../docs/how-to/troubleshooting.md) |
+| Common questions | [FAQ](../docs/explanation/faq.md) |
 | Threat model & secrets | [Security](Security.md) |
-| **Roadmap (Now / Next / Later)** | [Roadmap](Roadmap.md) |
+| **Roadmap (Now / Next / Later)** | [Roadmap](../docs/explanation/roadmap.md) |
 
 ## Stack (summary)
 
@@ -38,7 +38,7 @@ make test-remote # health + smoke on Pi
 
 ## Repo docs (not duplicated on wiki)
 
-Deep reference stays in git: `docs/adr/`, `docs/ENV.md`, `docs/SSD-INSTALL.md`, `docs/runbooks/`.
+Deep reference stays in git: `docs/adr/`, `docs/reference/environment.md`, `docs/tutorials/ssd-install.md`, `docs/runbooks/`.
 
 ## Report issues
 

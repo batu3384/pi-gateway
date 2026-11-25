@@ -1,7 +1,7 @@
 # SD Boot + SSD Rootfs (Architecture A — Experimental)
 
 Optional alternative: **SD boot only**, **SSD = rootfs + Docker + data**.
-> **Note:** Production default is **`STORAGE_TYPE=hybrid`** (OS on SD, data + optional Docker root on `/mnt/ssd` — see [ADR-001](adr/001-storage-hybrid.md)). Use `ssd-root` only when explicitly migrating rootfs onto USB SSD.
+> **Note:** Production default is **`STORAGE_TYPE=hybrid`** (OS on SD, data + optional Docker root on `/mnt/ssd` — see [ADR-001](../adr/001-storage-hybrid.md)). Use `ssd-root` only when explicitly migrating rootfs onto USB SSD.
 
 ## Architecture
 
@@ -59,7 +59,7 @@ sudo rpi-eeprom-config --edit
 # USB_MSD_STARTUP_DELAY=5000
 ```
 
-JMicron adapter: `docs/SSD-JMICRON-FIX.md`.
+JMicron adapter: `docs/how-to/ssd-jmicron-fix.md`.
 
 ## Verification
 
@@ -86,4 +86,4 @@ REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/reboot-smoke.sh post
 
 ## Alternative B
 
-Full USB SSD boot (SD removed): `docs/SSD-INSTALL.md` — not this project's default.
+Full USB SSD boot (SD removed): `docs/tutorials/ssd-install.md` — not this project's default.

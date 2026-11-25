@@ -28,7 +28,7 @@ Feature flags: `ENABLE_*` in `.env` → compose profiles (`scripts/lib/compose-p
 
 ## Decisions (ADR)
 
-See [docs/adr/](adr/README.md). Script map: [docs/SCRIPTS.md](SCRIPTS.md).
+See [docs/adr/](../adr/README.md). Script map: [docs/reference/scripts.md](../reference/scripts.md).
 
 ## Traffic flow
 
@@ -114,11 +114,11 @@ Tam ev kilidi = başka L2 (OpenWrt) veya cihaz DNS. İkisi de bu hedefte yok. Mi
 - Pi gets static IP via router IP reservation + dhcpcd drop-in
 - Set router **DHCP DNS1** to Pi. ZTE still adds DNS2=gateway (unfiltered LAN `:53`)
 - Mac: `make mac-dns` (Pi+ULA, yalnız ev LAN IP). Other clients: DHCP renew; DNS2 may bypass
-- ZTE relay LAN DISCOVER yutuyor — `adguard-dhcp` ev IP keser. LAN dest `.1:53` drop INPUT resolver’ı kesmez. Pi’yi GW yapmak on-link `.1:53` kesmez. Tavan: [ARCHITECTURE.md](ARCHITECTURE.md) “Mevcut donanım tavanı”. — [DNS-BLOCKING.md](DNS-BLOCKING.md)
+- ZTE relay LAN DISCOVER yutuyor — `adguard-dhcp` ev IP keser. LAN dest `.1:53` drop INPUT resolver’ı kesmez. Pi’yi GW yapmak on-link `.1:53` kesmez. Tavan: [ARCHITECTURE.md](architecture.md) “Mevcut donanım tavanı”. — [DNS-BLOCKING.md](../reference/dns-blocking.md)
 
 ### adguard-dhcp (diğer router; ZTE H3600P hayır)
 - Disable router DHCP; AdGuard serves DHCP + DNS
-- ZTE H3600P: relay LAN DISCOVER yutuyor — ev IP keser. Bu kutuda kullanma. [ADGUARD-DHCP.md](ADGUARD-DHCP.md)
+- ZTE H3600P: relay LAN DISCOVER yutuyor — ev IP keser. Bu kutuda kullanma. [ADGUARD-DHCP.md](../how-to/adguard-dhcp.md)
 
 ## Automation pipeline
 
@@ -150,7 +150,7 @@ Symlink: `~/pi-gateway/data` → `/mnt/ssd/pi-gateway-data`
 
 Docker images default to SD (`/var/lib/docker`). Set `ENABLE_DOCKER_SSD=true` to move `data-root` to `/mnt/ssd/docker` (frees SD space; more USB I/O on JMicron). On SSD loss, `setup-docker-fallback.sh` reverts Docker to SD; when SSD returns, `setup-docker-ssd.sh` runs from `ssd-hotplug-handler.sh` and `recover-readonly-root.sh`.
 
-Experimental alternative: `ssd-root` — `docs/SSD-ROOT.md`
+Experimental alternative: `ssd-root` — `docs/how-to/ssd-root.md`
 
 ## Future HA (optional)
 

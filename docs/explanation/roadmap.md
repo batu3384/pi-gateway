@@ -2,7 +2,7 @@
 
 Status legend: **Done** | **Now** | **Next** | **Later**
 
-Tracked work lives here and in [GitHub Issues](https://github.com/batu3384/pi-gateway/issues). Security: [Security](Security.md) / [Security Advisories](https://github.com/batu3384/pi-gateway/security/advisories).
+Tracked work lives here and in [GitHub Issues](https://github.com/batu3384/pi-gateway/issues). Security: [Security](../../wiki/Security.md) / [Security Advisories](https://github.com/batu3384/pi-gateway/security/advisories).
 
 > Milestones only — not a feature wishlist.
 
@@ -25,8 +25,8 @@ Tracked work lives here and in [GitHub Issues](https://github.com/batu3384/pi-ga
 
 | Item | Status | Notes |
 |------|--------|-------|
-| Optional SSD-root migration | Later | Experimental `docs/SSD-ROOT.md` — not default hybrid |
-| Cloudflare Tunnel hardening | Later | Hostname allowlist only (`docs/CLOUDFLARE-TUNNEL.md`) |
+| Optional SSD-root migration | Later | Experimental `docs/how-to/ssd-root.md` — not default hybrid |
+| Cloudflare Tunnel hardening | Later | Hostname allowlist only (`docs/how-to/cloudflare-tunnel.md`) |
 | ssd-root boot without SD | Later | EEPROM `BOOT_ORDER=0xf14` — hardware-dependent |
 
 ## Done (recent)
@@ -36,7 +36,7 @@ Tracked work lives here and in [GitHub Issues](https://github.com/batu3384/pi-ga
 | SSD SMART wear visibility | Done | `pi-gateway-ssd-smart.timer` + smartmontools; runbook OPERATIONS.md |
 | Hybrid storage FSM + degraded core-dns | Done | ADR-001, `ssd-hotplug-handler`, Aug 2025–2026 |
 | SSD recovery hardening CA-001..007 | Done | notify split, xhci auto on dropout, ghost block, Aug 2026 |
-| Path B monitoring & lightweight upgrade | Done | VictoriaMetrics (`128MB` cap), Grafana, Glance, Gatus — `docs/VISIBILITY.md` |
+| Path B monitoring & lightweight upgrade | Done | VictoriaMetrics (`128MB` cap), Grafana, Glance, Gatus — `docs/explanation/visibility.md` |
 | DNS & Kernel network tuning | Done | Cloudflare Security ~5ms DoT + Quad9, TCP BBR + `fq`, `eth0`↔`wlan0` failover |
 | CI validate + gitleaks | Done | `fetch-depth: 0` for multi-commit scans |
 | Unified login + TLS default | Done | `UNIFIED_LOGIN`, mkcert pipeline |

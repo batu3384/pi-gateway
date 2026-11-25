@@ -6,19 +6,19 @@
 
 ## Can I run without Tailscale?
 
-Yes. LAN access via `*.home` + mkcert. Tailscale is optional (`docs/TAILSCALE.md`).
+Yes. LAN access via `*.home` + mkcert. Tailscale is optional (`docs/how-to/tailscale.md`).
 
 ## Why are apps down but DNS works?
 
-**Degraded mode** — SSD missing or unhealthy. Core-dns (Unbound + AdGuard) stays on SD; SSD-backed secondary containers stop until `/mnt/ssd` recovers. See [Troubleshooting](Troubleshooting.md).
+**Degraded mode** — SSD missing or unhealthy. Core-dns (Unbound + AdGuard) stays on SD; SSD-backed secondary containers stop until `/mnt/ssd` recovers. See [Troubleshooting](../how-to/troubleshooting.md).
 
 ## Is JMicron USB SSD reliable on Pi 4?
 
-Often **no** for 24/7 (`152d:0583`). Software recovery helps; ASMedia adapter is the documented permanent fix (`docs/SSD-JMICRON-FIX.md`).
+Often **no** for 24/7 (`152d:0583`). Software recovery helps; ASMedia adapter is the documented permanent fix (`docs/how-to/ssd-jmicron-fix.md`).
 
 ## Where are secrets?
 
-`.env` on Pi and Mac clone — **never committed**. See [Security](Security.md).
+`.env` on Pi and Mac clone — **never committed**. See [Security](../../wiki/Security.md).
 
 ## How do I update the stack?
 
@@ -50,4 +50,4 @@ Wiki = operator overview. Deep reference (`ENV.md`, ADRs, runbooks) stays in git
 
 ## Roadmap?
 
-See [Roadmap](Roadmap.md) — not duplicated here.
+See [Roadmap](roadmap.md) — not duplicated here.

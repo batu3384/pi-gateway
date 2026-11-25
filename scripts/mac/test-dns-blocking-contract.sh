@@ -100,9 +100,9 @@ grep -q 'exit 10' "$PROJECT_DIR/scripts/pi/diagnose-video-path.sh" \
   || die "video WARN exit code yok"
 grep -q 'VIDEO_HTTP_PROBE' "$PROJECT_DIR/scripts/pi/diagnose-video-path.sh" \
   || die "video HTTPS WAN probe yok"
-grep -q 'Geçiş öncesi repo kapıları' "$PROJECT_DIR/docs/OPENWRT-DNS-ENFORCEMENT.md" \
+grep -q 'Geçiş öncesi repo kapıları' "$PROJECT_DIR/docs/how-to/openwrt-dns-enforcement.md" \
   || die "OpenWrt gecis oncesi repo kapilari yok"
-grep -q 'LAN -> TCP/UDP 853 WAN   REJECT' "$PROJECT_DIR/docs/OPENWRT-DNS-ENFORCEMENT.md" \
+grep -q 'LAN -> TCP/UDP 853 WAN   REJECT' "$PROJECT_DIR/docs/how-to/openwrt-dns-enforcement.md" \
   || die "OpenWrt 853 reject kapisi yok"
 grep -q 'REACHABLE/DELAY\|online_ips' "$PROJECT_DIR/scripts/pi/audit-dns-coverage.sh" \
   || die "audit ARP state ayrimi yok"
@@ -137,7 +137,7 @@ grep -q 'coverage_state_status' "$PROJECT_DIR/scripts/pi/audit-dns-coverage.sh" 
   || die "audit coverage status evidence yok"
 grep -q 'DNS coverage evidence' "$PROJECT_DIR/config/grafana/provisioning/dashboards/json/pi-gateway.json" \
   || die "Grafana DNS coverage panel yok"
-grep -q 'DNS rollout' "$PROJECT_DIR/docs/OPERATIONS.md" \
+grep -q 'DNS rollout' "$PROJECT_DIR/docs/how-to/operations.md" \
   || die "DNS rollout runbook yok"
 grep -q 'LoadCredential=modem' "$PROJECT_DIR/host/systemd/pi-gateway-modem-inventory.service" \
   || die "modem credential systemd LoadCredential yok"
@@ -296,7 +296,7 @@ grep -q 'tif.full.txt' "$PROJECT_DIR/config/adguard/filter-lists.json" \
   && die "tif.full.txt yok (HaGeZi dosya adi tif.txt; jsDelivr 403)"
 grep -q 'filter_7.txt' "$PROJECT_DIR/config/adguard/filter-lists.json" \
   || die "Smart TV HostlistsRegistry filter_7 yok"
-grep -q 'iptables REDIRECT' "$PROJECT_DIR/docs/DNS-BLOCKING.md" \
+grep -q 'iptables REDIRECT' "$PROJECT_DIR/docs/reference/dns-blocking.md" \
   || die "DNS-BLOCKING Pi NAT anti-pattern yok"
 grep -q 'ADGUARD_RATELIMIT' "$PROJECT_DIR/scripts/pi/apply-adguard-dns.sh" \
   || die "apply-adguard-dns RATELIMIT yok"
@@ -347,7 +347,7 @@ grep -q 'ratelimit: 0' "$PROJECT_DIR/config/adguard/AdGuardHome.yaml.template" \
   || die "AGH template ratelimit 0 yok"
 grep -q 'interval: 168h' "$PROJECT_DIR/config/adguard/AdGuardHome.yaml.template" \
   || die "AGH template querylog 168h yok"
-grep -q 'ADGUARD_RATELIMIT=0' "$PROJECT_DIR/docs/DNS-BLOCKING.md" \
+grep -q 'ADGUARD_RATELIMIT=0' "$PROJECT_DIR/docs/reference/dns-blocking.md" \
   || die "DNS-BLOCKING knobs dokuman yok"
 grep -q 'flock -w' "$PROJECT_DIR/scripts/pi/apply-adguard-filters.sh" \
   || die "apply-adguard-filters flock yok"
@@ -401,11 +401,11 @@ grep -q 'ponytail: TIF Full' "$PROJECT_DIR/scripts/pi/apply-adguard-filters.sh" 
   || die "apply-adguard-filters TIF Full MemAvailable tavan yok"
 grep -q '8.8.8.8 UDP timeout' "$PROJECT_DIR/scripts/pi/diagnose-dns-bypass.sh" \
   || die "diagnose 8.8.8.8 timeout ≠ 0.0.0.0 WARN"
-grep -q 'Filtre Kriterleri' "$PROJECT_DIR/docs/DNS-BLOCKING.md" \
+grep -q 'Filtre Kriterleri' "$PROJECT_DIR/docs/reference/dns-blocking.md" \
   || die "DNS-BLOCKING H3600P IP filtresi yok"
 grep -q 'panel DNS2 yok sayilir' "$PROJECT_DIR/scripts/lib/dhcp-dns-offer.sh" \
   || die "dhcp-dns ZTE panel DNS2 yok sayilir notu yok"
-grep -q 'DoT forward' "$PROJECT_DIR/docs/ARCHITECTURE.md" \
+grep -q 'DoT forward' "$PROJECT_DIR/docs/explanation/architecture.md" \
   || die "ARCHITECTURE Unbound hâlâ recursive"
 grep -q 'forward-tls-upstream: yes' "$PROJECT_DIR/config/unbound/unbound.conf" \
   || die "unbound DoT forward-tls-upstream yok"
@@ -440,7 +440,7 @@ grep -q '1.0.0.1 9.9.9.9' "$PROJECT_DIR/scripts/pi/diagnose-dns-bypass.sh" \
   || die "diagnose 1.0.0.1/9.9.9.9 WAN drop yok"
 grep -q 'WAN drop' "$PROJECT_DIR/scripts/pi/diagnose-dns-bypass.sh" \
   || die "diagnose WAN drop mesaji yok"
-grep -q 'dest boş' "$PROJECT_DIR/docs/DNS-BLOCKING.md" \
+grep -q 'dest boş' "$PROJECT_DIR/docs/reference/dns-blocking.md" \
   || die "DNS-BLOCKING dest boş :53 yok"
 grep -q 'force-recreate unbound' "$PROJECT_DIR/scripts/pi/canary-compose-update.sh" \
   || die "canary unbound recreate yok (DoT bind-mount)"
@@ -507,7 +507,7 @@ awk '/^mac-dns:/{f=1;next} f && /^[^[:space:]#]/{exit} f' "$PROJECT_DIR/Makefile
   || die "Makefile mac-dns once fallback sonra local-dns degil"
 grep -q 'mac-dns-clear' "$PROJECT_DIR/Makefile" \
   || die "Makefile mac-dns-clear yok"
-grep -q 'H3600P' "$PROJECT_DIR/INSTALL.md" \
+grep -q 'H3600P' "$PROJECT_DIR/docs/tutorials/install.md" \
   || die "INSTALL ZTE H3600P DNS2/relay yok"
 grep -q 'ZTE H3600P: adguard-dhcp' "$PROJECT_DIR/scripts/pi/diagnose-dns-bypass.sh" \
   || die "diagnose ZTE adguard-dhcp yasak uyarisi yok"
@@ -519,7 +519,7 @@ grep -q 'ZTE H3600P' "$PROJECT_DIR/README.md" \
   || die "README ZTE DNS2 yok"
 grep -q 'wiki/_Sidebar.md' "$PROJECT_DIR/wiki/README.md" \
   || die "wiki README wiki/_Sidebar.md backtick yok"
-grep -q 'py relative import yok' "$PROJECT_DIR/docs/SCRIPTS.md" \
+grep -q 'py relative import yok' "$PROJECT_DIR/docs/reference/scripts.md" \
   || die "SCRIPTS.md py CLI notu yok"
 grep -q 'MAC_DNS_GATEWAY_FALLBACK' "$PROJECT_DIR/.env.example" \
   || die ".env.example MAC_DNS_GATEWAY_FALLBACK yok"
@@ -541,11 +541,11 @@ grep -q 'DHCP_RANGE_START' "$PROJECT_DIR/.env.example" \
   || die ".env.example DHCP_RANGE_START yok"
 grep -Fq 'does **not** stop the resolver' "$PROJECT_DIR/README.md" \
   || die "README LAN IP filtre INPUT yetmez notu yok"
-grep -q 'global nameserver = Pi Tailscale IPv4' "$PROJECT_DIR/docs/DNS-BLOCKING.md" \
+grep -q 'global nameserver = Pi Tailscale IPv4' "$PROJECT_DIR/docs/reference/dns-blocking.md" \
   || die "DNS-BLOCKING Tailscale global NS yok"
-grep -q 'Global nameserver' "$PROJECT_DIR/docs/TAILSCALE.md" \
+grep -q 'Global nameserver' "$PROJECT_DIR/docs/how-to/tailscale.md" \
   || die "TAILSCALE.md Global nameserver yok"
-grep -q 'dig @100.x' "$PROJECT_DIR/docs/TAILSCALE.md" \
+grep -q 'dig @100.x' "$PROJECT_DIR/docs/how-to/tailscale.md" \
   || die "TAILSCALE.md uzak dig @100.x yok"
 
 grep -q 'adblock/fake.txt' "$PROJECT_DIR/config/adguard/filter-lists.json" \
@@ -572,7 +572,7 @@ grep -q 'use-application-dns.net' "$PROJECT_DIR/scripts/pi/diagnose-dns-bypass.s
   || die "diagnose-dns DoH canary testi yok"
 grep -q 'DoT bypass' "$PROJECT_DIR/scripts/pi/diagnose-dns-bypass.sh" \
   || die "diagnose-dns DoT bolumu yok"
-grep -q 'dest port.*853' "$PROJECT_DIR/docs/DNS-BLOCKING.md" \
+grep -q 'dest port.*853' "$PROJECT_DIR/docs/reference/dns-blocking.md" \
   || die "DNS-BLOCKING DoT 853 modem notu yok"
 grep -q 'adguard-filter-governance' "$PROJECT_DIR/scripts/pi/health-check.sh" \
   || die "health-check adguard-filter-governance yok"
@@ -702,13 +702,13 @@ grep -q 'pi_gateway_adguard_filter_rules' "$PROJECT_DIR/config/grafana/provision
   || die "grafana adguard filter_rules yok"
 grep -q 'filter_updated_timestamp' "$PROJECT_DIR/config/grafana/provisioning/dashboards/json/pi-gateway.json" \
   || die "grafana adguard last_updated age yok"
-grep -q 'combined_original_trackers' "$PROJECT_DIR/docs/DNS-BLOCKING.md" \
+grep -q 'combined_original_trackers' "$PROJECT_DIR/docs/reference/dns-blocking.md" \
   || die "DNS-BLOCKING CNAME original yok"
-grep -q 'dnssec-failed.org' "$PROJECT_DIR/docs/DNS-BLOCKING.md" \
+grep -q 'dnssec-failed.org' "$PROJECT_DIR/docs/reference/dns-blocking.md" \
   || die "DNS-BLOCKING DNSSEC kontrat yok"
-grep -q 'Popup Hosts' "$PROJECT_DIR/docs/DNS-BLOCKING.md" \
+grep -q 'Popup Hosts' "$PROJECT_DIR/docs/reference/dns-blocking.md" \
   || die "DNS-BLOCKING Popup Hosts not stacked notu yok"
-grep -q 'REMOTE_DIR/scripts/pi/' "$PROJECT_DIR/docs/DNS-BLOCKING.md" \
+grep -q 'REMOTE_DIR/scripts/pi/' "$PROJECT_DIR/docs/reference/dns-blocking.md" \
   || die "DNS-BLOCKING health home SSOT yok"
 grep -q 'PI_IPV6_ULA=' "$PROJECT_DIR/scripts/pi/discover-network.sh" \
   || die "discover-network PI_IPV6_ULA uretmiyor"

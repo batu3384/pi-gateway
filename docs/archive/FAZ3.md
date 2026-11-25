@@ -31,7 +31,7 @@ ssh "$PI_USER@$PI_STATIC_IP" 'docker exec crowdsec cscli decisions list'
 
 ## Cloudflare Tunnel
 
-See **[docs/CLOUDFLARE-TUNNEL.md](CLOUDFLARE-TUNNEL.md)** (checklist + disable).
+See **[docs/how-to/cloudflare-tunnel.md](CLOUDFLARE-TUNNEL.md)** (checklist + disable).
 
 1. [Cloudflare Zero Trust](https://one.dash.cloudflare.com/) → Networks → Tunnels
 2. Create token → add to `.env` as `CLOUDFLARE_TUNNEL_TOKEN=...`
