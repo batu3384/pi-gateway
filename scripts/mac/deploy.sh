@@ -32,6 +32,7 @@ if [[ -n "$(git -C "$PROJECT_DIR" status --porcelain 2>/dev/null)" && "${ALLOW_D
 fi
 DEPLOY_VERSION="$(git -C "$PROJECT_DIR" describe --always --dirty --tags 2>/dev/null || echo unknown)"
 
+"$SCRIPT_DIR/ensure-secrets.sh"
 "$SCRIPT_DIR/render-config.sh"
 "$SCRIPT_DIR/validate.sh"
 "$SCRIPT_DIR/pre-deploy-check.sh"

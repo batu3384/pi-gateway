@@ -13,7 +13,7 @@ override PI_USER := $(or $(strip $(PI_USER)),pi)
 override REMOTE_DIR := $(or $(strip $(REMOTE_DIR)),/home/$(PI_USER)/pi-gateway)
 PI_SSH_HOST ?= $(if $(strip $(PI_DEPLOY_HOST)),$(strip $(PI_DEPLOY_HOST)),$(if $(strip $(PI_HOST)),$(strip $(PI_HOST)),$(strip $(PI_STATIC_IP))))
 
-.PHONY: setup validate test render deploy deploy-code rollback releases install discover mac-dns mac-dns-clear dns-fallback harden status dns-test test-remote telegram-test backup-pull backup-cron backup-restore-drill restore-check verify-data config-drift pi-access pi-open trust-ca tls-certs firewall sync-configs docker-ssd ssd-fsck ssd-fsck-run check-pi-env doctor diagnose-remote diagnose-dns audit-dns remediate-dns suggest-ad-sniper modem-inventory diagnose-video rollout-dns-wait adguard-tune recover-stack chaos-drill tailscale-acl tailscale-dns
+.PHONY: setup validate test secrets render deploy deploy-code rollback releases install discover mac-dns mac-dns-clear dns-fallback harden status dns-test test-remote telegram-test backup-pull backup-cron backup-restore-drill restore-check verify-data config-drift pi-access pi-open trust-ca tls-certs firewall sync-configs docker-ssd ssd-fsck ssd-fsck-run check-pi-env doctor diagnose-remote diagnose-dns audit-dns remediate-dns suggest-ad-sniper modem-inventory diagnose-video rollout-dns-wait adguard-tune recover-stack chaos-drill tailscale-acl tailscale-dns
 
 check-pi-env:
 	@test -n "$(PI_SSH_HOST)" || (echo "PI_STATIC_IP or PI_DEPLOY_HOST required — edit .env or run make discover" && exit 1)
@@ -32,6 +32,9 @@ setup:
 
 validate:
 	@./scripts/mac/validate.sh
+
+secrets:
+	@./scripts/mac/ensure-secrets.sh
 
 render:
 	@./scripts/mac/render-config.sh
