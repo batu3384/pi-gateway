@@ -2,7 +2,7 @@
 
 ## SSD dropped / degraded
 
-**Symptoms:** secondary panels down, Telegram “SSD Korumalı Mod”, `storage_degraded: 1` (DNS stays active on SD).
+**Symptoms:** secondary panels down, Jarvis “SSD Korumalı Mod” alert, `storage_degraded: 1` (DNS stays active on SD).
 
 ```bash
 # On Pi
@@ -29,7 +29,7 @@ REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/recover-readonly-root.sh
 
 JMicron (`152d:0583`) known flaky on Pi 4 USB3 — repo `docs/SSD-JMICRON-FIX.md`. Long-term: ASMedia enclosure.
 
-## Wrong Telegram: “SD kart”
+## Wrong alert: “SD kart”
 
 Fixed Aug 2026 — SSD I/O must use **SSD Degraded**, not SD card. Update Pi: `make deploy` + `install-privileged-scripts.sh`.
 

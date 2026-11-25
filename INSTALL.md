@@ -38,7 +38,7 @@ make install   # runs doctor → discover → render → validate → deploy
 | SSD data disk at `/mnt/ssd` | Yes (USB SSD must be attached) |
 | Docker + compose stack | Yes |
 | AdGuard + Unbound + Glance + Gatus + VictoriaMetrics + Grafana | Yes |
-| Optional profiles (Caddy, Dozzle, NetAlertX, CrowdSec; `n8n` off by default) | Yes (from `.env` flags) |
+| Optional profiles (Caddy, Dozzle, NetAlertX, CrowdSec) | Yes (from `.env` flags) |
 | Post-deploy service setup + smoke test | Yes |
 
 ## One-time manual steps

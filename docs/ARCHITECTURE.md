@@ -105,7 +105,7 @@ Tam ev kilidi = başka L2 (OpenWrt) veya cihaz DNS. İkisi de bu hedefte yok. Mi
 | 0 Foundation | Done | Docker, SSD data disk, UFW, CrowdSec, Tailscale hook |
 | 1 DNS & Panels | Done | Unbound, AdGuard, Glance, Gatus, Caddy, Dozzle |
 | 2 Backup | Done | Restic (timer + Mac pull + drill); Forgejo/Syncthing removed |
-| 3 Monitoring & Edge | Done | VictoriaMetrics + Grafana + `node-exporter`; `n8n` retired (`ENABLE_N8N=false`) |
+| 3 Monitoring & Edge | Done | VictoriaMetrics + Grafana + `node-exporter` (`ENABLE_N8N=false`) |
 | 4 Network & Assistant | Done | NetAlertX (`devices.home`), OpenBot Native Fleet (Jarvis + 5 Gemini), low-noise `notify.sh` |
 
 ## Network modes

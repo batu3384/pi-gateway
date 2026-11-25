@@ -24,7 +24,7 @@ Experimental ssd-root: `docs/SSD-ROOT.md`
 
 1. **Detect** — udev (`SYSTEMD_WANTS=pi-ssd-watch.service`) + `PathChanged` on by-label, or health timer (`ssd-health` write-probe).
 2. **Soft-reset** — JMicron USB authorize cycle / remount (rate-limited). See `docs/SSD-JMICRON-FIX.md`.
-3. **Degraded** — flag `/run/pi-gateway/storage-degraded`; n8n/… stop; Unbound+AdGuard (core-dns) on SD.
+3. **Degraded** — flag `/run/pi-gateway/storage-degraded`; optional apps stop; Unbound+AdGuard (core-dns) on SD.
 4. **Restore** — disk healthy again → remount → symlink → full stack (no reboot required if bus responds).
 5. **Deploy / restic** — while degraded: compose stays core-dns; restic **skips** (no ephemeral SSD-repo lie).
 
@@ -45,7 +45,7 @@ Manual: `REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/check-ssd-smart.sh
 | `pi-open` | Open `https://gateway.home` in browser (`http://` if TLS off) |
 | `pi-logs` | `https://logs.home` |
 | `pi-status` | `https://status.home` |
-| `make test-remote` | Telegram panel menu |
+| `make test-remote` | Health check + smoke test on the Pi |
 
 Setup: `make pi-access`
 
@@ -117,7 +117,7 @@ ZTE H3600P aynı Layer-2 ağda modem `.1:53` erişimini Pi’ye göndermez. Bu n
 # Full: bootstrap + compose canary + post-deploy + smoke (~dakikalar)
 make deploy
 
-# Code: rsync + privileged + Hermes/notify (günlük script/metin)
+# Code: rsync + privileged + OpenBot/notify (günlük script/metin)
 make deploy-code   # alias: make deploy-code
 
 # Full ama imaj pull yok
@@ -130,7 +130,7 @@ DEPLOY_SMOKE=true make deploy-code
 | Mode | Ne yapar | Ne atlar |
 |------|----------|----------|
 | `full` (default) | validate → rsync → bootstrap → canary → post-deploy → smoke | — |
-| `code` | validate → rsync → `post-deploy-code` | bootstrap, compose recreate, UFW/n8n/Kuma/CrowdSec |
+| `code` | validate → rsync → `post-deploy-code` | bootstrap, compose recreate, UFW/CrowdSec |
 
 `post-deploy-code`: privileged scripts, DNS perf, AdGuard DNS/filters, IPv6 ULA/RDNSS, `fix-config-perms`, SSD SMART timer, `restic-repair`, Hermes hot path.
 
@@ -208,7 +208,7 @@ Başarısız restore drill `/var/lib/pi-gateway/last-backup-restore-drill-failur
 
 ## Notifications
 
-`.env`: `NOTIFY_BACKEND=openbot` (Jarvis automation). `OPENBOT_JARVIS_WAIT_DELIVERY=true` → `jarvis-send --wait` (tur bitince iOS/Android push). Telegram yalnız `NOTIFY_BACKEND=telegram|both` iken.
+`.env`: `NOTIFY_BACKEND=openbot` (Jarvis automation). Alerts go through the durable outbox (`pi-gateway-notify-outbox.timer`); `jarvis-send --wait` (tur bitince iOS/Android push). Telegram yalnız `NOTIFY_BACKEND=telegram|both` iken.
 
 | Source | What it sends |
 |--------|---------------|

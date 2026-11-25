@@ -32,7 +32,7 @@ HTTP(S) panels: **Caddy** terminates TLS for `*.home` → Docker services.
 |------|----------|------|
 | **dns-core** | unbound, adguard | Always up — even SSD degraded (+ host DoT fallback) |
 | **panels** | caddy, glance, gateway-state, gatus, dozzle | `*.home` UI (`docker-socket-proxy` isolates Docker API) |
-| **security & lan** | netalertx, crowdsec | SSD data (n8n optional/disabled by default) |
+| **security & lan** | netalertx, crowdsec | SSD data |
 | **monitoring** | victoriametrics, grafana, node-exporter | Profile `monitoring` (`128MB` VM cap) |
 | **edge** | cloudflare tunnel | Opt-in |
 
@@ -58,7 +58,7 @@ Runbook detail: repo `docs/runbooks/SSD-FSM.md`.
 | `pi-ssd-health.timer` | `ssd-health.sh` | SSD liveness / soft-reset |
 | `pi-ssd-watch.path` | hotplug handler | udev SSD add/remove |
 
-Telegram: edge-triggered transitions (`scripts/lib/notify.sh`).
+Alerts: edge-triggered transitions via the durable outbox to OpenBot Jarvis (`scripts/lib/notify.sh`).
 
 ## ADRs
 
