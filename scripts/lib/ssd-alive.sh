@@ -1053,15 +1053,24 @@ ssd_active_sd_token() {
   return 1
 }
 
+# Superset of the patterns ssd_kmsg_needs_fsck looks for. Filtering inside journald
+# (PCRE2) avoids formatting the whole boot's kernel log (~15k USB lines) every 90 s.
+SSD_KMSG_PREFILTER='journal recovery failed|error loading journal|htree_dirblock_to_tree|Buffer I/O error|JBD2|EXT4-fs error|device offline error'
+
 ssd_kernel_journal_since() {
   local last_success now
+  local -a since=() filter=()
   last_success="$(ssd_fsck_last_success_at)"
   now="$(date +%s)"
   if [[ "$last_success" =~ ^[0-9]+$ ]] && (( last_success > 0 && last_success <= now )); then
-    journalctl -k -b --no-pager --since "@${last_success}" 2>/dev/null || true
-  else
-    journalctl -k -b --no-pager 2>/dev/null || true
+    since=(--since "@${last_success}")
   fi
+  if [[ -z "${_SSD_JOURNAL_GREP:-}" ]]; then
+    _SSD_JOURNAL_GREP=0
+    journalctl --version 2>/dev/null | grep -q '+PCRE2' && _SSD_JOURNAL_GREP=1
+  fi
+  [[ "$_SSD_JOURNAL_GREP" == "1" ]] && filter=(--grep "$SSD_KMSG_PREFILTER")
+  journalctl -k -b --no-pager ${since[@]+"${since[@]}"} ${filter[@]+"${filter[@]}"} 2>/dev/null || true
 }
 
 ssd_kmsg_active_dev_only() {
