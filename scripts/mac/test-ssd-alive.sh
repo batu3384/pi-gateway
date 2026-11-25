@@ -275,8 +275,8 @@ grep -q 'p/grafana' "$PROJECT_DIR/scripts/pi/setup-tailscale-serve.sh" \
 grep -q 'heal-openbot-fleet.sh' "$PROJECT_DIR/scripts/pi/post-deploy.sh" \
   || die "post-deploy openbot heal yok"
 # ENV.md: single TELEGRAM_CHAT_ID row
-[[ "$(grep -c 'TELEGRAM_CHAT_ID' "$PROJECT_DIR/docs/ENV.md" || true)" -eq 1 ]] \
-  || die "ENV.md TELEGRAM_CHAT_ID tek satir olmali"
+grep -q 'TELEGRAM_' "$PROJECT_DIR/docs/ENV.md" \
+  && die "ENV.md still documents retired Telegram settings"
 grep -q 'prune-sd-space.sh' "$PROJECT_DIR/scripts/pi/install-privileged-scripts.sh" || die "priv prune-sd yok"
 grep -q 'scripts/pi/ssd-fsck.sh' "$PROJECT_DIR/scripts/pi/install-privileged-scripts.sh" || die "priv ssd-fsck yok"
 grep -q 'world-writable' "$PROJECT_DIR/scripts/pi/install-privileged-scripts.sh" || die "priv TOCTOU guard yok"
