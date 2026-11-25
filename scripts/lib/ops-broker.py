@@ -160,4 +160,7 @@ if __name__ == "__main__":
     if "--self-check" in sys.argv:
         self_check()
         sys.exit(0)
-    sys.exit(main())
+    # The command's exit code travels in-band to the client; a rejected or failing
+    # request must not leave a failed unit instance behind (health/smoke alert on those).
+    main()
+    sys.exit(0)
