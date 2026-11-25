@@ -280,7 +280,8 @@ log "OK systemd core/health/watchdog/fallback/boot units"
 run_root ln -sfn "${LIB_DIR}/scripts/pi/pi-gateway-ops" /usr/local/bin/pi-gateway-ops
 
 # OpenBot agents: no sudo, no Docker socket, read-only repo/state (see ops broker).
-if systemctl cat openbot.service >/dev/null 2>&1; then
+# LoadState works unprivileged; "systemctl cat" fails on the root-only tavily drop-in.
+if [[ "$(systemctl show -p LoadState --value openbot.service 2>/dev/null)" == "loaded" ]]; then
   _sandbox_src="${REMOTE_DIR}/host/systemd/openbot.service.d/50-pi-gateway-sandbox.conf"
   _sandbox_dst=/etc/systemd/system/openbot.service.d/50-pi-gateway-sandbox.conf
   _sandbox_tmp="$(mktemp)"
