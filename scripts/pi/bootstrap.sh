@@ -131,22 +131,11 @@ fi
 for unit in pi-gateway-health.timer pi-gateway-backup.timer pi-gateway-crowdsec-ufw.timer pi-gateway-adguard-filters.timer pi-data-symlink.timer pi-ssd-watch.path pi-ssd-health.timer pi-gateway-ssd-smart.timer pi-gateway-speedtest.timer pi-gateway-quake.timer pi-gateway-ibb.timer pi-gateway-dns-coverage.timer pi-gateway-dns-weekly.timer pi-gateway-modem-inventory.timer pi-gateway-container-watchdog.timer pi-gateway-crowdsec-diary.timer pi-gateway-netalert-new-device.timer; do
   [[ -f "$REMOTE_DIR/host/systemd/$unit" ]] && sudo cp "$REMOTE_DIR/host/systemd/$unit" "/etc/systemd/system/$unit"
 done
+# shellcheck source=../lib/systemd-units.sh
+source "$SCRIPT_DIR/../lib/systemd-units.sh"
 install_systemd_unit() {
-  local svc="$1"
-  local src="$REMOTE_DIR/host/systemd/$svc"
-  local dst="/etc/systemd/system/$svc"
-  local owner
-  [[ -f "$src" ]] || return 0
-  owner="${PI_USER:-${SUDO_USER:-${USER:-pi}}}"
-  [[ "$owner" == "root" && "$REMOTE_DIR" =~ /home/([^/]+)/ ]] && owner="${BASH_REMATCH[1]}"
-  sed -e "s|/home/PI_USER/pi-gateway|${REMOTE_DIR}|g" \
-      -e "s|/home/PI_USER|/home/${owner}|g" \
-      -e "s|/opt/pi-gateway|${REMOTE_DIR}|g" \
-      -e "s|User=PI_USER|User=${owner}|g" \
-      -e "s|Group=PI_USER|Group=${owner}|g" \
-      -e "s|Environment=PI_USER=PI_USER|Environment=PI_USER=${owner}|g" \
-      -e "s|Environment=NOTIFY_OWNER=PI_USER|Environment=NOTIFY_OWNER=${owner}|g" \
-      "$src" | sudo tee "$dst" >/dev/null
+  [[ -f "$REMOTE_DIR/host/systemd/$1" ]] || return 0
+  pg_install_unit "$1" "$REMOTE_DIR"
 }
 if [[ -x "$REMOTE_DIR/scripts/pi/install-privileged-scripts.sh" ]]; then
   echo "[bootstrap] Root-owned privileged scriptler kuruluyor..."
