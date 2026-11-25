@@ -77,10 +77,16 @@ def _items() -> list[tuple[Path, dict[str, Any]]]:
     return out
 
 
+_SEQ = 0
+
+
 def enqueue(key: str, text: str) -> str:
+    global _SEQ
     OUTBOX.mkdir(parents=True, exist_ok=True)
     now = time.time()
-    item_id = f"{int(now * 1000):013d}-{uuid.uuid4().hex[:8]}"
+    _SEQ += 1
+    # Sortable ids keep queue order stable even for alerts queued within the same tick.
+    item_id = f"{time.time_ns():020d}-{_SEQ:04d}-{uuid.uuid4().hex[:6]}"
     _write_json(OUTBOX / f"{item_id}.json", {
         "id": item_id, "key": key, "created": now, "text": sanitize(text),
         "state": "pending", "attempts": 0, "next_attempt": 0, "delivery_id": None, "sent_at": None,
