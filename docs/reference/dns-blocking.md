@@ -1,198 +1,306 @@
-# DNS ad blocking — limits and stack
+# DNS blocking reference
 
-## Why does phone AdGuard block more?
+What the AdGuard Home + Unbound stack blocks, how the lists are governed, which
+DNS knobs are set, and how the modem and clients must be configured so that every
+device actually uses the Pi.
 
-| Layer | Phone AdGuard | Pi AdGuard Home |
-|-------|---------------|-----------------|
+## What DNS blocking can and cannot do
+
+| Layer | AdGuard app on a phone | Pi AdGuard Home |
+|-------|------------------------|-----------------|
 | DNS host blocking | Yes | Yes (this project) |
-| HTTPS content (path/query) | Yes (local VPN/proxy) | **No** |
+| HTTPS content (path / query) | Yes (local VPN / proxy) | **No** |
 | CSS element hiding | Yes | **No** |
 | Scriptlet / JS injection | Yes | **No** |
 
-Result: Ads served from the same domain (YouTube `googlevideo.com`, some in-app ads, in-page iframe paths) cannot be blocked by DNS alone. This is normal; it is a DNS-only architecture limit.
+Ads served from the same domain as the content (YouTube `googlevideo.com`, many
+in-app ads, server-side inserted ads) cannot be blocked by DNS. That is a limit of
+DNS-only filtering, not a misconfiguration.
 
-## Current DNS stack
+## Filter lists
 
-Profile: `ADGUARD_FILTER_PROFILE=balanced` (default, TIF Medium + CNAME original) or `aggressive` (TIF Full; more RAM). Repo default stays `balanced`. Live Pi can use `aggressive`. Fake list **not** stacked — Pro++ already includes it. **AdGuard DNS Popup Hosts** (`filter_59`) **not** stacked — Pro++ already covers popups.
+Profile: `ADGUARD_FILTER_PROFILE=balanced` (default: HaGeZi TIF Medium + AdGuard CNAME
+original trackers) or `aggressive` (TIF Full; more RAM). `make validate` rejects
+`aggressive` unless `ADGUARD_ALLOW_AGGRESSIVE=true`, and `apply-adguard-filters.sh`
+falls back to `balanced` when `MemAvailable` drops below 400 MiB.
 
-HaGeZi **TIF** (threat intel) ≠ **Multi Ultimate** (ad list). TIF levels: Mini / Medium / Full. Multi Ultimate replaces Pro++ and breaks META/Xbox — not used. Do not stack TIF Full + TIF Medium. TIF Full: apply script WARNs if `MemAvailable` < 400MiB — switch to `balanced` (TIF Medium), do not add more lists.
+1. **HaGeZi Pro++** — primary ad / tracker list (already contains OISD, the fake list
+   and popup hosts, so **AdGuard DNS Popup Hosts** (`filter_59`) is not stacked).
+2. **HaGeZi TIF Medium** (balanced) or **TIF Full** (`adblock/tif.txt`, aggressive,
+   AdGuard needs ≥ 2 GB RAM) — malware / phishing. Never stack both. There is no
+   `tif.full.txt`; jsDelivr answers 403 for that name.
+3. **HaGeZi DoH/DoT bypass** (`adblock/doh.txt`) — known encrypted-DNS hosts.
+4. **Apple / Windows / Samsung tracker lists** — device telemetry.
+5. **Perflyst/Dandelion Smart TV** (`filter_7`) + **native.lgwebos** — connected TVs.
+6. **AWAvenue Ads Rule** — Android advertising SDKs (DNS level).
+7. **User rules** — `config/adguard/user-rules.txt` (`$important` pins, sniper rules,
+   `@@` allowlist for WhatsApp / Instagram graph, ColorOS app-config hosts).
+   Pi-local additions go to `config/adguard/user-rules.local.txt`
+   (copy `user-rules.local.txt.example`; deploy never overwrites it).
+8. **AdGuard CNAME original trackers** — `combined_original_trackers.txt` (~4 KB).
+   AdGuard already follows CNAMEs in answers; this list adds the original tracker
+   host names. `combined_disguised_trackers.txt` is **not** used (first-party alias
+   names cause false positives).
 
-1. **HaGeZi Pro++** — primary ad/tracker list (OISD, popup hosts, and others already included)
-2. **HaGeZi TIF Medium** (balanced) or **TIF Full** (`adblock/tif.txt`, aggressive; AGH ≥2GB RAM) — malware/phishing. `tif.full.txt` yok; jsDelivr o isimde 403 verir.
-3. **HaGeZi DoH/DoT Bypass** — known encrypted-DNS hosts
-4. **Apple / Windows / Samsung tracker** — device telemetry
-5. **Perflyst/Dandelion Smart TV** (`filter_7`) + **native.lgwebos** — CTV / LG webOS. Not HaGeZi Multi.
-6. **AWAvenue Ads Rule** — Android advertising SDKs (DNS-level; not the AdGuard browser Mobile Ads filter)
-7. **User rules** — `config/adguard/user-rules.txt` (`$important` pins + sniper; `@@` allowlist for WhatsApp / Instagram graph + fallback / ColorOS appconf hosts). Apply compares disk **and** AGH `user_rules` (hash-only skip dropped rules). `set_rules` then `cache_clear`.
-8. **AdGuard CNAME original trackers** (balanced + aggressive) — `combined_original_trackers.txt` (~4KB). AGH already follows CNAME in responses; this list is the *original* tracker hostnames. Do **not** add `combined_disguised_trackers.txt` (first-party alias names; microsite/clickthrough FP). TIF Full stays aggressive-only.
+Deliberately not used: OISD Big and the AdGuard DNS filter (`filter_1`) duplicate
+Pro++; the AdGuard browser "Mobile Ads" filter is CSS/path based; HaGeZi Multi
+Ultimate breaks Meta / Xbox services; NRD, abused-TLD and IP-in-DNS lists cause
+false positives. HaGeZi TIF (threat intelligence) and Multi Ultimate (ads) are
+different products.
 
-OISD Big and AdGuard DNS filter (`filter_1`) omitted: duplicate Pro++; waste Pi RAM.
-AdGuard browser Mobile Ads (`filters.adtidy.org/.../11.txt`) is CSS/path — skip for AdGuard Home. Do **not** add Multi Ultimate / NRD / abused-TLD / TIF-IP-in-DNS.
+A missed ad is handled with one sniper line in `user-rules.txt`, found via the query
+log. `make suggest-ad-sniper` lists ad candidates from the last 24 hours. New mega
+lists are not added.
 
-Kaçan reklam: query log → one `user-rules.txt` sniper line. `make suggest-ad-sniper` (Pi) son 24h reklam adaylarini listeler. New mega-list yok.
+### List governance
 
-Auto-heal: `ADGUARD_DNS_AUTO_HEAL=true` (TTL/upstream via `apply-adguard-dns.sh`, cache_clear yok). Filter drift: `ADGUARD_AUTO_HEAL=true` (`apply-adguard-filters.sh` + cache_clear — varsayılan kapalı). Health prefers `REMOTE_DIR/scripts/pi/` (`ensure-adguard-blocking.sh --fix-light`, `apply-adguard-filters.sh`, `apply-adguard-dns.sh`) so systemd `/usr/local/lib` snapshot cannot re-apply a stale hash-only skip. Those three are also in `install-privileged-scripts.sh` as fallback.
-Bypass check: `ADGUARD_BYPASS_CHECK=strict` on `make diagnose-dns` (LAN clients must appear in query log).
-Custom rules: copy `config/adguard/user-rules.local.txt.example` → `user-rules.local.txt` on the Pi.
-Daily filter refresh: `pi-gateway-adguard-filters.timer` (~04:15). Kaynak değişirse
-scheduled refresh zorunlu; değişmediyse 304/digest sonucu gereksiz refresh atlanır.
-API/network failure `last_success_at` değerini ilerletmez, filter service failure alert
-üretir ve başarısız apply sonrası membership/user-rule rollback denenir.
-One-shot tune from Mac: `make adguard-tune` (post-deploy yok). Unbound `--force-recreate` yalnız `unbound.conf` container start'tan yeni ise — filtre-only DNS deliği yok.
+`config/adguard/filter-lists.json` carries, per URL, a category, a minimum/maximum
+rule budget and a maximum age, plus a total rule budget per profile. HaGeZi and
+CNAME URLs are pinned to a commit SHA (`pins`); a new HaGeZi release is a SHA bump.
 
-**Liste governance:** `filter-lists.json` her URL için kategori, minimum/maksimum kural
-bütçesi ve maksimum yaş taşır. `apply-adguard-filters.sh` değişiklikten önce HTTPS,
-izinli source host, redirect ve bounded content/syntax preflight; sonra her listenin
-`enabled`, `rules_count`, `last_updated` ve kritik medya regression setini kontrol eder.
-Sonuç `/var/lib/pi-gateway/adguard-filter-state.json` içine yazılır. Başarılı scheduled
-apply yaş SLA’sı 26 saattir; liste yaş sınırı 168 saattir. HaGeZi/CNAME URL’ler
-commit SHA pin’li (`filter-lists.json` `pins`); sürpriz `@latest` şişmesi yok. Digest/delta
-guard tam supply-chain garantisi değildir. `googlevideo.com`, `ytimg.com`, Instagram CDN, WhatsApp medya alan adları
-korunur; yeni mega-list eklenmez.
+Before changing anything `apply-adguard-filters.sh` checks HTTPS, the allowed source
+host, redirects and a bounded content/syntax preflight (ETag / If-Modified-Since and
+a sample hash; a large sample change or a budget overrun stops the refresh). After
+applying it verifies each list's `enabled`, `rules_count` and `last_updated`, and a
+regression set: `googlevideo.com`, `ytimg.com`, Instagram CDN, `whatsapp.net`,
+ColorOS app-config and `lgappstv.com` must resolve; `lgads.tv` must be blocked.
+(`videooplayer.xyz` serves player and ads from one host, so it is not blocked.)
 
-**DNS knobs** (`apply-adguard-dns.sh`, env): `ADGUARD_RATELIMIT=0` (kapalı; :53 UFW ile LAN/Tailscale sınırlı — sayfa açılışı 50/s'i aşar, sessiz drop istemciyi modem DNS2'ye kaçırır; `ADGUARD_RATELIMIT_SUBNET_IPV4=32` / `IPV6=128` açılırsa cihaz başı kova), `ADGUARD_CACHE_SIZE=16777216` (16MiB AGH cevap cache + Unbound `16m/32m` cache + persistent DoT TCP havuzu), `ADGUARD_CACHE_TTL_MIN=60` (YouTube shard soğuk DoT), `ADGUARD_AAAA_DISABLED=true` (AGH `disable_ipv6`; yavaş WAN Happy Eyeballs), `ADGUARD_BLOCKED_TTL=300`, Unbound `serve-expired` (`serve-expired-client-timeout: 1800` — bayat CDN IP kilitlenmesini önler). Fallback DoT: Cloudflare Malware-Blocking (`1.1.1.2`/`1.0.0.2`) + Quad9 + `dns.adguard-dns.com` (filtresiz `1.1.1.1` yok). USB/docker ölümü: `DNS_HOST_FALLBACK=true` host `:53` DoT (`dns-dot-proxy.py`). `ADGUARD_QUERYLOG_INTERVAL_DAYS=7` + `ADGUARD_STATS_INTERVAL_DAYS=7`. Fresh install template aynı. TLD/IDN blanket block yok (FP). Kaçan reklam: manuel “reklam şimdi” + querylog — otomatik haftalık LLM rapor yok.
+The result is written to `/var/lib/pi-gateway/adguard-filter-state.json`. A
+successful scheduled apply must be at most 26 hours old; a list at most 168 hours.
+API or network failures do not advance `last_success_at`, raise a filter-service
+alert and trigger a membership / user-rule rollback. User rules are compared on disk
+**and** in AdGuard (`user_rules`), so a hash-only skip cannot hide dropped rules;
+`set_rules` is followed by `cache_clear`. This is not a full supply-chain guarantee:
+the upstream lists are not signed.
 
-**Grafana:** `export-adguard-metrics.sh` (health timer, textfile) → blocked ratio, top clients / blocked domains, per-list `rules_count` / `last_updated` age, filter apply failure, rollback failure ve last verified apply timestamp. `audit-dns-coverage.sh` her health tick’inde `/var/lib/pi-gateway/dns-coverage-state.json` yazar; dashboard `pi_gateway_dns_coverage_percent`, `pi_gateway_dns_coverage_status` (1=OK, 2=WARN, 3=FAIL, 4=UNKNOWN), `pi_gateway_dns_coverage_protocol_unknown` ve IPv6 `pi_gateway_ipv6_rdnss_configured` metriklerini gösterir. Query protocol API’de yoksa `protocol_unknown` metriği 1 olur; kapsam yüzdesi yeterliyse status **ok** kalır. Kanıt `600s` aşarsa UNKNOWN olur. A silent 403 on one list shows as that series going stale, not only `ADGUARD_MIN_FILTER_RULES`.
+Daily refresh: `pi-gateway-adguard-filters.timer` (~04:15). An unchanged source
+(304 / same digest) skips the refresh.
 
-**DNSSEC:** Unbound default validator. Proof (not assumption): `diagnose-dns-bypass.sh` / smoke — Unbound `:5335` AD flag on `cloudflare.com`; `dnssec-failed.org` SERVFAIL (`+time=8`, first miss can exceed 3s). Health timer checks AD only (no flaky third-party bogus domain every 2 min). AGH may copy AD to clients; contract is Unbound.
+### Self-healing
 
-Migration: `HAGEZI_TIF_FILTER_URL` removed — use `ADGUARD_FILTER_PROFILE` + `config/adguard/filter-lists.json`.
+- `ADGUARD_DNS_AUTO_HEAL=true` — DNS-setting drift (TTL, upstream) is fixed by
+  `apply-adguard-dns.sh`, without a cache flush.
+- `ADGUARD_AUTO_HEAL=false` (default) — filter drift is only reported; set `true` to
+  re-apply filters (this flushes the cache).
 
-## Modem / router DNS (kritik)
+The health check runs the home copies in `REMOTE_DIR/scripts/pi/`
+(`ensure-adguard-blocking.sh --fix-light`, `apply-adguard-filters.sh`,
+`apply-adguard-dns.sh`), so the root-owned snapshot in `/usr/local/lib` cannot
+re-apply a stale state; the same three scripts are installed there as a fallback.
 
-Modem panelinde DNS ayari **tek basina tum cihazlari otomatik Pi'ye baglamaz**.
+## DNS settings
 
-| Dogru | Yanlis |
-|-------|--------|
-| LAN / DHCP / Yerel ag DNS = `<PI_STATIC_IP>` | WAN / Internet DNS = Pi IP |
-| Ikincil DNS **bos** | DNS2 = 8.8.8.8 veya 1.1.1.1 |
-| DHCP lease yenileme (cihaz reboot) | Sadece modem kaydet, cihazlara dokunma |
+Applied by `apply-adguard-dns.sh` from `.env` (the fresh-install template is identical):
 
-**Hizli rollout (telefon reboot yok):** Modem LAN Grubu → lease suresi **5 dk (300s)** → Uygula → modem **ac/kapa**. Cihazlar 5–15 dk icinde kendisi yeniler. Izlem: `make rollout-dns-wait`. Is bitince lease'i **3600** veya **86400**'e al (modem kalabalik yenileme yapmasin).
+| Setting | Value | Why |
+|---------|-------|-----|
+| `ADGUARD_RATELIMIT=0` | off | `:53` is reachable only from the LAN and Tailscale (UFW). A page load exceeds 50 q/s and silent drops push clients to the modem's DNS2. If enabled, `ADGUARD_RATELIMIT_SUBNET_IPV4=32` / `IPV6=128` give one bucket per device. |
+| `ADGUARD_CACHE_SIZE=16777216` | 16 MiB | AdGuard answer cache in front of Unbound (8 MiB message / 16 MiB RRset cache, persistent DoT connections). |
+| `ADGUARD_CACHE_TTL_MIN=60` | 60 s | Avoids cold DoT lookups for short-TTL CDN shards (YouTube). |
+| `ADGUARD_AAAA_DISABLED=true` | on | AdGuard `disable_ipv6`; avoids slow Happy Eyeballs over the IPv6 WAN. |
+| `ADGUARD_BLOCKED_TTL=300` | 5 min | Blocked names are cached by clients. |
+| `ADGUARD_QUERYLOG_INTERVAL_DAYS=7`, `ADGUARD_STATS_INTERVAL_DAYS=7` | 7 days | |
 
-**IPv6 DNS:** Pi sabit ULA (`PI_IPV6_ULA`). ZTE LAN IPv6 DNS UI yok. `setup-rdnss-ra.sh`: ULA `/64` on-link prefix (SLAAC kapalı) + RDNSS + modem LL lifetime 0, RA 3–4s (modem RA `fe80::1` 900s last-RA). Default route modemde. Mac: `make mac-dns` ULA erişilemezse yalnız IPv4 Pi yazar (ölü resolver timeout önlenir).
+Unbound uses `serve-expired` with `serve-expired-client-timeout: 1800` (a stale CDN
+address is served at most 1.8 s before a fresh lookup) and forwards over DoT to
+Cloudflare malware-blocking (`1.1.1.2` / `1.0.0.2`). AdGuard's fallback DoT servers
+are Cloudflare malware-blocking, Quad9 and `dns.adguard-dns.com` (no unfiltered
+`1.1.1.1`). If Docker or the USB SSD dies, `DNS_HOST_FALLBACK=true` serves `:53` from
+the host (`dns-dot-proxy.py`, DoT with connection reuse and a TTL cache). No TLD/IDN
+blanket blocks (false positives).
 
-**DoH kilidi:** HaGeZi Encrypted DNS Bypass listesi (`adblock/doh.txt`) — bilinen DoH/DoT hostlari engeller. Ozel/unknown DoH host yine kacabilir. **Browser canary:** `use-application-dns.net` user-rules ile engellenir — Firefox/Chrome otomatik DoH acmaz (`make diagnose-dns` dogrular).
+One-shot tuning from the Mac: `make adguard-tune` (deploys the code first). Unbound is
+recreated with `--force-recreate` only when `unbound.conf` is newer than the
+container start, so a filter-only change never opens a DNS gap.
 
-**DoT kilidi (port 853):** LAN istemcileri modem uzerinden `1.1.1.1:853` ile Pi'yi atlayabilir. Pi Unbound upstream icin WAN `:853` gerekir — **tum LAN icin kör drop yapmayin**. ZTE H3600P: WAN → Guvenlik → IP Filtre → dest port **853** TCP+UDP Dusur; **kaynak haric = Pi IP** (`PI_STATIC_IP`) mumkunse. Istisna yoksa modem 853 kurali uygulamayin (Unbound kirilir). Alternatif: cihaz Ozel DNS kapali + `doh.txt`.
+## Metrics
 
-**Filtre governance:** Her listenin `min_rules`, `max_rules` ve `max_age_hours`
-kontrolüne ek olarak profil toplam kural bütçesi vardır. Pin’li HaGeZi SHA
-ETag/If-Modified-Since ve örnek hash ile preflight edilir; büyük örnek değişimi
-ve toplam bütçe aşımı refresh'i durdurur. Başarılı apply sonrası son iyi örnek hash'i
-saklanır. Bu, upstream kaynağı imzalamaz; hatalı küçük değişiklikler için query-log
-ve regression kontrolleri yine gereklidir. Regression seti `googlevideo.com`,
-`ytimg.com`, Instagram CDN, `whatsapp.net`, ColorOS app-config ve `lgappstv.com`
-allow; `lgads.tv` block. `videooplayer.xyz` player+reklam aynı host — sniper video kırıyor, yok. Yeni HaGeZi sürümü: `filter-lists.json` `pins.hagezi` SHA bump.
+`export-adguard-metrics.sh` (health timer, textfile exporter) publishes the blocked
+ratio, top clients and blocked domains, per-list `rules_count` and `last_updated` age,
+filter apply / rollback failures and the last verified apply. A silent 403 on one list
+shows as that series going stale.
 
-**Modem ikincil DNS:** ZTE H3600P (Superonline) DNS2 panelde boş/`0.0.0.0` veya **Pi** olsa bile DHCP OFFER'a gateway (`.1`) ekler. Panel DNS2 kabloyu değiştirmez. `.1` modem **INPUT** resolver reklam engellemez (WAN dest:53 ve LAN-ingress dest `.1:53` FORWARD; modem kendi `:53` cevaplar). Canlı: `dig @192.168.1.1 doubleclick.net` gerçek IP. Bu ZTE'de DHCP relay LAN DISCOVER yutuyor — `adguard-dhcp` ev IP keser; kilit = modem DHCP açık + DNS1=Pi + `make mac-dns` (yalnız LAN). IPv6: aşağıdaki RDNSS lifetime 0.
+`audit-dns-coverage.sh` writes `/var/lib/pi-gateway/dns-coverage-state.json`; the
+dashboard shows `pi_gateway_dns_coverage_percent`, `pi_gateway_dns_coverage_status`
+(1 = OK, 2 = WARN, 3 = FAIL, 4 = UNKNOWN), `pi_gateway_dns_coverage_protocol_unknown`
+and `pi_gateway_ipv6_rdnss_configured`. Evidence older than 600 s turns the status
+UNKNOWN. DNS availability itself is measured by Gatus DNS probes
+([SLO reference](slo.md)).
 
-**Cihaz envanteri:** H3600P panelindeki DHCP/WLAN adları için
-`MODEM_INVENTORY_ENABLED=true` yapın ve `/etc/pi-gateway/modem-inventory.env`
-dosyasını root `0600` olarak oluşturun. `pi-gateway-modem-inventory.timer` yalnız
-enabled + credential hazırken çalışır ve her 5 dakikada read-only snapshot üretir;
-MAC eşleşmesi IP'den önceliklidir.
-Snapshot yok/eski ise audit `UNKNOWN`/`STALE` üretir, eski ARP kaydını kesin bypass
-saymaz. NetAlertX ve DNS audit aynı `scripts/lib/modem_inventory.py` loader'ını
-kullanır; çıktıda `source`, `inventory_confidence`, `privacy_mac` ve
-`inventory_last_seen` kanıt alanları bulunur. Coverage yüzdesi stale cihazları
-paydadan çıkarır; enabled/required inventory stale ise strict audit'i `UNKNOWN` yapar.
-Inventory disabled ise eski snapshot strict unknown sebebi değildir. NetAlertX DB
-okunamazsa `netalert_db_readable=0` ayrı metric/UNKNOWN kanıtı üretilir. Elle kontrol:
-`make modem-inventory`.
+## DNSSEC
 
-**Modem inventory transport:** `MODEM_URL=https://...` ve doğrulanmış
-`MODEM_TLS_CA_FILE` tercih edilir. HTTP fallback script içinde zorlanmaz; yalnız
-credential/config üzerinden `MODEM_ALLOW_HTTP=true` ile açıkça etkinleşir ve LAN’da
-şifresiz login warning üretir. Inventory sync/login hatası audit’i başarısız yapar;
-DHCP ve Pi DNS başarılı diye eksik modem snapshot gizlenmez.
+Unbound validates. Proof, not assumption: `diagnose-dns-bypass.sh` and the smoke test
+require the AD flag for `cloudflare.com` on Unbound `:5335` and SERVFAIL for
+`dnssec-failed.org` (`+time=8`; the first miss can exceed 3 s). The health timer only
+checks the AD flag. AdGuard may pass AD to clients; the contract is Unbound.
 
-**H3600P Force DNS yok.** 78 menüde NAT 53 / DNS hijack yok. Yakın çare: **WAN → Güvenlik → Filtre Kriterleri → IP Filtresi** — Hedef=Düşür, dest port 53, proto 257, `IPVersion=-1`. Dest IP **boş** = tüm public `:53` (1.0.0.1, 9.9.9.9, IPv6 resolver). CHAIN1 WAN; LAN→Pi `:53` düşmez. **Sıra:** Unbound DoT (`forward-tls-upstream`, Quad9/CF `:853`) **önce** — recursive UDP 53 drop Unbound'u öldürür. Custom conf: `port: 5335` + `forward-zone` (klutchell `tls-cert-bundle` imajda; default port 53). Deploy `canary-compose-update.sh` Unbound'u `--force-recreate` eder; health `StartedAt` vs conf mtime stale ise fail (restart AdGuard'ı düşürür). Unbound compose healthcheck **kapalı** (`unbound-host` recursive `:53` WAN drop ile forever unhealthy → auto-recover döngüsü). AdGuard `depends_on: service_started`. Host `dig :5335` gerçek probe. 3 slot tavan; boş dest tek kural yeter. `/32` yedek olabilir. Yeni Madde spam'i mevcut kuralı ezer — mevcut instance düzenle. DROP ≠ redirect.
+## Modem and router DNS (critical)
 
-**Kablolu + WiFi:** OS ethernet'i tercih eder. O NIC'te DNS=8.8.8.8/1.1.1.1 ise WAN drop = "LAN internet yok, kabloyu çekince WiFi gelir". Mac: `make mac-dns` (Ethernet+Wi-Fi → Pi [+ULA]; public yedek yok). Wi-Fi DNS boşsa RDNSS `fe80::1` önce — internet var, reklam modemden kaçar.
+Setting DNS in the modem panel does **not** by itself move every device to the Pi.
 
-### Tailscale (owner telefon/Mac — ev dışı AdGuard)
+| Do | Do not |
+|----|--------|
+| LAN / DHCP DNS = `<PI_STATIC_IP>` | WAN / Internet DNS = Pi |
+| Secondary DNS empty | DNS2 = 8.8.8.8 or 1.1.1.1 |
+| Let devices renew their lease | Save in the modem and expect instant change |
 
-Panel tüneli aynı (`http://100.x`). DNS evde DHCP; dışarıda ISP — Tailscale DNS yoksa filtre sıfır. Sıra: UFW `tailscale0` `:53` UDP+TCP → ACL `tag:pi-gateway:53` (`group:owners`) → **Mac/telefon** `dig @100.x` (Pi local `dig` UFW doğrulamaz) → admin **global nameserver = Pi Tailscale IPv4** (LAN IP değil) → Override. İkinci global NS yok. Pi `--accept-dns=false`. Chrome Secure DNS / Android Private DNS / iCloud Relay Tailscale DNS’i deler. TV/IoT Tailscale yok. Ayrıntı: [TAILSCALE.md](../how-to/tailscale.md).
+**Fast rollout without rebooting phones:** in the modem's LAN group set the lease time
+to **300 s**, apply, power-cycle the modem; devices renew within 5–15 minutes. Watch
+with `make rollout-dns-wait`. Afterwards set the lease back to 3600 s or 86400 s.
 
-| Yap | Yapma |
-|-----|-------|
-| Modem LAN DHCP DNS1 = Pi, DNS2 boş (OFFER yine `.1` basabilir) | WAN / Internet DNS = Pi IP |
-| H3600P: dest boş `:53` Düşür (Unbound DoT ayakta) | Pi'de `iptables REDIRECT :53` — LAN trafiği Pi'ye gelmez, işe yaramaz |
-| Pi UFW: :53 LAN + `tailscale0` (`setup-firewall.sh`, `deny routed`) | Unbound DoT yokken WAN `:53` drop — recursive ölür |
-| LAN Grubu Apply yalnız DNS/lease — SSID checkbox'a dokunma | Misafir SSID (`Misafir_*`) açık bırakmak |
+**ZTE H3600P secondary DNS:** even when DNS2 is empty, `0.0.0.0` or the Pi, the modem
+adds its own address (`.1`) to the DHCP offer. The modem's resolver does not block ads
+(`dig @192.168.1.1 doubleclick.net` returns the real address). DHCP relay on this
+model swallows LAN DISCOVER packets, so `adguard-dhcp` mode cuts the home network off;
+the working setup is modem DHCP on + DNS1 = Pi + `make mac-dns` on Macs.
 
-**Kontrol:** `make audit-dns` — ARP'taki her cihaz query log'da görünmeli. Yoksa liste değil, bypass (eski lease, Private DNS, iCloud Relay, IPv6 RDNSS).
+**IPv6 DNS:** the Pi has a fixed ULA (`PI_IPV6_ULA`); the ZTE has no LAN IPv6 DNS
+setting. `setup-rdnss-ra.sh` announces the ULA /64 on-link (SLAAC off) with RDNSS and
+sets the modem's link-local router lifetime to 0 (RA every 3–4 s; the modem sends
+`fe80::1` RAs with a 900 s lifetime). The default route stays on the modem.
+`make mac-dns` writes only the IPv4 Pi address if the ULA is unreachable (no dead
+resolver timeouts).
 
-**Remediation:** `make remediate-dns` — strict audit + bypass cihaz listesi + modem panel adımları (Jarvis özeti opsiyonel). Haftalık özet: `dns-coverage-weekly.sh` timer.
+**Encrypted DNS:** the HaGeZi bypass list blocks known DoH/DoT hosts; unknown private
+DoH hosts can still escape. The browser canary `use-application-dns.net` is blocked so
+Firefox/Chrome do not switch DoH on automatically (`make diagnose-dns` checks it).
 
-### Neden bazi cihazlar bypass eder?
+**DoT on port 853:** LAN clients could bypass the Pi with `1.1.1.1:853`. Unbound itself
+needs WAN `:853`, so **never drop 853 for the whole LAN**. On the ZTE H3600P use
+"WAN → Güvenlik → IP Filtre" (WAN → Security → IP filter): drop dest port **853**
+TCP+UDP **with the Pi (`PI_STATIC_IP`) excluded as source**. Without such an exception
+do not add the rule (Unbound would break); rely on `doh.txt` and the device's private
+DNS being off instead. The Pi itself rejects `:853` from LAN clients so Android falls
+back to plain DNS immediately.
 
-1. **Eski DHCP lease** — modem DNS degisti ama telefon/TV eski DNS'i tutuyor
-2. **Ikincil DNS** — DHCP `.1` (ZTE) veya cihaz hardcoded DNS (dest boş `:53` drop yoksa) / DoH / IPv6 RDNSS
-3. **Android Ozel DNS** (Private DNS) — Settings → Network → Private DNS → Off
-4. **iOS** — iCloud Private Relay / Limit IP Tracking kapali
-5. **IPv6 RDNSS** — modem IPv6 DNS farkli sunucu veriyor (modemde IPv6 DNS = Pi veya IPv6 kapat)
-6. **Smart TV / konsol** — ag ayarlarinda DNS manuel = Pi IP
+**No "force DNS" on the H3600P** (no NAT 53 / DNS hijack in its 78 menus). The closest
+measure is "WAN → Güvenlik → Filtre Kriterleri → IP Filtresi" (WAN → Security → Filter
+criteria → IP filter): target = drop, dest port 53, protocol 257, `IPVersion=-1`, and
+**dest IP empty (dest boş)** = every public `:53` (1.0.0.1, 9.9.9.9, IPv6 resolvers).
+It sits on the WAN chain, so LAN → Pi `:53` is unaffected. Order matters: Unbound must
+already use DoT (`forward-tls-upstream`, `:853`) — dropping recursive UDP 53 first kills
+Unbound. There are three rule slots; edit the existing instance rather than adding new
+ones (a new entry overwrites the old). DROP is not a redirect.
 
-### Zorunlu kapsam (tum cihazlar)
+The Unbound compose health check is disabled: `unbound-host` recursion over `:53` is
+dropped at the WAN, which would mark it unhealthy forever and loop auto-recovery.
+AdGuard uses `depends_on: service_started`; health probes Unbound with a real host
+`dig` on `:5335`, and fails if the container started before the last `unbound.conf`
+change (deploy recreates it via `canary-compose-update.sh`).
 
-Baska modemlerde: `NETWORK_MODE=adguard-dhcp` (modem DHCP kapat). **ZTE H3600P:** relay DISCOVER yutuyor — kullanma; modem DHCP + DNS1=Pi + istemci `make mac-dns`. Bkz. `docs/how-to/adguard-dhcp.md`.
+**Wired and Wi-Fi:** the OS prefers Ethernet. If that interface has DNS = 8.8.8.8 the
+WAN drop looks like "no internet on cable, Wi-Fi works". `make mac-dns` sets Ethernet
+and Wi-Fi to the Pi (plus ULA), with no public fallback. An empty Wi-Fi DNS lets RDNSS
+`fe80::1` win — internet works but ads go through the modem.
 
-## Browser / YouTube / SSAI
+| Do | Do not |
+|----|--------|
+| Modem LAN DHCP DNS1 = Pi, DNS2 empty (the offer may still add `.1`) | WAN / Internet DNS = Pi |
+| H3600P: empty-destination `:53` drop, with Unbound on DoT | `iptables REDIRECT :53` on the Pi — LAN traffic never reaches it |
+| Pi UFW: `:53` from LAN + `tailscale0` (`setup-firewall.sh`, routed deny) | WAN `:53` drop before Unbound uses DoT |
+| LAN group "apply" only for DNS / lease — leave SSID options alone | Guest SSID (`Misafir_*`) left enabled |
 
-DNS kills third-party ad **domains** (game/app SDKs, `doubleclick.net`). Same-origin / SSAI ads stay: YouTube `googlevideo.com`, Instagram in-feed, Netflix/Prime baked-in ads. iSponsorBlockTV is out of scope (TV pairing). Device-side only if you choose to:
+### Tailscale (owner's phone / Mac away from home)
 
-- Safari: AdGuard for Safari / uBlock Origin Lite
-- Chrome/Firefox: uBlock Origin
-- YouTube: browser extension or SponsorBlock (DNS cannot fix this)
+Outside the home the ISP resolver is used unless Tailscale DNS points at the Pi.
+Order: UFW `tailscale0` `:53` UDP+TCP → ACL `tag:pi-gateway:53` (`group:owners`) →
+test from the Mac/phone with `dig @100.x` (a `dig` on the Pi does not test UFW) → in
+the admin console set the **global nameserver = Pi Tailscale IPv4** (not the LAN IP)
+and enable override. No second global nameserver; the Pi runs `--accept-dns=false`.
+Chrome Secure DNS, Android Private DNS and iCloud Private Relay bypass Tailscale DNS.
+Details: [Tailscale](../how-to/tailscale.md).
 
-## Video takılmasını DNS'ten ayırma
+## Coverage audit and bypass
+
+`make audit-dns`: every device in the ARP table must appear in the query log;
+otherwise it is a bypass, not a list problem. `make remediate-dns` runs a strict audit
+and prints the bypassing devices and the modem steps; `dns-coverage-weekly.sh` sends a
+weekly summary.
+
+Typical reasons for a bypass:
+
+1. **Old DHCP lease** — the device still uses the previous DNS.
+2. **Secondary DNS** — `.1` in the ZTE offer, a hard-coded DNS on the device (without
+   the empty-destination `:53` drop), DoH, or IPv6 RDNSS.
+3. **Android Private DNS** — Settings → Network → Private DNS → Off.
+4. **iOS** — iCloud Private Relay / Limit IP Address Tracking.
+5. **IPv6 RDNSS** — another IPv6 DNS server is announced.
+6. **Smart TV / console** — DNS set manually in the device's network settings.
+
+On other modems `NETWORK_MODE=adguard-dhcp` (modem DHCP off) gives full coverage;
+not on the ZTE H3600P (see [AdGuard DHCP](../how-to/adguard-dhcp.md)).
+
+**Device inventory:** to get the names from the H3600P DHCP/WLAN tables set
+`MODEM_INVENTORY_ENABLED=true` and create `/etc/pi-gateway/modem-inventory.env`
+(root, `0600`). `pi-gateway-modem-inventory.timer` takes a read-only snapshot every
+5 minutes; MAC matches win over IP. A missing or stale snapshot makes the audit
+`UNKNOWN`/`STALE` instead of treating an old ARP entry as a bypass; stale devices
+leave the coverage denominator. NetAlertX and the audit share
+`scripts/lib/modem_inventory.py` (`source`, `inventory_confidence`, `privacy_mac`,
+`inventory_last_seen`). An unreadable NetAlertX database is reported separately
+(`netalert_db_readable=0`). Manual run: `make modem-inventory`.
+
+Transport: prefer `MODEM_URL=https://...` with a verified `MODEM_TLS_CA_FILE`. HTTP is
+only used with an explicit `MODEM_ALLOW_HTTP=true` and logs a warning. An inventory
+sync or login error fails the audit.
+
+## Browser, YouTube and server-side ads
+
+DNS removes third-party ad **domains** (app SDKs, `doubleclick.net`). Same-origin and
+server-side inserted ads remain (YouTube, Instagram in-feed, Netflix/Prime). Device-side
+options if wanted: AdGuard for Safari or uBlock Origin Lite (Safari), uBlock Origin
+(Chrome/Firefox), SponsorBlock (YouTube).
+
+## Telling video stalls apart from DNS
 
 ```bash
 VIDEO_TEST_IP=192.168.1.x make diagnose-video
 ```
 
-Komut cihazı, zaman damgasını, yalnız fresh modem snapshot `band`/`rssi`/`channel` alanlarını;
-Pi→cihaz, gateway ve internet packet loss/RTT özetlerini ve cihazın AdGuard
-query-log medya alan adlarını son `VIDEO_QUERY_RECENCY_SEC` penceresiyle birlikte çıkarır.
-5 GHz ve 2.4 GHz sonuçlarını aynı cihazda ayrı zaman pencerelerinde karşılaştırın. Query-log'da block görünmemesi
-tek başına video transport'unun sağlıklı olduğunu kanıtlamaz; DoH/DoT/DoQ ve
-Wi-Fi radyo koşulları ayrı kanıttır.
-Araç `VIDEO_PROBE_STATUS=OK|WARN|FAIL` üretir: hedef cihaz packet loss'u varsayılan `%20`
-veya RTT jitter mdev'i `30 ms` üstünde `WARN`, gateway/WAN packet loss veya Pi kaynaklı
-HTTPS probe hatası `FAIL` olur.
-HTTPS probe yalnızca Pi→internet kanıtıdır; ZTE ile aynı Layer-2 ağdaki başka cihazın
-şifreli CDN akışı Pi üzerinden geçmediği için client video transport'unu doğrudan ölçmez.
-Client `ping` 100% + `VIDEO_NEIGH` `REACHABLE|DELAY|PROBE` = ICMP filtresi (Android/iOS);
-Wi-Fi kopuk değil. `WARN` exit code `10`, `FAIL` exit code `1`. Ölçümü video oynarken tekrarlayın.
+Prints the device, a timestamp, the modem snapshot's `band` / `rssi` / `channel` (only if
+fresh), Pi → device / gateway / internet loss and RTT, and the media domains the device
+queried within `VIDEO_QUERY_RECENCY_SEC`. Compare 5 GHz and 2.4 GHz in separate windows.
+No block in the query log does not prove the video transport is healthy; DoH/DoT/DoQ
+and Wi-Fi radio conditions are separate evidence.
 
-## Performans (tüm cihazlar)
+`VIDEO_PROBE_STATUS=OK|WARN|FAIL`: device loss above 20 % or RTT jitter (mdev) above
+30 ms is `WARN` (exit 10); gateway/WAN loss or a failing Pi HTTPS probe is `FAIL`
+(exit 1). The HTTPS probe only proves Pi → internet; client video does not pass through
+the Pi. A client that drops 100 % of pings while `VIDEO_NEIGH` is
+`REACHABLE|DELAY|PROBE` is filtering ICMP (Android/iOS), not disconnected. Repeat the
+measurement while the video plays.
 
-Pi 4B + tam stack için önerilen `.env` ayarları:
+## Performance settings (Pi 4B, full stack)
 
-- `ADGUARD_FILTER_PROFILE=balanced` — `aggressive` (~2.4M kural) bellek ve lookup maliyeti yüksek
-- `ADGUARD_BLOCKED_TTL=300` — engellenen domainleri 60s yerine 5 dk cache
-- `ADGUARD_COVERAGE_AUDIT_ENABLED=false` — health timer’da 2000 satır audit kapalı; `make audit-dns` ile manuel
-- `ADGUARD_AUTO_HEAL=false` — filter drift’te apply + `cache_clear` (ev DNS soğumasın)
-- `ADGUARD_DNS_AUTO_HEAL=true` — DNS drift’te yalnız `apply-adguard-dns.sh` (TTL/upstream)
-- `GATEWAY_VIDEO_DNS_PROBE=false` — rutin export’ta video DNS probe yok
+- `ADGUARD_FILTER_PROFILE=balanced` — `aggressive` (~2.4 M rules) costs memory and lookup time.
+- `ADGUARD_BLOCKED_TTL=300`.
+- `ADGUARD_COVERAGE_AUDIT_ENABLED=false` — no 2,000-line audit per health tick; run `make audit-dns` manually.
+- `ADGUARD_AUTO_HEAL=false`, `ADGUARD_DNS_AUTO_HEAL=true` (see above).
+- `GATEWAY_VIDEO_DNS_PROBE=false` — no video DNS probe in the routine export.
 
-Unbound cache `16m/32m` (4 thread + persistent DoT `:853` havuzu; Cloudflare Security `1.1.1.2`/`1.0.0.2` İstanbul DoT birincil, Quad9 AdGuard fallback). Health timer 2 dk, deprem poll 60s. Profil değişince `make adguard-tune`.
+The health timer runs every 5 minutes, the earthquake poll every 60 s. Run
+`make adguard-tune` after changing the profile.
 
-**Modem Wi-Fi & LAN (H3600P):** 5 GHz **160 MHz** kanal **44** (macOS `awdl0` uyumlu), TX **%100**; 2.4 GHz **20 MHz** kanal **6** kilit. Tek SSID (Bant Geçiş açık), **SSID İzolasyonu kapalı** (`PortIsolationEnable=0` — yerel cihazlar birbirini görebilir), DHCP kira süresi **86400s (24 saat)**, **EDNS0 kapalı** (`EDNS0Enable=0` — ZTE TTN firmware'de EDNS0 açılırsa özel LAN DNS1 kilitlenip ISP DNS'e zorlanır!), misafir SSID kapalı.
+**Modem Wi-Fi and LAN (H3600P, as configured):** 5 GHz at **160 MHz** on channel
+**44** (compatible with macOS `awdl0`), TX power 100 %; 2.4 GHz at **20 MHz** on channel
+**6**. One SSID (band steering on), SSID isolation off (`PortIsolationEnable=0`, local
+devices can see each other), DHCP lease 86400 s, **EDNS0 off** (`EDNS0Enable=0` — with
+EDNS0 on, this ZTE firmware locks the custom LAN DNS1 and forces the ISP resolver),
+guest SSID off. The Pi does not route client traffic; it only answers DNS, so it does
+not limit Wi-Fi or internet throughput.
 
-**Profile guard:** `make validate` rejects `ADGUARD_FILTER_PROFILE=aggressive` unless `ADGUARD_ALLOW_AGGRESSIVE=true`; at runtime `apply-adguard-filters.sh` also falls back to `balanced` when free memory is low.
-
-## Update
+## Applying changes manually
 
 ```bash
 ssh "$PI_USER@$PI_STATIC_IP" 'REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/apply-adguard-dns.sh'
 ssh "$PI_USER@$PI_STATIC_IP" 'REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/apply-adguard-filters.sh'
 ```
 
-After deploy, `post-deploy` runs automatically: `wait-adguard-dns` → `apply-adguard-dns` → `apply-adguard-filters`.
+`post-deploy` runs `wait-adguard-dns` → `apply-adguard-dns` → `apply-adguard-filters`
+after every deploy.
 
-## Boot note
+## After a reboot
 
-After a Pi reboot, DNS port 53 may take ~30–90 seconds to open (filter loading). If the Mac uses the Pi as its only DNS server, wait for the Pi to be ready first.
+Port 53 can take 30–90 seconds to open while the filters load. If the Mac uses the Pi
+as its only resolver, wait for the Pi before troubleshooting.
