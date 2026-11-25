@@ -1,6 +1,6 @@
 # Phase 3 — Automation, cache, security, tunnel
 
-> **TLS varsayılan.** Panel URL'leri `https://*.home` — bkz. [OPERATIONS.md](OPERATIONS.md).
+> **TLS is the default.** Panel URLs are `https://*.home` — see [Operations](../how-to/operations.md).
 
 ## Services
 
@@ -17,7 +17,7 @@
 
 ## CrowdSec
 
-Offline threat intel varsayılan (`CROWDSEC_DISABLE_ONLINE_API=true`). Online API opt-in:
+Offline threat intelligence is the default (`CROWDSEC_DISABLE_ONLINE_API=true`). Online API opt-in:
 ```bash
 # .env
 CROWDSEC_DISABLE_ONLINE_API=false
@@ -47,7 +47,7 @@ Set `ENABLE_N8N=false` etc. in `.env`, then `make deploy`.
 
 | Command | Description |
 |---------|-------------|
-| `make diagnose-remote` | Tailscale / SSH / UFW erişim teşhisi |
-| `make diagnose-dns` | DNS bypass / AdGuard teşhisi |
+| `make diagnose-remote` | Tailscale / SSH / UFW access diagnosis |
+| `make diagnose-dns` | DNS bypass / AdGuard diagnosis |
 | `make recover-stack` | Manuel stack kurtarma |
 | `make restore-check` | restic check (Pi + Mac offsite) |

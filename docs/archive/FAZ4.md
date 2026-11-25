@@ -6,7 +6,7 @@ LAN device inventory and Telegram alert on new MAC.
 
 | URL | Description |
 |-----|-------------|
-| https://devices.home | NetAlertX UI (NetAlertX uygulama parolası; Caddy basic_auth yok) |
+| https://devices.home | NetAlertX UI (NetAlertX app password; no Caddy basic auth) |
 
 `.env`:
 
@@ -25,8 +25,8 @@ NETALERTX_TELEGRAM_NEW_DEVICE=false
 Automatic during deploy:
 
 1. `netalertx` container (`--profile netalert`, host network bound to `172.17.0.1`)
-2. `setup-netalertx.sh` — ARP + AdGuard isimler; isteğe bağlı yeni cihaz Telegram (`NETALERTX_TELEGRAM_NEW_DEVICE=true` ise `sendMessage`, Hermes `getUpdates` değil)
-3. Panel: `devices.home` — Gatus monitor aynı servisi izler
+2. `setup-netalertx.sh` — ARP + AdGuard names; new-device alerts (historically Telegram, now the OpenBot outbox)
+3. Panel: `devices.home` — a Gatus monitor watches the same service
 
 Manual:
 
@@ -40,7 +40,7 @@ First ARP scan may take **5–10 minutes**. After that, LAN devices appear in **
 
 ## Notifications
 
-`NETALERTX_TELEGRAM_NEW_DEVICE=true` açılırsa NetAlertX `TELEGRAM` plugin → Bot API `sendMessage` ile yeni MAC bildirir (varsayılan `false` — telefonların rastgele MAC adresleri bildirim yorgunluğu yaratmasın diye kapalıdır; cihaz listesi her zaman `https://devices.home` panelinde görünür).
+Historical: with `NETALERTX_TELEGRAM_NEW_DEVICE=true` the NetAlertX Telegram plugin reported new MAC addresses (default `false`, because phones' random MAC addresses cause alert fatigue). The device list is always visible at `https://devices.home`. Telegram has since been retired.
 
 Test:
 
