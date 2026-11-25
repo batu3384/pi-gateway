@@ -382,8 +382,10 @@ grep -q 'setup-hermes-cron.sh' "$PROJECT_DIR/scripts/pi/post-deploy.sh" \
   || die "hermes-gateway unit duruyor"
 grep 'LOADED_PLUGINS' "$compose" | grep -q 'TELEGRAM' \
   && die "netalertx compose TELEGRAM plugin duruyor"
-grep -q 'jarvis-send' "$PROJECT_DIR/scripts/lib/openbot-notify.sh" \
-  || die "openbot-notify jarvis-send yok"
+grep -q 'notify-outbox.py' "$PROJECT_DIR/scripts/lib/openbot-notify.sh" \
+  || die "openbot-notify does not use the durable outbox"
+python3 "$PROJECT_DIR/scripts/lib/notify-outbox.py" self-check >/dev/null \
+  || die "notify-outbox self-check failed"
 grep -q 'NETALERT_NOTIFY_VIA' "$PROJECT_DIR/scripts/pi/setup-netalertx.sh" \
   || die "setup-netalertx NOTIFY_VIA yok"
 ok "netalertx host + jarvis new-device (hermes cron yok)"
