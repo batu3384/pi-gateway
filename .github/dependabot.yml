@@ -1,20 +1,16 @@
 version: 2
 updates:
   # Compose images are pinned as tag@digest; this ecosystem understands compose files
-  # (the plain "docker" ecosystem only scans Dockerfiles).
+  # (the plain "docker" ecosystem only scans Dockerfiles). Workflows pin action SHAs
+  # manually, so there are no automatic GitHub Actions PRs.
   - package-ecosystem: docker-compose
     directory: /compose
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 10
+      interval: monthly
+    open-pull-requests-limit: 1
     labels:
       - dependencies
       - docker
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 3
-    labels:
-      - dependencies
-      - github-actions
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
