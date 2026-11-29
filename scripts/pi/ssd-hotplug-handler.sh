@@ -233,7 +233,13 @@ if [[ "$compose_rc" -ne 0 ]]; then
   recover_lock_release
   exit "$compose_rc"
 fi
-notify_ssd_degraded "$(hostname -s)" "USB SSD kopma — DNS SD karttan devam ediyor" || true
+# At boot the SSD often appears seconds late; if it really stays missing, the health
+# check reports the degraded storage after the grace period.
+if notify_in_boot_grace; then
+  log "boot grace: degraded alert deferred to the health check"
+else
+  notify_ssd_degraded "$(hostname -s)" "USB SSD kopma — DNS SD karttan devam ediyor" || true
+fi
 mark_stack_recover_cooldown
 recover_lock_release
 # shellcheck source=../lib/reset-gateway-units.sh
