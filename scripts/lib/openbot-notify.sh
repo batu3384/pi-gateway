@@ -35,7 +35,7 @@ low = title.casefold()
 kind = "uyarı"
 if any(w in low for w in ("normale", "döndü", "tamamlandı", "güncel", "aktif", "stabil", "düzeldi")):
     kind = "durum"
-out = f"Heimdall · {kind}\n{title}"
+out = f"Heimdall · {kind} (otomatik bildirim)\n{title}"
 if body:
     out += "\n\n" + body
 print(out)
