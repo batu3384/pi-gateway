@@ -144,7 +144,7 @@ def _compose(batch: list[dict[str, Any]], expired: int) -> str:
     if len(batch) == 1 and not expired:
         return batch[0]["text"]
     oldest = time.strftime("%H:%M", time.localtime(min(i["created"] for i in batch)))
-    head = [f"Heimdall · uyarı\nKuyrukta biriken {len(batch)} bildirim (en eskisi {oldest})."]
+    head = [f"Heimdall · uyarı (otomatik bildirim)\nKuyrukta biriken {len(batch)} bildirim (en eskisi {oldest})."]
     if expired:
         head.append(f"{expired} eski bildirim 48 saati aştığı için düşürüldü.")
     parts, size = [], 0

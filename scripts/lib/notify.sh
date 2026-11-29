@@ -797,9 +797,23 @@ notify_restic_offsite_ok() {
     "Offsite restic kopyası yenilendi." "HTML"
 }
 
+# A planned or power-cycle boot mounts the SSD a few seconds late; the boot notice
+# (pi-gateway-boot-notify) already reports the restart, so recovery reports from the
+# first minutes after boot are not separate incidents.
+notify_in_boot_grace() {
+  local up
+  up="$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 999999)"
+  [[ "$up" =~ ^[0-9]+$ ]] || return 1
+  (( up < ${NOTIFY_BOOT_GRACE_SEC:-300} ))
+}
+
 notify_ssd_post_recovery() {
   local detail="${1:-}"
   local body
+  if notify_in_boot_grace; then
+    logger -t pi-gateway-notify "ssd-post-recovery during boot grace — reported by boot notice" 2>/dev/null || true
+    return 0
+  fi
   body="$(notify_html_alert \
     "USB kopması sonrası yazılımsal kurtarma tamamlandı." \
     "• $(notify_escape_html "$detail")
@@ -839,6 +853,10 @@ notify_sd_recovered() {
 }
 
 notify_stack_recovered() {
+  if notify_in_boot_grace; then
+    logger -t pi-gateway-notify "stack-recovered during boot grace — reported by boot notice" 2>/dev/null || true
+    return 0
+  fi
   local host="$1"
   local details="$2"
   local gateway body esc_gw
