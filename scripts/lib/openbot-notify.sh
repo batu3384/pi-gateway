@@ -33,7 +33,7 @@ title = re.sub(r"^[^\wÇĞİÖŞÜçğıöşü]+", "", lines[0].strip())
 body = "\n".join(lines[1:]).strip().replace("Ne yapmalı?", "Sonraki")
 low = title.casefold()
 kind = "uyarı"
-if any(w in low for w in ("normale", "döndü", "tamamlandı", "güncel", "aktif", "stabil", "düzeldi")):
+if any(w in low for w in ("normale", "döndü", "tamamlandı", "güncel", "aktif", "stabil", "düzeldi", "başlatıldı")):
     kind = "durum"
 out = f"Heimdall · {kind} (otomatik bildirim)\n{title}"
 if body:
