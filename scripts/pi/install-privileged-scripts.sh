@@ -58,6 +58,7 @@ SCRIPTS=(
   scripts/lib/unbound-dnssec.sh
   scripts/lib/gateway-probes.py
   scripts/lib/netalert-devices.py
+  scripts/lib/netalert_inventory.py
   scripts/lib/notify.sh
   scripts/lib/openbot-notify.sh
   scripts/lib/notify-outbox.py

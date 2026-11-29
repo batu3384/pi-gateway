@@ -45,6 +45,14 @@ python3 "${SCRIPT_DIR}/../lib/zte-h3600p.py" \
   --url "$MODEM_URL" \
   --output "$MODEM_INVENTORY_PATH"
 
+netalert_db="${NETALERTX_DB:-${REMOTE_DIR}/data/netalertx/db/app.db}"
+if [[ "${ENABLE_NETALERTX:-true}" == "true" && -f "$netalert_db" ]]; then
+  python3 "${SCRIPT_DIR}/../lib/netalert_inventory.py" sync \
+    --db "$netalert_db" --snapshot "$MODEM_INVENTORY_PATH" \
+    --aliases "${ADGUARD_CLIENT_ALIASES_PATH:-/var/lib/pi-gateway/client-aliases.json}" \
+    || echo "[sync-modem-inventory] WARN: NetAlertX name sync failed" >&2
+fi
+
 if [[ -f "${SCRIPT_DIR}/../lib/sync-adguard-clients.py" ]]; then
   AGH_ADMIN_USER="${AGH_ADMIN_USER:-admin}" \
     AGH_ADMIN_PASSWORD="${AGH_ADMIN_PASSWORD:-}" \

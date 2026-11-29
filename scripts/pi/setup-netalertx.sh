@@ -220,6 +220,8 @@ updates = {
     "ADGUARDIMP_USER": q(agh_user),
     "ADGUARDIMP_PASS": q(agh_pass),
     "ADGUARDIMP_FAKE_MAC": "False",
+    "UI_MY_DEVICES": "['online','down']",
+    "CLEAR_NEW_FLAG": "168",
     "NTFPRCS_INCLUDED_SECTIONS": included_sections,
     "TELEGRAM_RUN": telegram_run,
     "TELEGRAM_HOST": "''",
@@ -276,7 +278,7 @@ if [[ "$_nax_py_rc" -eq 10 ]]; then
 elif [[ "$_nax_py_rc" -ne 0 ]]; then
   exit "$_nax_py_rc"
 fi
-# Isim sync: yalniz ADGUARDIMP plugin (*/5). Timer/import/enrich/geri-sync yok — cift yazici.
+# The modem inventory timer fills names from exact MAC matches in router-DHCP mode.
 DB_DIR="${DATA_DIR}/db"
 DB_FILE="${DB_DIR}/app.db"
 _pi_gn="$(id -gn)"
