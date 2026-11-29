@@ -13,7 +13,7 @@ die() { log "HATA: $*"; exit 1; }
 command -v rpi-eeprom-config >/dev/null 2>&1 || die "rpi-eeprom-config yok"
 
 run_root() {
-  if [[ "$(id -u)" -eq 0 ]]; then "$@"; else sudo "$@"; fi
+  if [[ "${EUID}" -eq 0 ]]; then "$@"; else sudo "$@"; fi
 }
 
 if [[ "$ARCH" == "B" ]]; then

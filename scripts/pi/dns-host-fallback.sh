@@ -22,12 +22,10 @@ if [[ "${DNS_HOST_FALLBACK:-true}" != "true" ]]; then
 fi
 
 run_sys() {
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     "$@"
-  elif sudo -n true 2>/dev/null; then
-    sudo -n "$@"
   else
-    sudo "$@"
+    sudo -n "$@"
   fi
 }
 
@@ -55,6 +53,10 @@ cmd_stop() {
   local force="${1:-0}"
   if [[ "$force" != "1" ]] && ! agh_rewrite_ok; then
     log "stop atlandi — AGH rewrite yok (:53 koru)"
+    return 0
+  fi
+  # Runs every health tick: nothing to do while the fallback is already down.
+  if ! systemctl is-active --quiet "$UNIT" 2>/dev/null && ! systemctl is-failed --quiet "$UNIT" 2>/dev/null; then
     return 0
   fi
   run_sys systemctl stop "$UNIT" 2>/dev/null || true

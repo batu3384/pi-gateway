@@ -33,6 +33,7 @@ IN_HTML="$IN_HTML" OUT_PDF="$OUT_PDF" DOC_TITLE="$DOC_TITLE" python3 - <<'PY'
 import html
 import os
 import sys
+import urllib.parse
 from pathlib import Path
 
 try:
@@ -171,16 +172,41 @@ else:
     extra_css = []
 
 
-def offline_url_fetcher(url: str, *args, **kwargs):
-    if url.startswith(("http://", "https://")):
-        raise ValueError(f"Harici URL engellendi (offline PDF): {url}")
-    return weasyprint.default_url_fetcher(url, *args, **kwargs)
+ALLOWED_DIR = in_path.parent
+
+
+def check_url(url: str) -> None:
+    """Offline and confined: data: URIs and files under the monograph directory only.
+
+    The HTML is LLM-generated; an unrestricted file:// fetch could embed host files.
+    """
+    if url.startswith("data:"):
+        return
+    if url.startswith("file://"):
+        target = Path(urllib.parse.unquote(urllib.parse.urlsplit(url).path)).resolve()
+        if target == ALLOWED_DIR or ALLOWED_DIR in target.parents:
+            return
+        raise ValueError(f"Yerel dosya engellendi (yalnız monograf dizini): {url}")
+    raise ValueError(f"Harici kaynak engellendi (offline PDF): {url}")
+
+
+if hasattr(weasyprint, "URLFetcher"):  # WeasyPrint >= 66
+    class OfflineFetcher(weasyprint.URLFetcher):
+        def fetch(self, url, headers=None):
+            check_url(url)
+            return super().fetch(url, headers)
+
+    url_fetcher = OfflineFetcher(allowed_protocols=("file", "data"), allow_redirects=False)
+else:
+    def url_fetcher(url: str, *args, **kwargs):
+        check_url(url)
+        return weasyprint.default_url_fetcher(url, *args, **kwargs)
 
 
 weasyprint.HTML(
     string=doc_html,
     base_url=str(in_path.parent),
-    url_fetcher=offline_url_fetcher,
+    url_fetcher=url_fetcher,
 ).write_pdf(str(out_path), stylesheets=extra_css)
 
 size = out_path.stat().st_size if out_path.is_file() else 0

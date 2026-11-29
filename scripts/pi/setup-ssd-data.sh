@@ -11,7 +11,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 log() { echo "$LOG_TAG $*"; }
 die() { log "HATA: $*"; exit 1; }
 require_root() {
-  [[ "$(id -u)" -eq 0 ]] || die "root gerekli: sudo $0"
+  [[ "${EUID}" -eq 0 ]] || die "root gerekli: sudo $0"
 }
 root_disk() {
   local src pk
@@ -71,6 +71,17 @@ partition_for_disk() {
     echo "${dev}1"
   fi
 }
+# A blank disk reads as zeros where partition tables and the first ext4 superblock
+# live (first 8 MiB) and where the GPT backup lives (last MiB). Anything else may be
+# an old data disk with a damaged table that lsblk no longer recognizes.
+disk_is_blank() {
+  local dev="$1" size_mib
+  cmp -s -n $((8 * 1024 * 1024)) "$dev" /dev/zero || return 1
+  size_mib=$(( $(blockdev --getsize64 "$dev") / 1048576 ))
+  (( size_mib > 9 )) || return 1
+  dd if="$dev" bs=1M skip=$((size_mib - 1)) count=1 status=none | cmp -s -n 1048576 - /dev/zero
+}
+
 ensure_ext4_partition() {
   local disk="$1" part="$2" size_gb
   if blkid -o value -s TYPE "$part" 2>/dev/null | grep -q ext4; then
@@ -101,6 +112,9 @@ ensure_ext4_partition() {
   fi
   if [[ "${PI_SSD_CONFIRM_FORMAT:-}" != "yes" ]]; then
     die "Yeni format icin PI_SSD_CONFIRM_FORMAT=yes gerekli (disk: $disk, ~${size_gb}GB)"
+  fi
+  if [[ "${PI_SSD_FORCE_WIPE:-}" != "yes" ]] && ! disk_is_blank "$disk"; then
+    die "Disk bos degil (eski veri/bozuk partition tablosu olabilir: $disk) — format iptal; veriyi kontrol et veya PI_SSD_FORCE_WIPE=yes"
   fi
   log "SSD hazirlaniyor: $disk (~${size_gb}GB) -> tek ext4 partition ($LABEL)"
   wipefs -a "$disk"
@@ -151,9 +165,6 @@ prepare_data_tree() {
     "${DATA_ROOT}/backups" \
     "${DATA_ROOT}/crowdsec" \
     "${MOUNT}/.disk-probe"
-  if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-    mkdir -p "${DATA_ROOT}/n8n"
-  fi
   chown "${user}:${user}" "$DATA_ROOT"
   local _user_dir
   for _user_dir in backups logs restic docker-volumes; do

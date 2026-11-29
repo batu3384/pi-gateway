@@ -11,3 +11,8 @@ scrape_configs:
   - job_name: node
     static_configs:
       - targets: ["host.docker.internal:9100"]
+
+  # Gatus results: DNS availability SLI for Grafana (gatus_results_endpoint_success).
+  - job_name: gatus
+    static_configs:
+      - targets: ["gatus:8080"]

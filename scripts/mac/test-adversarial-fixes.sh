@@ -318,8 +318,10 @@ grep -q 'remove_sudo_password_gate' "$harden" || die "C23b: eski 99-pi-gateway-p
 ok "C23b sudo password gate removed"
 
 # C24: Restic helper image is immutable by default
-grep -q 'restic/restic@sha256:' "$restic" "$pull" "$restore" \
+grep -Eq 'image: restic/restic:[0-9.]+@sha256:[0-9a-f]{64}$' "$ROOT/compose/docker-compose.yml" \
   || die "C24: Restic helper image mutable"
+grep -q 'pg_compose_image restic' "$restic" "$pull" "$restore" \
+  || die "C24: Restic helper image not resolved from compose"
 ok "C24 Restic image digest pin"
 
 # C25: deploy must not put Tailscale secret in SSH argv
@@ -372,7 +374,7 @@ grep -q 'failures.append' "$heartbeat" || die "W5b: heartbeat HTTP failure yutul
 ok "W5b heartbeat failure visibility"
 
 # W7: env merge preserve Pi keys
-grep -q 'N8N_ENCRYPTION_KEY\|merge\|preserve' "$deploy" "$sync_cfg" \
+grep -q 'merge\|preserve' "$deploy" "$sync_cfg" \
   || die "W7: .env Pi key preserve yok"
 ok "W7 env merge"
 
@@ -394,11 +396,12 @@ grep -A20 'ENABLE_CADDY' "$smoke" | grep -q 'caddy-auth-configured\|CHANGE_ME\|p
   || die "W10: placeholder fail path yok"
 ok "W10 smoke placeholder fail"
 
-# W2: NetAlertX UI kopruden; GraphQL 20214 degil (n8n ayni subnet)
-grep -q 'pi-gateway docker-netalertx-graphql' "$firewall" || die "W2: graphql UFW temizligi yok"
+# W2: NetAlertX UI via the bridge; GraphQL 20214 stays closed
+grep -q 'port 20214' "$firewall" && die "W2: GraphQL 20214 must stay closed"
+grep -q 'ufw_reconcile sweep' "$firewall" || die "W2: stale UFW rules are not swept"
 grep -q "ufw allow from \"\$compose_subnet\" to any port \"\$graphql_port\"" "$firewall" \
   && die "W2: graphql kopruye acik"
-grep -q 'delete_wide_pi_gateway_docker_rules' "$firewall" || die "W2: genis docker subnet silme yok"
+grep -q 'ufw_reconcile mark' "$firewall" || die "W2: owned rules are not reconciled (wide docker rules would survive)"
 grep -q '172.16.0.0/12' "$firewall" && die "W2: yalniz /12 string silme geri geldi"
 grep -q 'pi-gateway dhcp' "$firewall" || die "W2: adguard-dhcp UFW UDP/67 yok"
 ok "W2 netalert graphql ufw"

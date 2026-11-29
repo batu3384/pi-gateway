@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Restore a Restic snapshot into a staging directory — never in place.
+# Usage: restic-restore.sh [--list] [--snapshot latest|ID] [--include /backup/data/<path>]... [--target DIR]
+# Snapshot layout: /backup/{config,compose,data,env,openbot,openbot-fleet,openbot-env}
+set -euo pipefail
+export LC_ALL=C.UTF-8
+REMOTE_DIR="${REMOTE_DIR:-/home/${USER}/pi-gateway}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/env-file.sh
+source "$SCRIPT_DIR/../lib/env-file.sh"
+read_remote_dotenv || { echo "[restic-restore] ERROR: .env parse failed" >&2; exit 1; }
+# shellcheck source=../lib/images.sh
+source "$SCRIPT_DIR/../lib/images.sh"
+
+die() { echo "[restic-restore] ERROR: $*" >&2; exit 1; }
+repo="${RESTIC_REPOSITORY:-/mnt/ssd/pi-gateway-data/backups/restic}"
+snapshot="latest"
+target="/mnt/ssd/pi-gateway-restore/$(date +%Y%m%d-%H%M%S)"
+list=false
+includes=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --list) list=true ;;
+    --snapshot) snapshot="${2:?--snapshot needs a value}"; shift ;;
+    --include) includes+=(--include "${2:?--include needs a path}"); shift ;;
+    --target) target="${2:?--target needs a directory}"; shift ;;
+    -h|--help) sed -n '2,4p' "$0"; exit 0 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+  shift
+done
+[[ "$snapshot" =~ ^(latest|[0-9a-f]{8,64})$ ]] || die "invalid snapshot id: $snapshot"
+[[ -n "${RESTIC_PASSWORD:-}" ]] || die "RESTIC_PASSWORD is empty in .env"
+[[ -d "$repo" ]] || die "repository not found: $repo"
+image="$(pg_compose_image restic)" || die "restic image not found in compose"
+export RESTIC_PASSWORD
+restic_ro() { docker run --rm --network none -e RESTIC_PASSWORD -v "${repo}:/repo:ro" "$@"; }
+
+if [[ "$list" == "true" ]]; then
+  restic_ro "$image" -r local:/repo --no-lock snapshots
+  exit 0
+fi
+[[ ! -e "$target" || -z "$(ls -A "$target" 2>/dev/null)" ]] || die "target is not empty: $target"
+mkdir -p "$target"
+restic_ro -v "${target}:/restore" "$image" -r local:/repo --no-lock \
+  restore "$snapshot" --target /restore ${includes[@]+"${includes[@]}"}
+echo "[restic-restore] restored snapshot ${snapshot} into ${target}/backup"
+echo "[restic-restore] promote one service: stop it, rsync -a --delete ${target}/backup/data/<service>/ /mnt/ssd/pi-gateway-data/<service>/, start it"

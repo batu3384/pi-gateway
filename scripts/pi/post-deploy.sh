@@ -53,7 +53,7 @@ fi
 if [[ "$DEPLOY_DEGRADED" -eq 1 ]]; then
   log "WARN: storage degraded — yalnizca DNS/firewall post-deploy (app setup atlanir)"
 fi
-for key in AGH_ADMIN_PASSWORD DOZZLE_ADMIN_PASSWORD RESTIC_PASSWORD N8N_WEBHOOK_SECRET; do
+for key in AGH_ADMIN_PASSWORD DOZZLE_ADMIN_PASSWORD RESTIC_PASSWORD; do
   val="${!key:-}"
   case "$val" in
     ""|CHANGE_ME*|Degistir*)
@@ -61,9 +61,6 @@ for key in AGH_ADMIN_PASSWORD DOZZLE_ADMIN_PASSWORD RESTIC_PASSWORD N8N_WEBHOOK_
         continue
       fi
       if [[ "$key" == "RESTIC_PASSWORD" && "${ENABLE_RESTIC:-true}" != "true" ]]; then
-        continue
-      fi
-      if [[ "$key" == "N8N_WEBHOOK_SECRET" && "${ENABLE_N8N:-false}" != "true" ]]; then
         continue
       fi
       log "HATA: $key bos veya placeholder — .env duzelt"
@@ -169,10 +166,6 @@ fi
 if [[ "${ENABLE_DOZZLE:-true}" == "true" && "${UNIFIED_LOGIN:-true}" != "true" && "${SYNC_SERVICE_PASSWORDS:-false}" != "true" ]]; then
   run_step_critical "Dozzle auth" "$SCRIPT_DIR/setup-dozzle.sh"
 fi
-if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-  run_step_critical "n8n encryption key" "$SCRIPT_DIR/ensure-n8n-encryption-key.sh"
-  run_step_critical "n8n otomasyonlar" "$SCRIPT_DIR/setup-n8n-workflows.sh"
-fi
 if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
   run_step_critical "NetAlertX ag envanteri" "$SCRIPT_DIR/setup-netalertx.sh"
   run_step_critical "NetAlert DB erisim" "$SCRIPT_DIR/ensure-netalert-db-access.sh"
@@ -193,7 +186,9 @@ if [[ -x "$SCRIPT_DIR/setup-openbot-fleet.sh" ]]; then
   REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/setup-openbot-fleet.sh" --files-only \
     || log "WARN: OpenBot filo dosya senkronu atlandi"
 fi
-run_step_soft "OpenBot Jarvis sync" "$SCRIPT_DIR/setup-openbot-jarvis-migration.sh"
+if [[ -f "${OPENBOT_ZAI_ENV:-/mnt/ssd/openbot/zai.env}" ]]; then
+  run_step_soft "OpenBot Jarvis model" "$SCRIPT_DIR/setup-openbot-zai-jarvis.sh"
+fi
 run_step_soft "OpenBot Jarvis automation" "$SCRIPT_DIR/setup-openbot-jarvis-automation.sh"
 OPENBOT_HEAL_QUICK=true run_step_soft "OpenBot filo heal" "$SCRIPT_DIR/heal-openbot-fleet.sh"
 run_step_soft "Compose orphan cleanup" "$SCRIPT_DIR/cleanup-compose-orphans.sh"
@@ -220,5 +215,6 @@ if [[ "$DEPLOY_DEGRADED" -eq 0 ]]; then
   run_step_optional "Home ops timers" "$SCRIPT_DIR/setup-home-ops-timers.sh"
   run_step_critical "Post-deploy integration" "$SCRIPT_DIR/post-deploy-integration.sh"
 fi
+run_step_optional "Automatic security updates" "$SCRIPT_DIR/setup-unattended-upgrades.sh"
 run_step_optional "Host sertlestirme" "$SCRIPT_DIR/harden-host.sh"
 log "Post-deploy tamamlandi"

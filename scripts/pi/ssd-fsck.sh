@@ -16,7 +16,7 @@ FSCK_LOCK_HELD=false
 
 log() { echo "[ssd-fsck] $*"; }
 run_root() {
-  if [[ "$(id -u)" -eq 0 ]]; then "$@"; else sudo "$@"; fi
+  if [[ "${EUID}" -eq 0 ]]; then "$@"; else sudo "$@"; fi
 }
 
 ssd_block_dev() {
@@ -83,7 +83,7 @@ _fsck_try_restore_stack() {
   if SKIP_RECOVER_LOCK=true REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/recover-readonly-root.sh"; then
     return 0
   fi
-  if [[ "$(id -u)" -eq 0 && -x "$SCRIPT_DIR/repair-post-ssd-recovery.sh" ]]; then
+  if [[ "${EUID}" -eq 0 && -x "$SCRIPT_DIR/repair-post-ssd-recovery.sh" ]]; then
     post_repair="$SCRIPT_DIR/repair-post-ssd-recovery.sh"
   else
     post_repair="${REMOTE_DIR}/scripts/pi/repair-post-ssd-recovery.sh"
@@ -179,8 +179,8 @@ trap '_fsck_release' EXIT
 ensure_runtime_dir
 run_root mkdir -p "$(dirname "$LOCK")"
 run_root touch "$LOCK"
-if [[ "$(id -u)" -ne 0 ]]; then
-  run_root chown "$(id -u):$(id -g)" "$LOCK" 2>/dev/null || true
+if [[ "${EUID}" -ne 0 ]]; then
+  run_root chown "${EUID}:$(id -g)" "$LOCK" 2>/dev/null || true
 fi
 run_root chmod 664 "$LOCK" 2>/dev/null || true
 if ! exec {FSCK_LOCK_FD}>>"$LOCK"; then

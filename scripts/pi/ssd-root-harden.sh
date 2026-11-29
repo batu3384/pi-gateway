@@ -55,7 +55,7 @@ if command -v rpi-eeprom-config >/dev/null 2>&1; then
     if [[ "$actual" == "$expected" ]]; then
       ok "EEPROM $key set"
     else
-      log "WARN: EEPROM $key=${actual:-missing}, beklenen $expected — docs/SSD-JMICRON-FIX.md"
+      log "WARN: EEPROM $key=${actual:-missing}, beklenen $expected — docs/how-to/ssd-jmicron-fix.md"
       eeprom_missing=1
     fi
   done
@@ -85,7 +85,7 @@ fi
 # cloud-init ilk boot materyalini boot partition'dan sil (fiziksel erisim riski)
 for boot in /boot/firmware /boot; do
   if [[ -f "$boot/user-data" ]]; then
-    run_root() { if [[ "$(id -u)" -eq 0 ]]; then "$@"; else sudo "$@"; fi; }
+    run_root() { if [[ "${EUID}" -eq 0 ]]; then "$@"; else sudo "$@"; fi; }
     for firstboot_file in user-data network-config userconf ssh; do
       if [[ -e "$boot/$firstboot_file" ]]; then
         run_root shred -u "$boot/$firstboot_file" 2>/dev/null || run_root rm -f "$boot/$firstboot_file"

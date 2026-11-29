@@ -123,7 +123,7 @@ if [[ "${ENABLE_CADDY:-true}" == "true" ]]; then
     log "Caddy: HTTP (LAN) — WEAK_TLS_OK gerekli (validate)"
   fi
 
-  # Hassas paneller (dns/git/sync/n8n/logs) — Caddy basic_auth
+  # Admin panels are protected by Caddy basic_auth.
   CADDY_AUTH_USER="${CADDY_AUTH_USER:-${AGH_ADMIN_USER:-admin}}"
   CADDY_AUTH_PASSWORD="${CADDY_AUTH_PASSWORD:-${AGH_ADMIN_PASSWORD:-}}"
   [[ -n "$CADDY_AUTH_PASSWORD" ]] || die "CADDY_AUTH_PASSWORD veya AGH_ADMIN_PASSWORD gerekli (Caddy basic_auth)"
@@ -155,26 +155,17 @@ envsubst '${LAN_DOMAIN} ${ADGUARD_WEB_PORT} ${NETALERTX_PORT} ${PANEL_PROTOCOL}'
   < "$PROJECT_DIR/config/glance/glance.yml.template" \
   > "$PROJECT_DIR/config/glance/glance.yml"
 
-# Gatus durum ve SLO paneli (ENABLE_GATUS=true) — push tokenlari yoksa uretilir (eval olmadan guvenli parse)
+# Gatus status and SLO panel. Push tokens come from .env (make secrets); render never writes .env.
 if [[ "${ENABLE_GATUS:-true}" == "true" ]]; then
   for key in GATUS_PUSH_TOKEN_STORAGE GATUS_PUSH_TOKEN_OFFSITE GATUS_PUSH_TOKEN_DRILL; do
-    val="${!key:-}"
-    if [[ -z "$val" && -f "$PROJECT_DIR/.env" ]]; then
-      val="$(awk -F= -v k="$key" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$PROJECT_DIR/.env")"
-      val="${val%\"}"
-      val="${val#\"}"
-      val="${val%\'}"
-      val="${val#\'}"
+    if [[ -z "${!key:-}" ]]; then
+      [[ "${CI:-}" == "true" ]] || die "$key missing in .env — run: make secrets"
+      printf -v "$key" '%s' "$(openssl rand -hex 16)"  # CI: ephemeral
     fi
-    if [[ -z "$val" ]]; then
-      val="$(openssl rand -hex 16)"
-      if [[ -f "$PROJECT_DIR/.env" && -w "$PROJECT_DIR/.env" && "${CI:-}" != "true" ]]; then
-        printf '\n# Gatus SLO push token (%s)\n%s=%s\n' "$key" "$key" "$val" >>"$PROJECT_DIR/.env"
-      fi
-    fi
-    export "${key}=${val}"
+    export "${key?}"
   done
-  envsubst '${LAN_DOMAIN} ${ADGUARD_WEB_PORT} ${NETALERTX_PORT} ${GATUS_PUSH_TOKEN_STORAGE} ${GATUS_PUSH_TOKEN_OFFSITE} ${GATUS_PUSH_TOKEN_DRILL}' \
+  export PI_STATIC_IP
+  envsubst '${LAN_DOMAIN} ${PI_STATIC_IP} ${ADGUARD_WEB_PORT} ${NETALERTX_PORT} ${GATUS_PUSH_TOKEN_STORAGE} ${GATUS_PUSH_TOKEN_OFFSITE} ${GATUS_PUSH_TOKEN_DRILL}' \
     < "$PROJECT_DIR/config/gatus/config.yaml.template" \
     > "$PROJECT_DIR/config/gatus/config.yaml"
   chmod 600 "$PROJECT_DIR/config/gatus/config.yaml" 2>/dev/null || true

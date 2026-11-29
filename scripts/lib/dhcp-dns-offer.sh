@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # Router DHCP DNS offer sniff (nmap, sonra sahte-MAC DISCOVER). Source or run standalone.
-set -euo pipefail
 
 # _dhcp_offer_python <pi_ip> [iface] → stdout: "DNS a,b" / "Router x" ; rc 0/2
 _dhcp_offer_python() {

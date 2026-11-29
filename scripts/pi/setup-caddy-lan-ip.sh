@@ -20,18 +20,17 @@ ADGUARD_WEB_PORT="${ADGUARD_WEB_PORT:-8080}"
 NETALERTX_PORT="${NETALERTX_PORT:-20211}"
 # NetAlertX host-network LISTEN_ADDR (compose) — not PI_STATIC_IP
 NETALERTX_LISTEN_ADDR="${NETALERTX_LISTEN_ADDR:-172.17.0.1}"
-ENABLE_N8N="${ENABLE_N8N:-false}"
 STATE_OWNER="${PI_USER:-${SUDO_USER:-${USER:-pi}}}"
 CADDYFILE="${REMOTE_DIR}/config/caddy/Caddyfile"
 log() { echo "[caddy-lan-ip] $*"; }
 [[ -f "$CADDYFILE" ]] || { log "Caddyfile yok — atlandi"; exit 0; }
 [[ -n "$PI_IP" || -n "$TS_IP" ]] || { log "IP yok — atlandi"; exit 0; }
-python3 - "$CADDYFILE" "$PI_IP" "$TS_IP" "$ADGUARD_WEB_PORT" "$NETALERTX_PORT" "$NETALERTX_LISTEN_ADDR" "$ENABLE_N8N" <<'PY'
+python3 - "$CADDYFILE" "$PI_IP" "$TS_IP" "$ADGUARD_WEB_PORT" "$NETALERTX_PORT" "$NETALERTX_LISTEN_ADDR" <<'PY'
 import os
 import subprocess
 import sys
 from pathlib import Path
-caddyfile, pi_ip, ts_ip, agh_port, nax_port, nax_host, enable_n8n = sys.argv[1:8]
+caddyfile, pi_ip, ts_ip, agh_port, nax_port, nax_host = sys.argv[1:7]
 path = Path(caddyfile)
 text = path.read_text()
 start = "# BEGIN DIRECT IP PANELS"
@@ -61,8 +60,6 @@ def panel_block(ip: str, with_auth: bool, auth: str) -> str:
         path_proxy("p/logs", "dozzle:8080"),
         path_proxy("p/dns", f"{upstream}:{agh_port}"),
     ]
-    if enable_n8n == "true":
-        parts.append(path_proxy("p/n8n", "n8n:5678"))
     parts.extend([
         path_proxy("p/devices", f"{nax_host}:{nax_port}"),
         path_proxy("p/grafana", "grafana:3000"),

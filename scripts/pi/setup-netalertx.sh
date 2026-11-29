@@ -13,7 +13,6 @@ log() { echo "[netalertx-setup] $*"; }
 source "${SCRIPT_DIR}/../lib/reap-dead-docker-scopes.sh"
 NETALERT_NOTIFY_VIA="${NETALERT_NOTIFY_VIA:-openbot}"
 case "${NETALERT_NOTIFY_VIA}" in
-  hermes|telegram) NETALERT_NOTIFY_VIA=openbot ;;
   openbot) ;;
   *)
     log "HATA: NETALERT_NOTIFY_VIA yalnız openbot (Jarvis timer)"
@@ -27,7 +26,6 @@ PI_STATIC_IP="${PI_STATIC_IP:-}"
 PI_INTERFACE="${PI_INTERFACE:-eth0}"
 LAN_SUBNET_CIDR="${LAN_SUBNET_CIDR:-192.168.1.0/24}"
 LAN_DOMAIN="${LAN_DOMAIN:-home}"
-N8N_PORT="${N8N_PORT:-5678}"
 PANEL_PROTOCOL="${PANEL_PROTOCOL:-https}"
 if [[ "${ENABLE_TLS:-false}" != "true" ]]; then
   PANEL_PROTOCOL=http
@@ -69,11 +67,6 @@ _ensure_netalert_host_gid && _netalert_gid_changed=1 || true
   || { log "HATA: NETALERTX_PASSWORD en az 12 karakter olmali"; exit 1; }
 [[ -n "${AGH_ADMIN_PASSWORD:-}" ]] || { log "HATA: AGH_ADMIN_PASSWORD gerekli (ADGUARDIMP)"; exit 1; }
 docker ps -a --format '{{.Names}}' | grep -q '^netalertx$' || { log "HATA: netalertx container yok"; exit 1; }
-case "${N8N_WEBHOOK_SECRET:-}" in
-  ""|CHANGE_ME*)
-    [[ "${ENABLE_N8N:-false}" != "true" ]] || { log "HATA: N8N_WEBHOOK_SECRET gerekli"; exit 1; }
-    ;;
-esac
 scan_subnet() {
   if [[ -n "${NETALERTX_SCAN_SUBNETS:-}" ]]; then
     printf '%s' "${NETALERTX_SCAN_SUBNETS}"
@@ -91,7 +84,7 @@ wait_http() {
     if curl -fsS -L --max-time 3 "$url" >/dev/null 2>&1; then
       return 0
     fi
-    # Fallback: n8n restart sonrasi container ayaga kalkana kadar
+    # Fallback: loopback answers while the container is still starting
     if curl -fsS -L --max-time 3 "http://127.0.0.1:${NETALERTX_PORT}/" >/dev/null 2>&1; then
       return 0
     fi
@@ -153,8 +146,6 @@ conf = Path(os.environ["CONF_FILE"])
 marker = Path(os.environ["MARKER"])
 subnet = os.environ["SCAN_SUBNET"]
 notify_via = os.environ.get("NETALERT_NOTIFY_VIA", "openbot")
-if notify_via in ("hermes", "telegram"):
-    notify_via = "openbot"
 webhook = "''"
 webhook_run = "'off'"
 password = os.environ["NETALERTX_PASSWORD"]

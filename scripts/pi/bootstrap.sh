@@ -16,8 +16,13 @@ read_remote_dotenv || { echo "[${PG_SCRIPT_NAME:-script}] HATA: .env dotenv pars
 [[ -n "${_BOOT_ENABLE_UFW}" ]] && ENABLE_UFW="${_BOOT_ENABLE_UFW}"
 ENABLE_CROWDSEC="${ENABLE_CROWDSEC:-true}"
 echo "[bootstrap] Pi Gateway host preparation"
+# shellcheck source=../lib/apt-repo.sh
+source "$SCRIPT_DIR/../lib/apt-repo.sh"
 if ! command -v docker >/dev/null 2>&1; then
-  curl -fsSL https://get.docker.com | sh
+  pg_apt_repo docker https://download.docker.com/linux/debian/gpg \
+    9DC858229FC7DD38854AE2D88D81803C0EBFCD88 /etc/apt/keyrings/docker.asc \
+    "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(pg_os_codename) stable"
+  sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 fi
 sudo usermod -aG docker "$USER" || true
 if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
@@ -38,19 +43,23 @@ if [[ -f "$REMOTE_DIR/host/dhcpcd/pi-gateway.conf" ]]; then
   grep -q 'pi-gateway.conf' /etc/dhcpcd.conf 2>/dev/null || echo 'include /etc/dhcpcd.conf.d/pi-gateway.conf' | sudo tee -a /etc/dhcpcd.conf >/dev/null
   sudo systemctl restart dhcpcd 2>/dev/null || sudo rc-service dhcpcd restart 2>/dev/null || true
 fi
-if [[ "${ENABLE_LOG2RAM:-false}" == "true" ]] && ! command -v log2ram >/dev/null 2>&1; then
-  timeout 180 bash -c 'curl -fsSL https://github.com/azlux/log2ram/raw/master/install.sh 2>/dev/null | sudo bash' 2>/dev/null || \
-    echo "[bootstrap] log2ram install skipped"
-fi
 if ! grep -q '^dtparam=watchdog=on' /boot/firmware/config.txt 2>/dev/null; then
   echo 'dtparam=watchdog=on' | sudo tee -a /boot/firmware/config.txt >/dev/null 2>&1 || true
 fi
 sudo systemctl enable watchdog 2>/dev/null || true
 if ! command -v tailscale >/dev/null 2>&1; then
-  curl -fsSL https://tailscale.com/install.sh | sh
+  pg_apt_repo tailscale "https://pkgs.tailscale.com/stable/debian/$(pg_os_codename).noarmor.gpg" \
+    2596A99EAAB33821893C0A79458CA832957F5868 /usr/share/keyrings/tailscale-archive-keyring.gpg \
+    "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/debian $(pg_os_codename) main"
+  sudo apt-get install -y -qq tailscale
 fi
 if [[ -n "$TAILSCALE_AUTHKEY" ]]; then
-  timeout 120 sudo tailscale up --auth-key="$TAILSCALE_AUTHKEY" --hostname="$TAILSCALE_HOSTNAME" || true
+  # file: keeps the auth key out of argv (sudo logs command lines to the journal).
+  _ts_key="$(mktemp)"
+  printf '%s' "$TAILSCALE_AUTHKEY" >"$_ts_key"
+  timeout 120 sudo tailscale up --auth-key="file:${_ts_key}" --hostname="$TAILSCALE_HOSTNAME" || true
+  rm -f "$_ts_key"
+  unset _ts_key
 fi
 # DNS gateway: Tailscale MagicDNS (100.100.100.100) dis cozumlemeyi kirar — yerel AdGuard kullan
 if command -v tailscale >/dev/null 2>&1 && tailscale status --json 2>/dev/null | python3 -c \
@@ -122,22 +131,11 @@ fi
 for unit in pi-gateway-health.timer pi-gateway-backup.timer pi-gateway-crowdsec-ufw.timer pi-gateway-adguard-filters.timer pi-data-symlink.timer pi-ssd-watch.path pi-ssd-health.timer pi-gateway-ssd-smart.timer pi-gateway-speedtest.timer pi-gateway-quake.timer pi-gateway-ibb.timer pi-gateway-dns-coverage.timer pi-gateway-dns-weekly.timer pi-gateway-modem-inventory.timer pi-gateway-container-watchdog.timer pi-gateway-crowdsec-diary.timer pi-gateway-netalert-new-device.timer; do
   [[ -f "$REMOTE_DIR/host/systemd/$unit" ]] && sudo cp "$REMOTE_DIR/host/systemd/$unit" "/etc/systemd/system/$unit"
 done
+# shellcheck source=../lib/systemd-units.sh
+source "$SCRIPT_DIR/../lib/systemd-units.sh"
 install_systemd_unit() {
-  local svc="$1"
-  local src="$REMOTE_DIR/host/systemd/$svc"
-  local dst="/etc/systemd/system/$svc"
-  local owner
-  [[ -f "$src" ]] || return 0
-  owner="${PI_USER:-${SUDO_USER:-${USER:-pi}}}"
-  [[ "$owner" == "root" && "$REMOTE_DIR" =~ /home/([^/]+)/ ]] && owner="${BASH_REMATCH[1]}"
-  sed -e "s|/home/PI_USER/pi-gateway|${REMOTE_DIR}|g" \
-      -e "s|/home/PI_USER|/home/${owner}|g" \
-      -e "s|/opt/pi-gateway|${REMOTE_DIR}|g" \
-      -e "s|User=PI_USER|User=${owner}|g" \
-      -e "s|Group=PI_USER|Group=${owner}|g" \
-      -e "s|Environment=PI_USER=PI_USER|Environment=PI_USER=${owner}|g" \
-      -e "s|Environment=NOTIFY_OWNER=PI_USER|Environment=NOTIFY_OWNER=${owner}|g" \
-      "$src" | sudo tee "$dst" >/dev/null
+  [[ -f "$REMOTE_DIR/host/systemd/$1" ]] || return 0
+  pg_install_unit "$1" "$REMOTE_DIR"
 }
 if [[ -x "$REMOTE_DIR/scripts/pi/install-privileged-scripts.sh" ]]; then
   echo "[bootstrap] Root-owned privileged scriptler kuruluyor..."
@@ -147,21 +145,6 @@ fi
 for svc in pi-gateway-health.service pi-gateway-backup.service pi-gateway-adguard-config.service pi-gateway-adguard-filters.service pi-gateway-adguard-filters-failure.service pi-gateway-health-failure.service pi-gateway-boot-notify.service pi-gateway-crowdsec-ufw.service pi-data-symlink.service pi-data-symlink-repair.service pi-gateway-recover-ro.service pi-gateway-ensure-fstab.service pi-ssd-data.service pi-ssd-watch.service pi-ssd-health.service pi-gateway-ssd-smart.service pi-gateway-speedtest.service pi-gateway-quake.service pi-gateway-ibb.service pi-gateway-dns-coverage.service pi-gateway-dns-weekly.service pi-gateway-modem-inventory.service pi-gateway-container-watchdog.service pi-gateway-crowdsec-diary.service pi-gateway-netalert-new-device.service pi-gateway-dns-fallback.service pi-gateway-ts-panel-ports.service; do
   install_systemd_unit "$svc"
 done
-# Eski cift-doktor / emekli unit'leri host'tan temizle
-for stale in pi-gateway-stack-watchdog.timer pi-gateway-stack-watchdog.service \
-  pi-gateway-netalertx-names.timer pi-gateway-netalertx-names.service \
-  pi-gateway-kuma-report.timer pi-gateway-kuma-report.service \
-  pi-gateway-morning.timer pi-gateway-morning.service pi-gateway-telegram-bot.service \
-  hermes-gateway.service \
-  jarvis-bulletin-morning.timer jarvis-bulletin-morning.service \
-  jarvis-bulletin-evening.timer jarvis-bulletin-evening.service \
-  jarvis-bulletin-night.timer jarvis-bulletin-night.service \
-  jarvis-bulletin-fx.timer jarvis-bulletin-fx.service \
-  jarvis-fx-prepare.timer jarvis-fx-prepare.service; do
-  sudo systemctl disable --now "$stale" 2>/dev/null || true
-  sudo rm -f "/etc/systemd/system/$stale"
-done
-sudo rm -f /usr/local/lib/pi-gateway/scripts/pi/stack-watchdog.sh 2>/dev/null || true
 sudo systemctl daemon-reload
 sudo systemctl enable pi-gateway-health.timer pi-gateway-backup.timer pi-gateway-adguard-config.service pi-gateway-adguard-filters.timer pi-gateway-recover-ro.service pi-gateway-boot-notify.service pi-gateway-speedtest.timer pi-gateway-quake.timer pi-gateway-ibb.timer pi-gateway-dns-coverage.timer pi-gateway-dns-weekly.timer pi-gateway-container-watchdog.timer pi-gateway-crowdsec-diary.timer pi-gateway-netalert-new-device.timer 2>/dev/null || true
 if [[ "$STORAGE_TYPE" == "hybrid" || "$STORAGE_TYPE" == "ssd-data" ]]; then
@@ -206,7 +189,7 @@ if [[ "$STORAGE_TYPE" == "hybrid" || "$STORAGE_TYPE" == "ssd-data" ]]; then
           sudo mkdir -p /run/pi-gateway
           sudo touch /run/pi-gateway/storage-degraded || true
         fi
-        for _opt_svc in n8n gatus crowdsec dozzle docker-socket-proxy netalertx victoriametrics grafana node-exporter; do
+        for _opt_svc in gatus crowdsec dozzle docker-socket-proxy netalertx victoriametrics grafana node-exporter; do
           sudo docker stop "$_opt_svc" >/dev/null 2>&1 || true
         done
         if [[ -f "$REMOTE_DIR/scripts/pi/setup-docker-fallback.sh" ]]; then

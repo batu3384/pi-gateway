@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # Bildirim yardımcıları. NOTIFY_BACKEND=openbot → openbot-notify.sh → jarvis-send.sh
-set -euo pipefail
 
 # Kalıcı — /run reboot'ta silinir, recover bildirimi kaybolurdu.
 NOTIFY_STATE_DIR="${NOTIFY_STATE_DIR:-/var/lib/pi-gateway/notify}"
@@ -18,9 +18,11 @@ NOTIFY_BOOT_MIN_DOWN_SEC="${NOTIFY_BOOT_MIN_DOWN_SEC:-90}"
 
 LAN_DOMAIN="${LAN_DOMAIN:-home}"
 
+_NOTIFY_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 _openbot_notify_lib() {
   local lib
-  lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/openbot-notify.sh"
+  lib="${_NOTIFY_LIB_DIR}/openbot-notify.sh"
   [[ -r "$lib" ]] || return 1
   # shellcheck source=openbot-notify.sh
   source "$lib"
@@ -60,17 +62,16 @@ notify_panel_url() {
   local self_dir remote_dir panels_py url=""
   self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   remote_dir="${REMOTE_DIR:-${HOME}/pi-gateway}"
-  if [[ "$(id -u)" -eq 0 ]]; then
-    panels_py="${self_dir}/telegram-panels.py"
+  if [[ "${EUID}" -eq 0 ]]; then
+    panels_py="${self_dir}/panel-links.py"
   else
-    panels_py="${remote_dir}/scripts/lib/telegram-panels.py"
-    [[ -f "$panels_py" ]] || panels_py="${self_dir}/telegram-panels.py"
+    panels_py="${remote_dir}/scripts/lib/panel-links.py"
+    [[ -f "$panels_py" ]] || panels_py="${self_dir}/panel-links.py"
   fi
   if [[ -f "$panels_py" ]]; then
     url="$(PANEL_PROTOCOL="${PANEL_PROTOCOL:-}" ENABLE_TLS="${ENABLE_TLS:-}" \
       PI_STATIC_IP="${PI_STATIC_IP:-}" LAN_DOMAIN="${LAN_DOMAIN:-home}" \
       TS_PANEL_DIRECT_PORTS="${TS_PANEL_DIRECT_PORTS:-false}" \
-      ENABLE_N8N="${ENABLE_N8N:-false}" \
       NETALERTX_PORT="${NETALERTX_PORT:-20211}" \
       python3 "$panels_py" panel_url "$panel_id" 2>/dev/null || true)"
   fi
@@ -101,21 +102,24 @@ notify_owner() {
 
 notify_ensure_dir() {
   local owner
+  # Called by every notify helper; the directories only need creating once per process.
+  [[ "${_NOTIFY_DIR_READY:-}" == "$NOTIFY_STATE_DIR" ]] && return 0
   owner="$(notify_owner)"
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     install -d -m 0775 -o "$owner" -g "$owner" "$NOTIFY_STATE_DIR" 2>/dev/null \
       || mkdir -p "$NOTIFY_STATE_DIR"
-    install -d -m 0775 -o "$owner" -g "$owner" "$(dirname "$NOTIFY_LAST_ALIVE_FILE")" 2>/dev/null \
-      || mkdir -p "$(dirname "$NOTIFY_LAST_ALIVE_FILE")"
+    install -d -m 0775 -o "$owner" -g "$owner" "${NOTIFY_LAST_ALIVE_FILE%/*}" 2>/dev/null \
+      || mkdir -p "${NOTIFY_LAST_ALIVE_FILE%/*}"
   else
     mkdir -p "$NOTIFY_STATE_DIR" 2>/dev/null || true
-    mkdir -p "$(dirname "$NOTIFY_LAST_ALIVE_FILE")" 2>/dev/null || true
+    mkdir -p "${NOTIFY_LAST_ALIVE_FILE%/*}" 2>/dev/null || true
   fi
+  _NOTIFY_DIR_READY="${NOTIFY_STATE_DIR}"
 }
 
 # root (recover-ro/hotplug) yazdigi state dosyasi batu health'i kilitlemesin
 notify_own() {
-  [[ "$(id -u)" -eq 0 ]] || return 0
+  [[ "${EUID}" -eq 0 ]] || return 0
   local owner
   owner="$(notify_owner)"
   chown -h "$owner:$owner" "$@" 2>/dev/null || true
@@ -191,6 +195,7 @@ notify_repeat_sec_for() {
     ssd-usb-flap) printf '%s' "${NOTIFY_USB_FLAP_REPEAT_SEC:-21600}" ;;
     health-optional|health-latency|monitoring-stack|health-slo-ops) printf '%s' "${NOTIFY_NOISE_REPEAT_SEC:-21600}" ;;
     container-restart-*) printf '%s' "${CONTAINER_RESTART_REPEAT_SEC:-21600}" ;;
+    watchdog-*) printf '%s' "${NOTIFY_NOISE_REPEAT_SEC:-21600}" ;;
     disk-*|memory-low|ssd-smart) printf '%s' "$NOTIFY_DISK_REPEAT_SEC" ;;
     adguard-filters) printf '%s' "$NOTIFY_SLO_REPEAT_SEC" ;;
     restic-ok) printf '%s' "${NOTIFY_BACKUP_OK_COOLDOWN_SEC:-86400}" ;;
@@ -272,6 +277,8 @@ notify_rate_ok() {
   notify_ensure_dir
   now="$(date +%s)"
   last="$(cat "${NOTIFY_STATE_DIR}/${key}" 2>/dev/null || echo 0)"
+  # A corrupt state file must not suppress alerts or reach bash arithmetic.
+  [[ "$last" =~ ^[0-9]+$ ]] || last=0
   if (( now - last < cooldown )); then
     return 1
   fi
@@ -374,7 +381,7 @@ notify_send_with_transition() {
     text="$(printf '<b>%s</b>' "$title_fmt")"
   fi
   local rc=0
-  if notify_send_message "$text" "$parse_mode"; then
+  if NOTIFY_KEY="$key" notify_send_message "$text" "$parse_mode"; then
     notify_transition_commit "$key" "$new_state"
     rm -f "${NOTIFY_STATE_DIR}/${key}.pending"
     notify_global_commit
@@ -403,7 +410,7 @@ notify_send_message() {
   openbot_notify_send "$text" "$parse_mode"
 }
 
-notify_telegram() {
+notify_message() {
   local title="$1"
   local body="${2:-}"
   local key="${3:-alert}"
@@ -440,7 +447,7 @@ notify_telegram() {
     text="$(printf '<b>%s</b>' "$title_fmt")"
   fi
   local rc=0
-  if notify_send_message "$text" "$parse_mode"; then
+  if NOTIFY_KEY="$key" notify_send_message "$text" "$parse_mode"; then
     notify_rate_commit "$key"
     notify_global_commit
   else
@@ -492,7 +499,7 @@ notify_dns_fail() {
   body="$(notify_html_alert \
     "$details" \
     "• Pi güç ve ağ bağlantısını kontrol edin
-• Geçici çözüm: router DNS → 8.8.8.8" \
+• Geçici çözüm: router DNS'ini modemin otomatik (ISP) DNS'ine al — WAN'a doğrudan :53 (8.8.8.8) modemde engelli" \
     "Durum: ${esc_gw}")"
   notify_send_with_transition "health-dns" "fail" "⚠️ Ev DNS Kesintisi" "$body" "HTML"
 }
@@ -588,7 +595,7 @@ notify_container_restart_ok() {
 
 notify_crowdsec_diary() {
   local body="$1"
-  notify_telegram "🛡️ Gece Saldırı Defteri" "$(notify_escape_html "$body")" "crowdsec-diary" "HTML"
+  notify_message "🛡️ Gece Saldırı Defteri" "$(notify_escape_html "$body")" "crowdsec-diary" "HTML"
 }
 
 notify_backup_ok() {
@@ -596,7 +603,7 @@ notify_backup_ok() {
   local body
   body="$(notify_html_alert "Son başarılı yedek zaman damgası: ${stamp}.")"
   notify_state_clear "restic-fail" 2>/dev/null || true
-  notify_telegram "✅ Yedekleme Tamamlandı" "$body" "restic-ok" "HTML"
+  notify_message "✅ Yedekleme Tamamlandı" "$body" "restic-ok" "HTML"
 }
 
 notify_backup_fail() {
@@ -698,25 +705,6 @@ notify_slo_backup_ok() {
     "Yedek ve geri yükleme denemesi yeniden izin verilen aralıkta." "HTML"
 }
 
-notify_slo_ops() {
-  local host="$1"
-  local details="${2:-}"
-  local body esc_details
-  esc_details="$(notify_escape_html "$details")"
-  body="$(notify_html_alert \
-    "Bakım ve otomasyon kontrollerinden biri beklenen zamanda tamamlanmadı." \
-    "• Ayrıntı: ${esc_details}
-• İlgili zamanlayıcı ve servis günlüklerini kontrol edin.")"
-  notify_send_with_transition \
-    "health-slo-ops" "fail" "⚠️ Operasyon Kontrolü Gecikti" "$body" "HTML"
-}
-
-notify_slo_ops_ok() {
-  notify_send_with_transition \
-    "health-slo-ops" "ok" "✅ Operasyon Kontrolleri Güncel" \
-    "Önceki bakım ve otomasyon gecikmesi sona erdi." "HTML"
-}
-
 notify_disk_warn() {
   local mount="$1"
   local detail="$2"
@@ -757,7 +745,7 @@ notify_smart_warn() {
   local body
   body="$(notify_html_alert \
     "SSD SMART kontrolü uyarı verdi: ${detail}" \
-    "• Durum: /ssd · <code>sudo smartctl -a /dev/sda</code>")"
+    "• Durum: /ssd · <code>lsblk -o NAME,LABEL</code> → <code>sudo smartctl -a /dev/sdX</code>")"
   notify_send_with_transition "ssd-smart" "fail" "⚠️ SSD SMART Uyarısı" "$body" "HTML"
 }
 
@@ -771,7 +759,7 @@ notify_ssd_usb_flap() {
   local detail="${1:-}"
   local body
   body="$(notify_html_alert \
-    "USB/SSD bağlantısı zayıflıyor olabilir. Yazılımsal kurtarma devrede; kablo değişimi gerekmez." \
+    "USB/SSD bağlantısı zayıflıyor olabilir. Yazılımsal kurtarma devrede; tekrarlarsa kabloyu, USB köprüsünü (JMS583) ve güç kaynağını kontrol et." \
     "• Detay: $(notify_escape_html "$detail")
 • Durum: /ssd · kurtarma: /recover
 • journal: <code>journalctl -k -g usb</code>")"
@@ -976,5 +964,5 @@ notify_test() {
   local gateway body
   gateway="$(panel_url gateway)"
   body="$(notify_html_alert "Bildirim kanalı ve servisler aktif." "" "Durum: $(notify_escape_html "$gateway")")"
-  notify_telegram "✅ Bildirim Testi" "$body" "test-once" "HTML"
+  notify_message "✅ Bildirim Testi" "$body" "test-once" "HTML"
 }

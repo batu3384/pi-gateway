@@ -120,7 +120,7 @@ query_recency_sec = int(os.environ["QUERY_RECENCY_SEC"])
 
 def curl_api(path):
     return subprocess.check_output(
-        ["curl", "-fsS", "-b", cookie_file, f"http://127.0.0.1:{port}{path}"],
+        ["curl", "-fsS", "--max-time", "15", "-b", cookie_file, f"http://127.0.0.1:{port}{path}"],
         text=True,
     )
 

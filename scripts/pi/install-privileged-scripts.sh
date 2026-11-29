@@ -34,10 +34,12 @@ SCRIPTS=(
   scripts/lib/env-file.sh
   scripts/lib/unified-login.sh
   scripts/lib/modem_inventory.py
+  scripts/lib/ufw-reconcile.py
   scripts/lib/ssd-alive.sh
   scripts/lib/ssd-usb-metrics.py
   scripts/lib/zte-h3600p.py
   scripts/lib/compose-profiles.sh
+  scripts/lib/images.sh
   scripts/pi/export-gateway-state.sh
   scripts/pi/export-adguard-metrics.sh
   scripts/pi/push-slo-heartbeat.sh
@@ -58,12 +60,20 @@ SCRIPTS=(
   scripts/lib/netalert-devices.py
   scripts/lib/notify.sh
   scripts/lib/openbot-notify.sh
+  scripts/lib/notify-outbox.py
+  scripts/pi/notify-outbox-flush.sh
+  scripts/pi/sync-ipv6-dns-firewall.sh
   scripts/lib/openbot-paths.sh
   scripts/lib/reset-gateway-units.sh
   scripts/pi/boot-notify.sh
   scripts/pi/jarvis-send.sh
   scripts/pi/jarvis-snapshot.sh
   scripts/pi/jarvis-health-brief.sh
+  scripts/pi/gateway-status.sh
+  scripts/pi/ops-report.sh
+  scripts/pi/restart-monitoring-stack.sh
+  scripts/lib/ops-broker.py
+  scripts/pi/pi-gateway-ops
   scripts/pi/fleet-shared-rotate.sh
   scripts/pi/render-ultron-pdf.sh
   scripts/pi/sync-fleet-routines.py
@@ -78,7 +88,7 @@ SCRIPTS=(
   scripts/lib/ensure-data-symlink.sh
   scripts/lib/containerd-root.sh
   scripts/lib/crowdsec-journal-feed.py
-  scripts/lib/telegram-panels.py
+  scripts/lib/panel-links.py
   scripts/pi/ssd-fsck.sh
   scripts/pi/ssd-health.sh
   scripts/pi/prune-sd-space.sh
@@ -93,7 +103,7 @@ SCRIPTS=(
 )
 
 run_root() {
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     "$@"
   else
     sudo "$@"
@@ -206,30 +216,10 @@ fi
 
 log "OK root-owned lib: $LIB_DIR"
 
+# shellcheck source=../lib/systemd-units.sh
+source "${REMOTE_DIR}/scripts/lib/systemd-units.sh"
 install_unit() {
-  local unit="$1"
-  local src="${REMOTE_DIR}/host/systemd/${unit}"
-  local dst="/etc/systemd/system/${unit}"
-  local tmp owner
-  [[ -f "$src" ]] || {
-    log "HATA: unit yok — $src"
-    exit 1
-  }
-  owner="${SUDO_USER:-${USER:-pi}}"
-  if [[ "$owner" == "root" && "$REMOTE_DIR" =~ /home/([^/]+)/ ]]; then
-    owner="${BASH_REMATCH[1]}"
-  fi
-  tmp="$(mktemp)"
-  sed -e "s|/home/PI_USER/pi-gateway|${REMOTE_DIR}|g" \
-      -e "s|/home/PI_USER|/home/${owner}|g" \
-      -e "s|User=PI_USER|User=${owner}|g" \
-      -e "s|Group=PI_USER|Group=${owner}|g" \
-      -e "s|chown PI_USER:PI_USER|chown ${owner}:${owner}|g" \
-      -e "s|Environment=PI_USER=PI_USER|Environment=PI_USER=${owner}|g" \
-      -e "s|Environment=NOTIFY_OWNER=PI_USER|Environment=NOTIFY_OWNER=${owner}|g" \
-      "$src" >"$tmp"
-  run_root install -o root -g root -m 644 "$tmp" "$dst"
-  rm -f "$tmp"
+  pg_install_unit "$1" "$REMOTE_DIR" || { log "HATA: unit kurulamadi — $1"; exit 1; }
 }
 
 for unit in \
@@ -237,6 +227,9 @@ for unit in \
   pi-fleet-watchdog.service pi-fleet-watchdog.timer \
   pi-gateway-health.service pi-gateway-health.timer \
   pi-gateway-health-failure.service \
+  pi-gateway-notify-outbox.service pi-gateway-notify-outbox.timer \
+  pi-gateway-ops.socket pi-gateway-ops@.service \
+  pi-gateway-dns6-firewall.service pi-gateway-dns6-firewall.timer \
   pi-gateway-boot-notify.service \
   pi-gateway-backup.service pi-gateway-backup.timer \
   pi-gateway-adguard-config.service \
@@ -259,11 +252,31 @@ run_root systemctl disable pi-gateway-dns-fallback.service 2>/dev/null || true
 run_root systemctl daemon-reload
 run_root systemctl reset-failed pi-gateway-dns-fallback.service pi-gateway-boot-notify.service 2>/dev/null || true
 run_root systemctl enable pi-gateway-boot-notify.service 2>/dev/null || true
-run_root systemctl enable --now pi-gateway-health.timer \
+run_root systemctl enable --now pi-gateway-health.timer pi-gateway-notify-outbox.timer pi-gateway-ops.socket pi-gateway-dns6-firewall.timer \
   pi-gateway-container-watchdog.timer pi-data-symlink.timer \
   pi-gateway-backup.timer pi-gateway-adguard-filters.timer \
   pi-gateway-crowdsec-journal.service 2>/dev/null || true
 log "OK systemd core/health/watchdog/fallback/boot units"
+
+# Ops broker client on PATH for the sandboxed agents and operators.
+run_root ln -sfn "${LIB_DIR}/scripts/pi/pi-gateway-ops" /usr/local/bin/pi-gateway-ops
+
+# OpenBot agents: no sudo, no Docker socket, read-only repo/state (see ops broker).
+# LoadState works unprivileged; "systemctl cat" fails on the root-only tavily drop-in.
+if [[ "$(systemctl show -p LoadState --value openbot.service 2>/dev/null)" == "loaded" ]]; then
+  _sandbox_src="${REMOTE_DIR}/host/systemd/openbot.service.d/50-pi-gateway-sandbox.conf"
+  _sandbox_dst=/etc/systemd/system/openbot.service.d/50-pi-gateway-sandbox.conf
+  _sandbox_tmp="$(mktemp)"
+  sed -e "s|/home/PI_USER|/home/${_pi_state_user}|g" "$_sandbox_src" >"$_sandbox_tmp"
+  if ! run_root cmp -s "$_sandbox_tmp" "$_sandbox_dst" 2>/dev/null; then
+    run_root install -o root -g root -m 644 -D "$_sandbox_tmp" "$_sandbox_dst"
+    run_root systemctl daemon-reload
+    run_root systemctl try-restart openbot.service || log "WARN: openbot restart failed"
+    log "OK openbot sandbox drop-in (restarted)"
+  fi
+  rm -f "$_sandbox_tmp"
+  unset _sandbox_src _sandbox_dst _sandbox_tmp
+fi
 
 if [[ -f "${REMOTE_DIR}/host/udev/99-pi-gateway-jmicron.rules" ]]; then
   run_root install -o root -g root -m 644 \

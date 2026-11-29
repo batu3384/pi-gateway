@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # USB storage + usbcore quirks (JMicron JMS583 vb.) — Mac migrate/flash/cmdline
-set -euo pipefail
 
 # usb-storage :u = IGNORE_UAS (bulk-only). usbcore :k = USB_QUIRK_NO_LPM.
 detect_usb_quirk() {

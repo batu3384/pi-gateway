@@ -43,9 +43,6 @@ hosts=(
   "logs.${LAN_DOMAIN}"
   "devices.${LAN_DOMAIN}"
 )
-if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-  hosts+=("n8n.${LAN_DOMAIN}")
-fi
 
 log "Sertifika uretiliyor: ${hosts[*]}"
 mkcert -cert-file "$CERT_FILE" -key-file "$KEY_FILE" "${hosts[@]}"

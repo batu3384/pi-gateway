@@ -10,7 +10,7 @@ LOG_TAG="pi-gateway-neutralize-sd"
 log() { echo "[neutralize-sd] $*"; logger -t "$LOG_TAG" "$*" 2>/dev/null || true; }
 die() { log "HATA: $*"; exit 1; }
 
-[[ "$(id -u)" -eq 0 ]] || die "root gerekli"
+[[ "${EUID}" -eq 0 ]] || die "root gerekli"
 [[ "$CONFIRM" == "yes" ]] || die "CONFIRM=yes gerekli"
 
 root_src="$(findmnt -n -o SOURCE / || true)"

@@ -203,10 +203,14 @@ def validate_source_sample(sample: str, url: str) -> None:
 
 
 def source_line_delta_limit(
-    old_lines: int, source_metadata: dict[str, Any] | None = None
+    old_lines: int, source_metadata: dict[str, Any] | None = None, new_lines: int | None = None
 ) -> int:
-    # Buyuk ani kesinti/zehirlenmeyi yakala: onceki satir sayisinin %50'si (taban 500)
+    # Truncation or poisoning shows up as a sudden shrink: more than 50 % fewer lines
+    # fails. Threat lists grow legitimately (HaGeZi TIF +58 % in one day), so growth is
+    # allowed up to 2x here; per-list max_rules and the profile budget still cap it.
     _ = source_metadata
+    if new_lines is not None and new_lines > old_lines:
+        return max(500, old_lines)
     return max(500, old_lines // 2)
 
 
@@ -309,7 +313,7 @@ def preflight_url(
             prev.get("last_good_line_count") or prev.get("line_count")
         )
         new_lines = total_lines
-        delta_limit = source_line_delta_limit(old_lines, source_metadata)
+        delta_limit = source_line_delta_limit(old_lines, source_metadata, new_lines)
         if old_lines and abs(new_lines - old_lines) > delta_limit:
             raise RuntimeError(
                 f"sample delta too large: {url} ({old_lines}->{new_lines} satir)"
@@ -1058,13 +1062,15 @@ def governance_check() -> int:
     errors, _warnings = validate_filter_status(
         status, desired, metadata, max_total_rules
     )
-    state = load_previous_state()
-    if state.get("failure_reasons"):
-        errors.append(f"state: onceki apply basarisiz ({','.join(state['failure_reasons'])})")
     if errors:
         for error in errors:
             log_err(f"governance: {error}")
         return 1
+    # Live lists are healthy; a refused refresh only means they are not the newest.
+    state = load_previous_state()
+    if state.get("failure_reasons"):
+        log_err(f"governance: refresh held, live lists OK ({','.join(state['failure_reasons'])})")
+        return 3
     return 0
 
 
@@ -1109,6 +1115,8 @@ def self_check() -> None:
         raise AssertionError("broad TLD rule sample accepted")
     assert source_line_delta_limit(4687, {"max_rules": 4000000}) == 2343
     assert source_line_delta_limit(100, {"max_rules": 4000000}) == 500
+    assert source_line_delta_limit(269483, None, 425471) == 269483  # growth up to 2x
+    assert source_line_delta_limit(269483, None, 100000) == 134741  # shrink limit
     bad = {"filters": [{"url": "https://example.test/list.txt", "enabled": False, "rules_count": 0}]}
     errors, _ = validate_filter_status(
         bad, [("Test", "https://example.test/list.txt")], sample_meta

@@ -36,7 +36,8 @@ fi
 if [[ "$shebang" != "#!/usr/bin/env node" ]]; then
   # Bozuk kopya bun önbelleğiyle aynı inode ise yeniden indirme şart.
   rm -rf "$pkg" "$cache"
-  "$BUN" install -g @tavily/cli
+  # Pinned (>= 7 days old when chosen); the CLI runs inside the agent sandbox.
+  "$BUN" install -g @tavily/cli@1.0.1
 fi
 cli="$(readlink -f "$cli_link")"
 [[ -f "$cli" ]] || die "tvly kurulmadı"
@@ -56,6 +57,8 @@ sudo tee "$DROP" >/dev/null <<EOF
 [Service]
 EnvironmentFile=-${ENVF}
 EOF
+# Only a path, no secret: world-readable so daemon-reload stops warning about it.
+sudo chmod 0644 "$DROP"
 sudo systemctl daemon-reload
 if systemctl is-active --quiet openbot.service 2>/dev/null; then
   sudo systemctl restart openbot.service

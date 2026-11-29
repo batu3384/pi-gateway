@@ -1,9 +1,10 @@
 [Unit]
-Description=Pi Gateway ISP speed sample every 3 hours
+Description=Pi Gateway ISP speed sample every 6 hours
 
 [Timer]
-OnCalendar=*-*-* 00/3:15:00
-Persistent=true
+# Each sample saturates the line for ~15 s; four a day is enough for the trend.
+OnCalendar=*-*-* 03,09,15,21:15:00
+Persistent=false
 AccuracySec=5min
 
 [Install]

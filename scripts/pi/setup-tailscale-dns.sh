@@ -48,9 +48,19 @@ print(json.dumps({
 }))
 ")"
 log "DNS yaziliyor (NS=$TS_IP Override=on split=${LAN_DOMAIN})..."
-resp="$(curl --config "$API_AUTH_FILE" -fsS -X POST "${BASE}/dns/configuration" \
-  -H "Content-Type: application/json" \
-  -d "$body")"
+resp_file="$(mktemp)"
+code="$(curl --config "$API_AUTH_FILE" -sS -o "$resp_file" -w '%{http_code}' --max-time 30 \
+  -X POST "${BASE}/dns/configuration" -H "Content-Type: application/json" -d "$body" || echo 000)"
+resp="$(cat "$resp_file")"
+rm -f "$resp_file"
+case "$code" in
+  2??) ;;
+  401|403)
+    # An expired API key is an operator task, not a deploy failure: the tailnet keeps its DNS config.
+    log "WARN: TAILSCALE_API_KEY rejected (HTTP ${code}) — expired or missing dns scope; rotate it in the Tailscale admin console. Tailnet DNS unchanged."
+    exit 0 ;;
+  *) log "HATA: Tailscale API HTTP ${code}"; exit 1 ;;
+esac
 printf '%s\n' "$resp" | python3 -c "
 import json,sys
 d=json.load(sys.stdin)

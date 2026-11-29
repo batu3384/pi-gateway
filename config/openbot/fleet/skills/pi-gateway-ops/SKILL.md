@@ -1,17 +1,17 @@
 ---
 name: pi-gateway-ops
 description: "Pi Gateway ev sunucusu ops. Sistem/stack/durum/yedek/DNS/container/trend sorularında kullan. Forgejo/Syncthing YOK."
-version: 3.1.0
+version: 4.0.0
 author: Pi Gateway
 license: MIT
 platforms: [linux]
 metadata:
   openbot:
-    tags: [Pi-Gateway, ops, health, docker, restic, trends]
+    tags: [Pi-Gateway, ops, health, restic, trends]
 ---
 # Pi Gateway ops
 
-Home server: Raspberry Pi 4B 4GB (Hibrit: OS microSD, veri + Docker `/mnt/ssd`). Repo: `~/pi-gateway`.
+Home server: Raspberry Pi 4B 4GB (Hibrit: OS microSD, veri + Docker `/mnt/ssd`). Kod: `/usr/local/lib/pi-gateway` (salt okunur).
 
 ## Stack (güncel SSOT)
 
@@ -21,35 +21,32 @@ NetAlertX (`devices.home`), CrowdSec (`DOCKER-USER` + journald) + UFW, Restic, T
 
 **Emekli / Yok:** Homepage, Uptime Kuma, Prometheus, n8n (`ENABLE_N8N=false`), Forgejo, Syncthing, Alertmanager, Immich, Nextcloud, Home Assistant.
 
-## Script — iki kopya
+## Yetki modeli
 
-- Repo: `__REMOTE_DIR__` (`~/pi-gateway`)
-- Systemd: `/usr/local/lib/pi-gateway/` — unit’ler buradan çalışır.
-
-Senkron gerekirse:
-```bash
-sudo bash __REMOTE_DIR__/scripts/pi/install-privileged-scripts.sh
-```
-
-## Hızlı durum & 7 günlük trend brifingi
+Sandbox: `sudo` ve Docker soketi yok; repo ve `.env` görünmez. Tüm tanılama ve onarım `pi-gateway-ops` ile:
 
 ```bash
-# Anlık sistem fotoğrafı
-REMOTE_DIR=__REMOTE_DIR__ bash __REMOTE_DIR__/scripts/pi/jarvis-snapshot.sh
-
-# Sabah / trend brifingi (anlık + VictoriaMetrics 7g trend + OpenBot 24s filo durumu)
-REMOTE_DIR=__REMOTE_DIR__ bash __REMOTE_DIR__/scripts/pi/jarvis-health-brief.sh
-
-# Derin sistem sağlığı
-REMOTE_DIR=__REMOTE_DIR__ bash __REMOTE_DIR__/scripts/pi/health-check.sh
+pi-gateway-ops snapshot              # anlık sistem fotoğrafı
+pi-gateway-ops brief                 # anlık + VictoriaMetrics 7g trend + OpenBot 24s filo özeti
+pi-gateway-ops status                # durum kartı
+pi-gateway-ops ps                    # konteyner durumları
+pi-gateway-ops logs adguard 100      # konteyner logu (en fazla 300 satır)
+pi-gateway-ops journal pi-gateway-health.service 50
+pi-gateway-ops health-check          # derin sağlık taraması (emirle)
+pi-gateway-ops restart grafana       # tek konteyner restart (emirle)
+pi-gateway-ops recover-stack         # stack kurtarma (emirle)
+pi-gateway-ops restart-monitoring    # izleme yığını restart (emirle)
+pi-gateway-ops help                  # izinli komutlar
 ```
+
+Unit'ler root'a ait `/usr/local/lib/pi-gateway/` kopyasından çalışır; deploy Mac'ten gelir.
 
 Cevap kısa ve net olsun: temel metrikler, 7g eğilimler, konteyner durumu, varsa failed unit/rutin, disk/RAM özeti.
 
 ## Yedek
 
 - Timer: `pi-gateway-backup.timer` → `backup.sh` → `restic-backup.sh` (`/mnt/ssd/pi-gateway-data/backups/restic`).
-- Başarı: son `restic snapshot` + `~/pi-gateway/backups/<stamp>/` (secret içermez). Rutin gece yedeği sessizdir; yalnız hata olursa bildirim gider.
+- Başarı: son `restic snapshot` ve yerel yedek damgası (`pi-gateway-ops report backup`). Rutin gece yedeği sessizdir; yalnız hata olursa bildirim gider.
 
 ## Bilinen notlar
 
@@ -59,5 +56,5 @@ Cevap kısa ve net olsun: temel metrikler, 7g eğilimler, konteyner durumu, vars
 
 ## Panel & Hızlı Komutlar
 
-`/menu` veya “menü” → `REMOTE_DIR=__REMOTE_DIR__ bash __REMOTE_DIR__/scripts/pi/gateway-status.sh` (stdout’u aynen yaz).
-`/dns`, `/ssd`, `/backup`, `/recover` → `telegram-ops.sh --stdout` (ayrı skill). Çıktıyı doğrudan sohbete yaz.
+`/menu` veya “menü” → `pi-gateway-ops status` (stdout'u aynen yaz).
+`/dns`, `/ssd`, `/backup`, `/recover` → ayrı beceriler (`pi-gateway-ops report …`, `pi-gateway-ops recover`). Çıktıyı doğrudan sohbete yaz.

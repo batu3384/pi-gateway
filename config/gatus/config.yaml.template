@@ -4,6 +4,9 @@
 log:
   level: warn
 
+# /metrics for VictoriaMetrics: DNS availability SLI (gatus_results_endpoint_success).
+metrics: true
+
 storage:
   type: sqlite
   path: /data/gatus.db
@@ -21,8 +24,41 @@ external-endpoints:
     token: "${GATUS_PUSH_TOKEN_DRILL}"
 
 endpoints:
-  - name: AdGuard DNS
+  # Real DNS queries (the SLI). AdGuard answers the local rewrite itself; the external
+  # name exercises AdGuard -> Unbound -> DoT.
+  - name: AdGuard local rewrite
     group: dns
+    url: "host.docker.internal"
+    dns:
+      query-name: "gateway.${LAN_DOMAIN}"
+      query-type: "A"
+    interval: 1m
+    conditions:
+      - "[DNS_RCODE] == NOERROR"
+      - "[BODY] == ${PI_STATIC_IP}"
+
+  - name: AdGuard recursive
+    group: dns
+    url: "host.docker.internal"
+    dns:
+      query-name: "cloudflare.com"
+      query-type: "A"
+    interval: 1m
+    conditions:
+      - "[DNS_RCODE] == NOERROR"
+
+  - name: Unbound recursive
+    group: dns
+    url: "unbound:5335"
+    dns:
+      query-name: "cloudflare.com"
+      query-type: "A"
+    interval: 1m
+    conditions:
+      - "[DNS_RCODE] == NOERROR"
+
+  - name: AdGuard admin UI
+    group: panels
     url: http://host.docker.internal:${ADGUARD_WEB_PORT}/
     interval: 2m
     conditions:
@@ -51,13 +87,6 @@ endpoints:
     group: panels
     url: http://dozzle:8080/
     interval: 2m
-    conditions:
-      - "[STATUS] == 200"
-
-  - name: Gatus self
-    group: panels
-    url: http://localhost:8080/
-    interval: 5m
     conditions:
       - "[STATUS] == 200"
 

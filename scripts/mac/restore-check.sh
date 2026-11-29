@@ -9,7 +9,10 @@ PI_USER="${PI_USER:-pi}"
 PI_HOST="$(deploy_host)"
 REMOTE_DIR="${REMOTE_DIR:-/home/$PI_USER/pi-gateway}"
 LOCAL_REPO="${MAC_BACKUP_DEST:-$HOME/Backups/pi-gateway}/restic"
-RESTIC_IMAGE="${RESTIC_IMAGE:-restic/restic@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510}"
+# shellcheck source=../lib/images.sh
+source "$SCRIPT_DIR/../lib/images.sh"
+RESTIC_IMAGE="${RESTIC_IMAGE:-$(pg_compose_image restic || true)}"
+[[ -n "$RESTIC_IMAGE" ]] || { echo "[restic] ERROR: restic image not found in compose/docker-compose.yml" >&2; exit 1; }
 CHECK_SUBSET="${RESTIC_CHECK_SUBSET:-5%}"
 RESTIC_TIMEOUT_SEC="${RESTIC_TIMEOUT_SEC:-7200}"
 TARGET="${1:-both}"
@@ -46,7 +49,7 @@ case "$TARGET" in
 set -euo pipefail
 source "$REMOTE_DIR/scripts/lib/env-file.sh"
 read_remote_dotenv || { echo "[restore-check] HATA: .env dotenv parser hatasi" >&2; exit 1; }
-RESTIC_IMAGE="${RESTIC_IMAGE:-restic/restic@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510}"
+RESTIC_IMAGE="${RESTIC_IMAGE:?RESTIC_IMAGE not passed}"
 [[ -d "$RESTIC_REPOSITORY" ]] || { echo "[restore-check] HATA: Pi repo yok"; exit 1; }
 timeout "${RESTIC_TIMEOUT_SEC:-7200}" docker run --rm --network none \
   -e RESTIC_PASSWORD \
@@ -72,7 +75,7 @@ source "$REMOTE_DIR/scripts/lib/env-file.sh"
 read_remote_dotenv || { echo "[restore-check] HATA: .env dotenv parser hatasi" >&2; exit 1; }
 [[ -n "${RESTIC_PASSWORD:-}" ]] || { echo "[restore-check] HATA: RESTIC_PASSWORD bos" >&2; exit 1; }
 RESTIC_REPOSITORY="${RESTIC_REPOSITORY:?RESTIC_REPOSITORY missing}"
-RESTIC_IMAGE="${RESTIC_IMAGE:-restic/restic@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510}"
+RESTIC_IMAGE="${RESTIC_IMAGE:?RESTIC_IMAGE not passed}"
 [[ -d "$RESTIC_REPOSITORY" ]] || { echo "[restore-check] HATA: Pi repo yok"; exit 1; }
 timeout "${RESTIC_TIMEOUT_SEC:-7200}" docker run --rm --network none \
   -e RESTIC_PASSWORD \

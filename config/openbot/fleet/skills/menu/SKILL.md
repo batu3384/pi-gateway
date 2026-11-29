@@ -1,7 +1,7 @@
 ---
 name: menu
-description: "Pi Gateway durum kartı. Kullanıcı /menu, menü veya panel durumu isteyince gateway-status.sh çalıştır; çıktıyı aynen yaz."
-version: 1.2.0
+description: "Pi Gateway durum kartı. Kullanıcı /menu, menü veya panel durumu isteyince pi-gateway-ops status çalıştır; çıktıyı aynen yaz."
+version: 2.0.0
 author: Pi Gateway
 license: MIT
 platforms: [linux]
@@ -22,7 +22,7 @@ Kullanıcı şunlardan birini isterse:
 ## Action
 
 ```bash
-REMOTE_DIR=__REMOTE_DIR__ bash __REMOTE_DIR__/scripts/pi/gateway-status.sh
+pi-gateway-ops status
 ```
 
-Çıktıyı olduğu gibi sohbete yaz. Telegram’a gönderme.
+Çıktıyı olduğu gibi sohbete yaz.

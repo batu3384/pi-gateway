@@ -22,7 +22,7 @@ STATE_OWNER="${PI_USER:-${SUDO_USER:-${USER:-pi}}}"
 source "$SCRIPT_DIR/../lib/stack-health.sh"
 
 run_as_needed() {
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     "$@"
   else
     sudo "$@"
@@ -39,9 +39,10 @@ usage_pct() {
 }
 
 file_age_days() {
-  local path="$1"
+  local path="$1" mtime
   [[ -f "$path" ]] || { echo -1; return 0; }
-  python3 -c 'import os,sys,time; print(int((time.time()-os.path.getmtime(sys.argv[1]))//86400))' "$path"
+  mtime="$(stat -c %Y "$path" 2>/dev/null)" || { echo -1; return 0; }
+  echo $(( (${EPOCHSECONDS:-$(date +%s)} - mtime) / 86400 ))
 }
 
 degraded=0
@@ -205,7 +206,7 @@ _install_state_file() {
   local src="$1" dst="$2" dir stage
   dir="$(dirname "$dst")"
   stage="${dir}/.$(basename "$dst").tmp.$$"
-  if [[ "$(id -u)" -eq 0 ]] || { [[ -d "$dir" && -w "$dir" ]] && [[ ! -e "$dst" || -w "$dst" ]]; }; then
+  if [[ "${EUID}" -eq 0 ]] || { [[ -d "$dir" && -w "$dir" ]] && [[ ! -e "$dst" || -w "$dst" ]]; }; then
     install -m 644 "$src" "$stage"
     mv -f "$stage" "$dst"
   else
@@ -387,18 +388,12 @@ echo "[export-state] OK ${METRICS_FILE}"
 source "$SCRIPT_DIR/../lib/notify.sh"
 DNS_LATENCY_WARN_MS="${DNS_LATENCY_WARN_MS:-150}"
 PANEL_LATENCY_WARN_MS="${PANEL_LATENCY_WARN_MS:-800}"
-dns_ms="$(python3 -c 'import json,sys
+read -r dns_ms panel_ms < <(python3 -c 'import json,sys
 try:
     d=json.loads(sys.argv[1] or "{}")
 except Exception:
     d={}
-print(int(d.get("dns_latency_ms", -1) or -1))' "$probe_json" 2>/dev/null || echo -1)"
-panel_ms="$(python3 -c 'import json,sys
-try:
-    d=json.loads(sys.argv[1] or "{}")
-except Exception:
-    d={}
-print(int(d.get("panel_latency_ms", -1) or -1))' "$probe_json" 2>/dev/null || echo -1)"
+print(int(d.get("dns_latency_ms", -1) or -1), int(d.get("panel_latency_ms", -1) or -1))' "$probe_json" 2>/dev/null || echo "-1 -1")
 slow=0
 detail=""
 if [[ "$dns_ms" =~ ^[0-9]+$ ]] && (( dns_ms > DNS_LATENCY_WARN_MS )); then

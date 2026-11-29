@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # Stack sagligi ve kurtarma kilidi (health-check, watchdog, recover-ro)
-set -euo pipefail
 # recover-ro TimeoutStartSec (360) altinda kalmali; waiter biraz daha uzun bekler
 STACK_RECOVER_WAIT_SEC="${STACK_RECOVER_WAIT_SEC:-330}"
 STACK_LOCK_FILE="${STACK_LOCK_FILE:-/run/pi-gateway/stack-recover.lock}"
@@ -26,21 +26,24 @@ unset _STACK_HEALTH_DIR
 ensure_runtime_dir() {
   local owner
   owner="$(pi_user_from_remote_dir "${REMOTE_DIR:-/home/${PI_USER:-pi}/pi-gateway}")"
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     mkdir -p "$PI_GATEWAY_RUNTIME_DIR"
     chown "${owner}:${owner}" "$PI_GATEWAY_RUNTIME_DIR" 2>/dev/null || true
     chmod 775 "$PI_GATEWAY_RUNTIME_DIR" 2>/dev/null || true
   else
     mkdir -p "$PI_GATEWAY_RUNTIME_DIR" 2>/dev/null \
-      || sudo mkdir -p "$PI_GATEWAY_RUNTIME_DIR" 2>/dev/null || true
-    sudo chown "${owner}:${owner}" "$PI_GATEWAY_RUNTIME_DIR" 2>/dev/null || true
-    sudo chmod 775 "$PI_GATEWAY_RUNTIME_DIR" 2>/dev/null || true
+      || sudo -n mkdir -p "$PI_GATEWAY_RUNTIME_DIR" 2>/dev/null || true
+    # Called on every health tick: only escalate when ownership or mode drifted.
+    if [[ "$(stat -c '%U:%G:%a' "$PI_GATEWAY_RUNTIME_DIR" 2>/dev/null)" != "${owner}:${owner}:775" ]]; then
+      sudo -n chown "${owner}:${owner}" "$PI_GATEWAY_RUNTIME_DIR" 2>/dev/null || true
+      sudo -n chmod 775 "$PI_GATEWAY_RUNTIME_DIR" 2>/dev/null || true
+    fi
   fi
 }
 runtime_rm() {
   local path="$1"
   rm -f "$path" 2>/dev/null && return 0
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     rm -f "$path" 2>/dev/null || return 1
   else
     sudo rm -f "$path" 2>/dev/null || return 1
@@ -53,7 +56,7 @@ runtime_write() {
     return 0
   fi
   owner="$(pi_user_from_remote_dir "${REMOTE_DIR:-/home/${PI_USER:-pi}/pi-gateway}")"
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     printf '%s\n' "$content" >"$path"
     [[ -n "$owner" && "$owner" != "root" ]] && chown "${owner}:${owner}" "$path" 2>/dev/null || true
   else
@@ -179,11 +182,11 @@ clear_storage_degraded() {
 degraded_stop_optional_apps() {
   local remote_dir="${1:-${REMOTE_DIR:-}}"
   local svc
-  for svc in n8n gatus crowdsec dozzle docker-socket-proxy netalertx victoriametrics grafana node-exporter openbot; do
+  for svc in gatus crowdsec dozzle docker-socket-proxy netalertx victoriametrics grafana node-exporter openbot; do
     docker stop "$svc" >/dev/null 2>&1 || true
   done
   if systemctl is-active --quiet openbot.service 2>/dev/null; then
-    if [[ "$(id -u)" -eq 0 ]]; then
+    if [[ "${EUID}" -eq 0 ]]; then
       systemctl stop openbot.service >/dev/null 2>&1 || true
     else
       sudo -n systemctl stop openbot.service >/dev/null 2>&1 || true
@@ -213,6 +216,7 @@ stack_recover_suppressed() {
   fi
   if [[ -f "$STACK_RECOVER_COOLDOWN_FILE" ]]; then
     last_ts="$(cat "$STACK_RECOVER_COOLDOWN_FILE" 2>/dev/null || echo 0)"
+    [[ "$last_ts" =~ ^[0-9]+$ ]] || last_ts=0
     now="$(date +%s)"
     if (( now - last_ts < cooldown )); then
       return 0
@@ -312,7 +316,7 @@ acquire_recover_lock_wait() {
   mkdir -p "$(dirname "$STACK_LOCK_FILE")" 2>/dev/null || return 1
   [[ ! -L "$STACK_LOCK_FILE" ]] || return 1
   touch "$STACK_LOCK_FILE" 2>/dev/null || return 1
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     chown -h "${owner}:${owner}" "$STACK_LOCK_FILE" 2>/dev/null || true
   fi
   chmod 664 "$STACK_LOCK_FILE" 2>/dev/null || true
@@ -335,7 +339,7 @@ ensure_public_state_dir() {
   pub_dir="${PI_GATEWAY_PUBLIC_DIR:-/var/lib/pi-gateway/public}"
   pub_file="${pub_dir}/state.json"
   mkdir -p "$pub_dir" 2>/dev/null || sudo mkdir -p "$pub_dir" 2>/dev/null || return 1
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     chown -h "${owner}:${owner}" "$pub_dir" 2>/dev/null || true
     chmod 755 "$pub_dir" 2>/dev/null || true
   fi
@@ -346,7 +350,7 @@ ensure_public_state_dir() {
     else
       printf '{"ts":"","ssd_mount_healthy":1,"storage_degraded":0}\n' >"$tmp"
     fi
-    if [[ "$(id -u)" -eq 0 ]]; then
+    if [[ "${EUID}" -eq 0 ]]; then
       install -o "$owner" -g "$owner" -m 644 "$tmp" "$pub_file" 2>/dev/null || cp "$tmp" "$pub_file"
     else
       install -m 644 "$tmp" "$pub_file" 2>/dev/null || sudo install -o "$owner" -g "$owner" -m 644 "$tmp" "$pub_file" 2>/dev/null || true
@@ -360,7 +364,7 @@ run_compose_up() {
   local lib="${PI_GATEWAY_LIB_DIR:-/usr/local/lib/pi-gateway}"
   local script
   # Root systemd birimlerinde yalnizca root-owned lib (trust boundary); non-root/dev ortamlarda REMOTE_DIR once
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     [[ -x "${lib}/scripts/pi/recover-compose-up.sh" ]] || return 1
     script="${lib}/scripts/pi/recover-compose-up.sh"
   elif [[ -f "${remote_dir}/scripts/pi/recover-compose-up.sh" ]]; then
@@ -370,7 +374,7 @@ run_compose_up() {
   else
     script="${remote_dir}/scripts/pi/recover-compose-up.sh"
   fi
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     runuser -u "$pi_user" -- env \
       REMOTE_DIR="$remote_dir" \
       COMPOSE_RECOVER_MODE="${COMPOSE_RECOVER_MODE:-}" \
@@ -383,7 +387,7 @@ recover_script_path() {
   local remote_dir="$1"
   local lib="${PI_GATEWAY_LIB_DIR:-/usr/local/lib/pi-gateway}"
   # Root iken yalnizca root-owned /usr/local/lib; non-root/Mac testlerinde REMOTE_DIR once
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     [[ -x "${lib}/scripts/pi/recover-readonly-root.sh" ]] || return 1
     echo "${lib}/scripts/pi/recover-readonly-root.sh"
   elif [[ -f "${remote_dir}/scripts/pi/recover-readonly-root.sh" ]]; then
@@ -400,7 +404,7 @@ apply_adguard_rewrites_best_effort() {
   local script
   local pi_user
   local rc=0
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     [[ -x "${lib}/scripts/pi/apply-adguard-rewrites.sh" ]] || return 0
     script="${lib}/scripts/pi/apply-adguard-rewrites.sh"
   elif [[ -f "${remote_dir}/scripts/pi/apply-adguard-rewrites.sh" ]]; then
@@ -412,7 +416,7 @@ apply_adguard_rewrites_best_effort() {
   fi
   [[ -x "$script" || -f "$script" ]] || return 0
   pi_user="$(pi_user_from_remote_dir "$remote_dir")"
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     runuser -u "$pi_user" -- env REMOTE_DIR="$remote_dir" bash "$script" >/dev/null 2>&1 || rc=$?
   else
     REMOTE_DIR="$remote_dir" bash "$script" >/dev/null 2>&1 || rc=$?

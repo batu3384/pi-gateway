@@ -1,6 +1,6 @@
 [Unit]
 Description=Pi Gateway boot lifecycle notify (OpenBot Jarvis)
-Documentation=file:///home/PI_USER/pi-gateway/docs/OPERATIONS.md
+Documentation=file:///home/PI_USER/pi-gateway/docs/how-to/operations.md
 After=network-online.target openbot.service
 Wants=network-online.target openbot.service
 

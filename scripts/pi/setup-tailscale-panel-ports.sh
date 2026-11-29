@@ -16,7 +16,7 @@ TS_PANEL_DIRECT_PORTS="${TS_PANEL_DIRECT_PORTS:-false}"
 if [[ "$TS_PANEL_DIRECT_PORTS" != "true" ]]; then
   log "TS_PANEL_DIRECT_PORTS!=true — eski :PORT DNAT kurallari temizlenecek"
 else
-  log "WARN: :PORT erisim Caddy basic_auth bypass — tailnet ACL siki olmali (docs/TAILSCALE.md)"
+  log "WARN: :PORT erisim Caddy basic_auth bypass — tailnet ACL siki olmali (docs/how-to/tailscale.md)"
 fi
 ACL_APPLIED_MARKER="${TAILSCALE_ACL_APPLIED_MARKER:-/var/lib/pi-gateway/tailscale-acl-applied}"
 if [[ "$TS_PANEL_DIRECT_PORTS" == "true" \
@@ -132,9 +132,6 @@ PORT_MAP=(
   "grafana:${GRAFANA_PORT:-3030}:127.0.0.1:${GRAFANA_PORT:-3030}"
   "devices:${NETALERTX_PORT:-20211}:${NETALERTX_LISTEN_ADDR:-172.17.0.1}:${NETALERTX_PORT:-20211}"
 )
-if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-  PORT_MAP+=("n8n:${N8N_PORT:-5678}:127.0.0.1:${N8N_PORT:-5678}")
-fi
 
 tmp="$(mktemp)"
 ports_ufw=()

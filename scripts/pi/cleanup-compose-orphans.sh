@@ -11,10 +11,4 @@ for name in "${REMOVED[@]}"; do
   fi
 done
 
-# Eski panel poller state (Hermes sole inbox)
-if [[ -d /var/lib/pi-gateway/telegram-bot-state ]]; then
-  sudo rm -rf /var/lib/pi-gateway/telegram-bot-state
-  log "silindi: telegram-bot-state"
-fi
-
 log "OK"

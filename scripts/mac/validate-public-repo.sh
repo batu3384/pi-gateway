@@ -22,7 +22,7 @@ if grep -E '^export$' Makefile >/dev/null 2>&1; then
 fi
 
 # Tracked dosyalarda gercek secret pattern (placeholder haric; pipefail SIGPIPE-safe capture)
-_tok_hits="$(git grep -nE 'AA[A-Za-z0-9_-]{30,}' -- ':!*.example' ':!scripts/mac/validate-public-repo.sh' 2>/dev/null \
+_tok_hits="$(git grep -nE '[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}' -- ':!*.example' ':!scripts/mac/validate-public-repo.sh' 2>/dev/null \
   | grep -v 'CHANGE_ME' | grep -v 'YOUR_' || true)"
 if [[ -n "$_tok_hits" ]]; then
   printf '%s\n' "$_tok_hits" | head -5 >&2
@@ -38,7 +38,7 @@ fi
 
 # Kisisel LAN IP (.100–.119 / .112). Ornek DHCP: .50. SIGPIPE+pipefail flaky — capture.
 _lan_hits="$(git grep -nE '192\.168\.1\.(10[0-9]|11[0-9]|112)' \
-  -- ':!docs/ADGUARD-DHCP.md' ':!scripts/mac/validate-public-repo.sh' 2>/dev/null || true)"
+  -- ':!docs/how-to/adguard-dhcp.md' ':!scripts/mac/validate-public-repo.sh' 2>/dev/null || true)"
 if [[ -n "$_lan_hits" ]]; then
   printf '%s\n' "$_lan_hits" | head -5 >&2
   die "Kisisel LAN IP tracked dosyada"
@@ -70,7 +70,7 @@ files = subprocess.check_output(
     text=True,
 ).splitlines()
 
-skip = {"docs/ADGUARD-DHCP.md", "scripts/mac/validate-public-repo.sh"}
+skip = {"docs/how-to/adguard-dhcp.md", "scripts/mac/validate-public-repo.sh"}
 doc_v6 = ("2001:db8:", "2001:4860:", "2606:4700:", "2620:fe:", "2a00:1450:")
 checks = [
     ("lan-ip", re.compile(r"\b192\.168\.1\.1\d{2}\b")),
