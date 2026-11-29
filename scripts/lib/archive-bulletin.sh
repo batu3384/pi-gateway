@@ -7,9 +7,9 @@ body="$(cat)"
 printf '%s\n' "$body"
 [[ -n "${body// }" ]] || exit 0
 dir="${BULLETIN_ARCHIVE_DIR:-/var/lib/pi-gateway/bulletins}"
+# No world-writable /tmp fallback: without the archive dir the text still goes to stdout.
 if ! mkdir -p "$dir" 2>/dev/null || [[ ! -w "$dir" ]]; then
-  dir="/tmp/pi-gateway-bulletins"
-  mkdir -p "$dir" 2>/dev/null || exit 0
+  exit 0
 fi
 file="${dir}/$(date +%Y-%m-%d-%H%M)-${slug}.md"
 printf '%s\n' "$body" >"$file" 2>/dev/null || true

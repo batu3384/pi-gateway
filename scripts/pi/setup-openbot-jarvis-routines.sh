@@ -38,7 +38,3 @@ else
   exit "$rc"
 fi
 
-for unit in jarvis-bulletin-morning jarvis-bulletin-fx jarvis-bulletin-evening \
-  jarvis-bulletin-night jarvis-fx-prepare; do
-  sudo systemctl disable --now "${unit}.timer" 2>/dev/null || true
-done

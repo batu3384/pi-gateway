@@ -26,13 +26,16 @@ require_cmd_soft() {
   if command -v "$cmd" >/dev/null 2>&1; then
     ok "command: $cmd"
   else
-    fail "missing command: $cmd"
+    warn "missing optional command: $cmd (compose config is then validated only on the Pi and in CI)"
   fi
 }
 
+require_cmd() {
+  if command -v "$1" >/dev/null 2>&1; then ok "command: $1"; else fail "missing command: $1"; fi
+}
 require_cmd_soft docker
-require_cmd_soft ssh
-require_cmd_soft python3
+require_cmd ssh
+require_cmd python3
 
 if command -v shellcheck >/dev/null 2>&1; then
   ok "command: shellcheck"
@@ -73,16 +76,6 @@ if [[ -f "$PROJECT_DIR/.env" ]]; then
   check_pw "DOZZLE_ADMIN_PASSWORD" "${DOZZLE_ADMIN_PASSWORD:-}" "${ENABLE_DOZZLE:-true}"
   check_pw "RESTIC_PASSWORD" "${RESTIC_PASSWORD:-}" "${ENABLE_RESTIC:-true}"
   check_pw "GRAFANA_ADMIN_PASSWORD" "${GRAFANA_ADMIN_PASSWORD:-}" "${ENABLE_MONITORING:-true}"
-
-  if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-    if [[ -z "${N8N_ENCRYPTION_KEY:-}" ]]; then
-      fail "N8N_ENCRYPTION_KEY required when ENABLE_N8N=true (openssl rand -hex 24)"
-    elif [[ "${#N8N_ENCRYPTION_KEY}" -lt 32 ]]; then
-      fail "N8N_ENCRYPTION_KEY must be at least 32 characters"
-    else
-      ok "N8N_ENCRYPTION_KEY set"
-    fi
-  fi
 
   if [[ -z "${PI_STATIC_IP:-}" ]]; then
     warn "PI_STATIC_IP empty — run make discover when Pi is online"
@@ -141,9 +134,6 @@ if [[ -f "$PROJECT_DIR/.env" ]]; then
     else
       fail "ENABLE_TLS=true but certs missing — run: make tls-certs"
     fi
-    if [[ "${ENABLE_N8N:-false}" == "true" && "${N8N_SECURE_COOKIE:-true}" != "true" ]]; then
-      fail "N8N_SECURE_COOKIE=true required when ENABLE_TLS=true"
-    fi
   fi
 
   # Offsite backup SLA (SSD restic alone is not 3-2-1)
@@ -179,6 +169,22 @@ if [[ -f "$PROJECT_DIR/.env" ]]; then
     else
       fail "SSH key auth failed for ${ssh_user}@${ssh_target} — run: ssh-copy-id ${ssh_user}@${ssh_target}"
     fi
+  fi
+fi
+
+if [[ "${OPENBOT_JARVIS:-true}" == "true" && -z "${OPENBOT_OWNER_NAME:-}" ]]; then
+  fail "OPENBOT_OWNER_NAME empty — agent prompts need the operator's name"
+fi
+# Keys that .env.example does not know are usually retired settings (or leaked secrets).
+if [[ -f "$PROJECT_DIR/.env" && -f "$PROJECT_DIR/.env.example" ]]; then
+  unknown="$(comm -23 \
+    <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' "$PROJECT_DIR/.env" | tr -d = | sort -u) \
+    <(grep -oE '^(# ?)?[A-Za-z_][A-Za-z0-9_]*=' "$PROJECT_DIR/.env.example" | sed -E 's/^# ?//' | tr -d = | sort -u) \
+    | tr '\n' ' ')"
+  if [[ -n "${unknown// }" ]]; then
+    warn ".env keys unknown to .env.example (retired? remove them): ${unknown% }"
+  else
+    ok ".env keys all documented in .env.example"
   fi
 fi
 

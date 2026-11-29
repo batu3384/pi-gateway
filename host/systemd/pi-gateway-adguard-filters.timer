@@ -1,9 +1,10 @@
 [Unit]
-Description=Daily AdGuard filter list refresh
+Description=AdGuard filter list refresh (unchanged lists are skipped via 304)
 
 [Timer]
 OnBootSec=20min
-OnCalendar=*-*-* 04:15:00
+# Four checks a day: a refused or failed refresh is retried within 6 hours instead of 24.
+OnCalendar=*-*-* 04,10,16,22:15:00
 RandomizedDelaySec=30min
 Persistent=true
 

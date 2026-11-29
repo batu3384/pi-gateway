@@ -1,0 +1,21 @@
+# Local hooks only (tools from PATH, no third-party hook repositories).
+# Enable with: pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck -S warning
+        language: system
+        types: [shell]
+      - id: python-unit-tests
+        name: python unit tests
+        entry: python3 -m unittest discover -s tests -p "test_*.py"
+        language: system
+        pass_filenames: false
+      - id: validate
+        name: make test
+        entry: make test
+        language: system
+        pass_filenames: false
+        stages: [pre-push]

@@ -47,7 +47,7 @@ pi_ip = os.environ.get("PI_IP", "")
 
 def curl_api(path: str) -> dict:
     out = subprocess.check_output(
-        ["curl", "-fsS", "-b", cookie, f"http://127.0.0.1:{port}{path}"],
+        ["curl", "-fsS", "--max-time", "15", "-b", cookie, f"http://127.0.0.1:{port}{path}"],
         text=True,
     )
     return json.loads(out)

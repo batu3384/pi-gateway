@@ -1,7 +1,9 @@
 version: 2
 updates:
-  # Workflows pin action SHAs manually — otomatik Actions PR’ları kapalı (yan dal spam yok).
-  - package-ecosystem: docker
+  # Compose images are pinned as tag@digest; this ecosystem understands compose files
+  # (the plain "docker" ecosystem only scans Dockerfiles). Workflows pin action SHAs
+  # manually, so there are no automatic GitHub Actions PRs.
+  - package-ecosystem: docker-compose
     directory: /compose
     schedule:
       interval: monthly

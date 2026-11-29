@@ -23,7 +23,7 @@ log() { echo "[data-symlink] $*"; }
 die() { log "HATA: $*"; exit 1; }
 
 run_as_needed() {
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     "$@"
   else
     sudo "$@"
@@ -67,9 +67,6 @@ data_tree_dirs() {
   printf '%s\n' \
     adguard/work gatus victoriametrics grafana docker-volumes logs netalertx \
     restic backups crowdsec/config crowdsec/db dozzle .disk-probe
-  if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-    printf '%s\n' n8n
-  fi
 }
 
 verify_symlink() {

@@ -89,8 +89,12 @@ if [[ "${DOCKER_OK}" == "1" ]] && [[ "$STACK_AUTO_RECOVER" == "true" ]] && {
     fi
   fi
 fi
+_DOCKER_PS=""
+_DOCKER_ALL=""
 if [[ "${DOCKER_INVENTORY}" == "1" ]]; then
 _DOCKER_PS="$(docker ps --format '{{.Names}} {{.Status}}' 2>/dev/null || true)"
+# One listing reused below; each docker CLI call costs ~0.15 CPU-s on the Pi.
+_DOCKER_ALL="$(docker ps -a --format '{{.Names}}' 2>/dev/null || true)"
 if ! grep -qE '^unbound Up' <<<"$_DOCKER_PS"; then
   note_fail "container unbound down"
 fi
@@ -141,7 +145,6 @@ else
   }
   [[ "${ENABLE_CADDY:-true}" == "true" ]] && optional_down glance
   [[ "${ENABLE_GATUS:-true}" == "true" ]] && optional_down gatus
-  [[ "${ENABLE_N8N:-false}" == "true" ]] && optional_down n8n
   optional_netalertx_ok() {
     local heal="${REMOTE_DIR}/scripts/pi/ensure-netalert-db-access.sh"
     local ignore="${REMOTE_DIR}/config/netalertx/ignore_plugin"
@@ -197,7 +200,7 @@ if ! grep -q 'forward-tls-upstream: yes' "${REMOTE_DIR}/config/unbound/unbound.c
 fi
 # bind-mount: up -d process reload etmez; cache'li dig yaniltir. Restart AdGuard'i dusurur (depends_on).
 unbound_conf_stale && note_fail "unbound-stale-conf"
-if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx adguard; then
+if grep -qx adguard <<<"$_DOCKER_ALL"; then
   _agh_health="$(docker inspect adguard --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' 2>/dev/null || true)"
   if [[ "$_agh_health" != "healthy" ]]; then
     _agh_started="$(docker inspect -f '{{.State.StartedAt}}' adguard 2>/dev/null || true)"
@@ -255,13 +258,16 @@ adguard_dns_ok() {
 }
 agh_dns_config_ok() {
   local base="$1" cookie="$2"
+  # Desired values go to python's environment (a prefix on the first pipeline
+  # element would only reach agh_dns_info).
+  agh_dns_info "$base" "$cookie" | \
   ADGUARD_BLOCKED_TTL="${ADGUARD_BLOCKED_TTL:-300}" \
   ADGUARD_RATELIMIT_SUBNET_IPV4="${ADGUARD_RATELIMIT_SUBNET_IPV4:-32}" \
   ADGUARD_RATELIMIT_SUBNET_IPV6="${ADGUARD_RATELIMIT_SUBNET_IPV6:-128}" \
   ADGUARD_UPSTREAM_TIMEOUT="${ADGUARD_UPSTREAM_TIMEOUT:-2}" \
   ADGUARD_CACHE_TTL_MIN="${ADGUARD_CACHE_TTL_MIN:-60}" \
   ADGUARD_AAAA_DISABLED="${ADGUARD_AAAA_DISABLED:-true}" \
-  agh_dns_info "$base" "$cookie" | python3 -c "
+  python3 -c "
 import json, os, sys
 d = json.load(sys.stdin)
 upstream = d.get('upstream_dns') or []
@@ -330,7 +336,7 @@ PY
     fi
     [[ -n "$_filter_last_success" ]] || filter_governance_ok=false
     unset _filter_state _filter_last_success
-    rules="$(curl -fsS -b "$COOKIE" "${BASE}/control/filtering/status" | python3 -c "
+    rules="$(curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/filtering/status" | python3 -c "
 import json,sys
 d=json.load(sys.stdin)
 print(sum((f.get('rules_count') or 0) for f in d.get('filters',[])))
@@ -340,7 +346,7 @@ print('1' if d.get('enabled') is True else '0')
     rules="${rules%%$'\n'*}"
     [[ "${_filt_on:-0}" == "1" ]] || note_fail "adguard-filtering-off"
     unset _filt_on
-    rewrites="$(curl -fsS -b "$COOKIE" "${BASE}/control/rewrite/list" | python3 -c "
+    rewrites="$(curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/rewrite/list" | python3 -c "
 import json,sys
 print(len(json.load(sys.stdin)))
 " 2>/dev/null || echo 0)"
@@ -360,9 +366,15 @@ print(len(json.load(sys.stdin)))
       logger -t "$LOG_TAG" "adguard filter apply suruyor — auto-heal ve governance skip"
     else
       if [[ -f "$_filters_py" ]]; then
-        if ! REMOTE_DIR="$REMOTE_DIR" BASE="$BASE" COOKIE="$COOKIE" \
+        _gov_rc=0
+        REMOTE_DIR="$REMOTE_DIR" BASE="$BASE" COOKIE="$COOKIE" \
           ADGUARD_FILTER_PROFILE="${ADGUARD_FILTER_PROFILE:-balanced}" \
-          python3 "$_filters_py" --governance-check; then
+          python3 "$_filters_py" --governance-check || _gov_rc=$?
+        # rc 3 = last refresh was refused but the live lists are valid: a warning for the
+        # filter service alert, not a core failure (DNS filtering keeps working).
+        if [[ "$_gov_rc" -eq 3 ]]; then
+          logger -t "$LOG_TAG" "WARN adguard filter refresh held (live lists OK)"
+        elif [[ "$_gov_rc" -ne 0 ]]; then
           filter_governance_ok=false
         fi
       fi
@@ -384,7 +396,7 @@ print(len(json.load(sys.stdin)))
             python3 "$_filters_py" --governance-check 2>/dev/null; then
             filter_governance_ok=true
           fi
-          rules="$(curl -fsS -b "$COOKIE" "${BASE}/control/filtering/status" | python3 -c "
+          rules="$(curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/filtering/status" | python3 -c "
 import json,sys
 d=json.load(sys.stdin)
 print(sum((f.get('rules_count') or 0) for f in d.get('filters',[])))
@@ -563,7 +575,7 @@ elif [[ ${#FAILURES[@]} -gt 0 ]]; then
   exit_code=0
   for f in "${FAILURES[@]}"; do
     case "$f" in
-      optional-*|offsite-*|local-backup-*|restic-offsite-*|backup-restore-drill*|bulletin-*|hermes-session-*|hermes-token-*) ;;
+      optional-*|offsite-*|local-backup-*|restic-offsite-*|backup-restore-drill*) ;;
       *) exit_code=1; break ;;
     esac
   done
@@ -582,14 +594,12 @@ elif [[ ${#FAILURES[@]} -eq 0 ]]; then
   notify_optional_recovered || true
   notify_slo_backup_ok || true
   notify_restic_offsite_ok || true
-  notify_slo_ops_ok || true
 else
   details="${FAILURES[*]}"
   has_ssd=0
   has_core=0
   has_optional=0
   has_slo=0
-  has_ops_slo=0
   _monitoring_details=()
   _optional_details=()
   for f in "${FAILURES[@]}"; do
@@ -606,9 +616,6 @@ else
         ;;
       offsite-*|local-backup-*|restic-offsite-*|backup-restore-drill*)
         has_slo=1
-        ;;
-      bulletin-*|hermes-session-*|hermes-token-*)
-        has_ops_slo=1
         ;;
       *)
         has_core=1
@@ -659,17 +666,6 @@ else
   else
     notify_slo_backup_ok || true
     notify_restic_offsite_ok || true
-  fi
-  if [[ "$has_ops_slo" -eq 1 ]]; then
-    ops_slo_details=()
-    for f in "${FAILURES[@]}"; do
-      case "$f" in
-        bulletin-*|hermes-session-*|hermes-token-*) ops_slo_details+=("$f") ;;
-      esac
-    done
-    notify_slo_ops "$host" "${ops_slo_details[*]}" || true
-  else
-    notify_slo_ops_ok || true
   fi
 fi
 if [[ "$exit_code" -eq 0 ]]; then
@@ -733,8 +729,8 @@ if [[ "${ADGUARD_COVERAGE_AUDIT_ENABLED:-false}" == "true" ]] && [[ -x "$_covera
 fi
 _export="${SCRIPT_DIR}/export-gateway-state.sh"
 [[ -x "$_export" ]] || _export="${REMOTE_DIR}/scripts/pi/export-gateway-state.sh"
-if [[ "${DOCKER_OK}" == "1" ]] && docker ps -a --format '{{.Names}}' | grep -qx gateway-state; then
-  if ! docker ps --format '{{.Names}}' | grep -qx gateway-state; then
+if [[ "${DOCKER_OK}" == "1" ]] && grep -qx gateway-state <<<"$_DOCKER_ALL"; then
+  if ! grep -q '^gateway-state Up' <<<"$_DOCKER_PS"; then
     logger -t "$LOG_TAG" "gateway-state kapali — start"
     docker start gateway-state >/dev/null 2>&1 \
       || logger -t "$LOG_TAG" "WARN gateway-state start basarisiz"

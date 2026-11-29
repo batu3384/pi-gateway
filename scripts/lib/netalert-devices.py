@@ -5,10 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
 import time
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
@@ -484,7 +486,7 @@ def poll_stream(
 
 def _devices_panel_url() -> str:
     remote_dir = os.environ.get("REMOTE_DIR", os.path.expanduser("~/pi-gateway"))
-    panels = os.path.join(remote_dir, "scripts/lib/telegram-panels.py")
+    panels = os.path.join(remote_dir, "scripts/lib/panel-links.py")
     if not os.path.isfile(panels):
         return ""
     try:
@@ -521,7 +523,28 @@ def _plain_footer(*, offline: bool) -> list[str]:
     return blocks
 
 
+_LABEL_DISALLOWED = re.compile(r"[^\w .,:;()\[\]@+/'#&-]", re.UNICODE)
+_LABEL_FIELDS = ("name", "vendor", "type", "source", "fqdn", "inventory_source", "inventory_confidence")
+
+
+def _safe_label(value: Any, limit: int = 48) -> str:
+    """Device names come from DHCP/mDNS and are attacker-controlled: keep a short, inert label."""
+    text = unicodedata.normalize("NFKC", str(value or ""))
+    text = "".join(ch for ch in text if unicodedata.category(ch)[0] != "C")
+    text = re.sub(r"\s+", " ", _LABEL_DISALLOWED.sub("", text)).strip()
+    return text[: limit - 1] + "…" if len(text) > limit else text
+
+
+def _sanitize_device(device: dict[str, Any]) -> dict[str, Any]:
+    clean = dict(device)
+    for field in _LABEL_FIELDS:
+        if clean.get(field):
+            clean[field] = _safe_label(clean[field])
+    return clean
+
+
 def format_new_plain(devices: list[dict[str, Any]]) -> str:
+    devices = [_sanitize_device(d) for d in devices]
     if not devices:
         return ""
     n = len(devices)
@@ -559,6 +582,7 @@ def format_new_plain(devices: list[dict[str, Any]]) -> str:
 
 
 def format_offline_plain(devices: list[dict[str, Any]]) -> str:
+    devices = [_sanitize_device(d) for d in devices]
     if not devices:
         return ""
     n = len(devices)
@@ -590,6 +614,7 @@ def format_offline_plain(devices: list[dict[str, Any]]) -> str:
 
 
 def format_html_detail(devices: list[dict[str, Any]], *, offline: bool = False) -> str:
+    devices = [_sanitize_device(d) for d in devices]
     if not devices:
         return ""
     parts: list[str] = []

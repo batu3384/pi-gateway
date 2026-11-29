@@ -8,21 +8,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../lib/env-file.sh"
 read_remote_dotenv || { echo "[home-ops-timers] HATA: .env dotenv parser hatasi" >&2; exit 1; }
 
+# shellcheck source=../lib/systemd-units.sh
+source "$SCRIPT_DIR/../lib/systemd-units.sh"
 install_unit() {
-  local unit="$1"
-  [[ -f "$REMOTE_DIR/host/systemd/$unit" ]] || { log "HATA: $unit yok"; return 1; }
-  local tmp owner
-  owner="${PI_USER:-${SUDO_USER:-${USER:-pi}}}"
-  [[ "$owner" == "root" && "$REMOTE_DIR" =~ /home/([^/]+)/ ]] && owner="${BASH_REMATCH[1]}"
-  tmp="$(mktemp)"
-  sed -e "s|/home/PI_USER/pi-gateway|${REMOTE_DIR}|g" \
-      -e "s|/home/PI_USER|/home/${owner}|g" \
-      -e "s|User=PI_USER|User=${owner}|g" \
-      -e "s|Group=PI_USER|Group=${owner}|g" \
-      -e "s|Environment=PI_USER=PI_USER|Environment=PI_USER=${owner}|g" \
-      "$REMOTE_DIR/host/systemd/$unit" >"$tmp"
-  sudo install -o root -g root -m 644 "$tmp" "/etc/systemd/system/$unit"
-  rm -f "$tmp"
+  pg_install_unit "$1" "$REMOTE_DIR" || { log "HATA: $1 yok"; return 1; }
 }
 
 # Emekli kuma-report unit kalintilarini temizle

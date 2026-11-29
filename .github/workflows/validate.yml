@@ -12,7 +12,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -20,15 +20,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq shellcheck
-          shellcheck -S warning scripts/pi/*.sh scripts/mac/*.sh scripts/lib/*.sh host/NetworkManager/dispatcher.d/90-pi-gateway-wifi-failover
+          shellcheck -S warning scripts/pi/*.sh scripts/mac/*.sh scripts/lib/*.sh tests/*.sh host/NetworkManager/dispatcher.d/90-pi-gateway-wifi-failover
 
       - name: Python compile check
-        run: python3 -m py_compile scripts/lib/*.py scripts/pi/*.py
+        run: python3 -m py_compile scripts/lib/*.py scripts/pi/*.py tests/*.py
 
-      - name: Gitleaks
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Secret scan (pinned gitleaks + canary)
+        run: ./scripts/mac/ci-secret-scan.sh
 
       - name: Compose config (fixture .env)
         run: |
@@ -41,3 +39,6 @@ jobs:
           trap 'rm -f .env' EXIT
           chmod +x scripts/mac/validate.sh
           ./scripts/mac/validate.sh
+
+      - name: HTTPS config (throwaway certificate, caddy validate)
+        run: ./scripts/mac/ci-tls-validate.sh

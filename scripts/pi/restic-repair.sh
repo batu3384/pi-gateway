@@ -18,7 +18,10 @@ if is_ssd_root_mode; then
 else
   RESTIC_REPOSITORY="${RESTIC_REPOSITORY:-/mnt/ssd/pi-gateway-data/backups/restic}"
 fi
-RESTIC_IMAGE="${RESTIC_IMAGE:-restic/restic@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510}"
+# shellcheck source=../lib/images.sh
+source "$SCRIPT_DIR/../lib/images.sh"
+RESTIC_IMAGE="${RESTIC_IMAGE:-$(pg_compose_image restic || true)}"
+[[ -n "$RESTIC_IMAGE" ]] || { echo "[restic] ERROR: restic image not found in compose/docker-compose.yml" >&2; exit 1; }
 RESTIC_TIMEOUT_SEC="${RESTIC_TIMEOUT_SEC:-7200}"
 
 [[ -d "$RESTIC_REPOSITORY" ]] || { log "repo yok — atlandi"; exit 0; }
@@ -43,7 +46,7 @@ fix_repo_ownership() {
     owner="$(stat -c '%U' "$REMOTE_DIR" 2>/dev/null || echo "${USER:-root}")"
   fi
   [[ -n "$owner" && "$owner" != "root" ]] || return 0
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     timeout 120 chown -R "${owner}:${owner}" "$RESTIC_REPOSITORY" 2>/dev/null \
       || log "WARN: chown atlandi — backup-pull rsync root dosyalarinda takilabilir"
   else
@@ -53,25 +56,29 @@ fix_repo_ownership() {
 }
 
 export RESTIC_PASSWORD
-log "unlock"
 run_restic unlock 2>/dev/null || true
-log "repair index"
-run_restic repair index || log "WARN: repair index"
-log "repair snapshots"
-run_restic repair snapshots 2>/dev/null || true
-log "repair packs (yavas olabilir)"
-run_restic repair packs 2>/dev/null || log "WARN: repair packs — corrupt pack kalabilir"
-if run_restic snapshots --latest 1 >/dev/null 2>&1; then
-  log "snapshots OK"
+# A healthy repository needs no repair: check first (metadata only, read-only).
+if check_out="$(run_restic check 2>&1)"; then
+  log "check OK — repair not needed"
 else
-  log "HATA: repo hala okunamiyor — restic-backup veya RESTIC_ALLOW_REINIT gerekli"
-  exit 1
-fi
-if run_restic check >/dev/null 2>&1; then
-  log "check OK"
-else
-  log "HATA: restic check basarisiz — corrupt repo; yedek klasorunu .corrupt.* tasiyip RESTIC_ALLOW_REINIT=true ile yeniden init"
-  exit 1
+  log "check failed — repairing index and snapshots"
+  run_restic repair index || log "WARN: repair index"
+  run_restic repair snapshots 2>/dev/null || true
+  # "repair packs" needs explicit pack ids; take them from the check report.
+  mapfile -t damaged < <(printf '%s\n' "$check_out" | grep -oE 'pack [0-9a-f]{64}' | awk '{print $2}' | sort -u)
+  if [[ "${#damaged[@]}" -gt 0 ]]; then
+    log "repair packs: ${#damaged[@]} damaged pack(s)"
+    run_restic repair packs "${damaged[@]}" || log "WARN: repair packs failed"
+  fi
+  if ! run_restic snapshots --latest 1 >/dev/null 2>&1; then
+    log "HATA: repo hala okunamiyor — restic-backup veya RESTIC_ALLOW_REINIT gerekli"
+    exit 1
+  fi
+  if ! run_restic check >/dev/null 2>&1; then
+    log "HATA: restic check basarisiz — corrupt repo; yedek klasorunu .corrupt.* tasiyip RESTIC_ALLOW_REINIT=true ile yeniden init"
+    exit 1
+  fi
+  log "repair OK"
 fi
 fix_repo_ownership
 log "Tamamlandi"

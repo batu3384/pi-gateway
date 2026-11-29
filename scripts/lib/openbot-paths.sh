@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # OpenBot native veri yolları (.env OPENBOT_STATE_DIR / OPENBOT_DATA_ROOT).
-set -euo pipefail
 
 openbot_data_root() {
   if [[ -n "${OPENBOT_DATA_ROOT:-}" ]]; then

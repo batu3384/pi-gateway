@@ -81,9 +81,17 @@ for name in jarvis falcon spider ultron cipher iron; do
   ln -sfn ../shared "$FLEET/$name/shared"
 done
 
+: "${OPENBOT_OWNER_NAME:?OPENBOT_OWNER_NAME missing in .env}"
+render_prompt() {
+  sed -e "s|__REMOTE_DIR__|${REMOTE_DIR}|g" -e "s|__OWNER_NAME__|${OPENBOT_OWNER_NAME}|g" "$1"
+}
+
 install_agents() {
-  local name="$1" src="$2"
-  install -m 0644 "$src" "$FLEET/$name/AGENTS.md"
+  local name="$1" src="$2" rendered
+  rendered="$(mktemp)"
+  render_prompt "$src" >"$rendered"
+  install -m 0644 "$rendered" "$FLEET/$name/AGENTS.md"
+  rm -f "$rendered"
   ln -sfn AGENTS.md "$FLEET/$name/SOUL.md"
 }
 install_agents jarvis "${REMOTE_DIR}/config/openbot/fleet/jarvis.md"
@@ -96,7 +104,7 @@ install_skill() {
   [[ -f "$src" ]] || return 0
   local rendered
   rendered="$(mktemp)"
-  sed "s|__REMOTE_DIR__|${REMOTE_DIR}|g" "$src" >"$rendered"
+  render_prompt "$src" >"$rendered"
   mkdir -p "$FLEET/$agent/.agents/skills/$skill" "$FLEET/$agent/.claude/skills/$skill"
   install -m 0644 "$rendered" "$FLEET/$agent/.agents/skills/$skill/SKILL.md"
   install -m 0644 "$rendered" "$FLEET/$agent/.claude/skills/$skill/SKILL.md"
@@ -170,7 +178,7 @@ specs = [
     ("Cipher", "cipher", "full", False, False, "medium", "#3dbea5", "İngilizce",
      "Akıcılık ve profesyonel iletişim.", None),
     ("Iron", "iron", "full", False, False, "medium", "#9aa0a6", "Chief of Staff",
-     "Batuhan'ın filo orkestratörü; stratejik sabah brifingi, akşam debottlenecking analizi ve haftalık sprint yönetimi.", None),
+     os.environ["OPENBOT_OWNER_NAME"] + "'ın filo orkestratörü; stratejik sabah brifingi, akşam debottlenecking analizi ve haftalık sprint yönetimi.", None),
 ]
 
 jarvis_backup_models = {

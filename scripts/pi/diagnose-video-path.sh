@@ -191,7 +191,7 @@ from modem_inventory import load_modem_inventory, modem_device
 def api(path):
     return json.loads(
         subprocess.check_output(
-            ["curl", "-fsS", "-b", cookie, f"{base}{path}"],
+            ["curl", "-fsS", "--max-time", "15", "-b", cookie, f"{base}{path}"],
             text=True,
         )
     )

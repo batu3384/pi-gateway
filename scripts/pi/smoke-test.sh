@@ -11,7 +11,6 @@ read_remote_dotenv || { echo "[${PG_SCRIPT_NAME:-script}] HATA: .env dotenv pars
 PI_STATIC_IP="${PI_STATIC_IP:-127.0.0.1}"
 ADGUARD_WEB_PORT="${ADGUARD_WEB_PORT:-8080}"
 LAN_DOMAIN="${LAN_DOMAIN:-home}"
-N8N_PORT="${N8N_PORT:-5678}"
 DOZZLE_PORT="${DOZZLE_PORT:-9999}"
 NETALERTX_PORT="${NETALERTX_PORT:-20211}"
 NETALERTX_LISTEN_ADDR="${NETALERTX_LISTEN_ADDR:-172.17.0.1}"
@@ -149,7 +148,7 @@ if [[ "${ENABLE_MONITORING:-true}" == "true" ]]; then
 fi
 # Degraded: sadece DNS (+ opsiyonel caddy/glance). App panel smoke yok.
 if [[ "$DEGRADED" -eq 1 ]]; then
-  run_check "adguard-ui" curl -fsS "http://127.0.0.1:${ADGUARD_WEB_PORT}/"
+  run_check "adguard-ui" curl -fsS --max-time 10 "http://127.0.0.1:${ADGUARD_WEB_PORT}/"
   run_check "privileged-lib-installed" test -x /usr/local/lib/pi-gateway/scripts/pi/recover-readonly-root.sh
   echo "Smoke test (degraded/core-dns): $pass/$checks passed"
   [[ "$pass" -eq "$checks" ]]
@@ -169,9 +168,6 @@ if [[ "${ENABLE_CADDY:-true}" == "true" ]]; then
       if [[ "${ENABLE_MONITORING:-true}" == "true" ]]; then
         run_caddy_auth_checks "grafana"
       fi
-      if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-        run_caddy_auth_checks "n8n"
-      fi
       if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
         if [[ "${ENABLE_TLS:-true}" == "true" ]]; then
           run_check "netalertx-caddy-no-basic-auth" bash -c \
@@ -181,7 +177,7 @@ if [[ "${ENABLE_CADDY:-true}" == "true" ]]; then
             ! curl -skI --max-time 5 $resolve "$base/" | grep -qi "www-authenticate: Basic"'
         else
           run_check "netalertx-caddy-no-basic-auth" bash -c \
-            'code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 -H "Host: devices.'"${LAN_DOMAIN}"'" "http://'"${PI_STATIC_IP}"'/"); \
+            'code=$(curl -s --max-time 10 -o /dev/null -w "%{http_code}" --max-time 5 -H "Host: devices.'"${LAN_DOMAIN}"'" "http://'"${PI_STATIC_IP}"'/"); \
             [[ "$code" == "200" || "$code" == "302" ]] && \
             ! curl -sI --max-time 5 -H "Host: devices.'"${LAN_DOMAIN}"'" "http://'"${PI_STATIC_IP}"'/" | grep -qi "www-authenticate: Basic"'
         fi
@@ -189,15 +185,15 @@ if [[ "${ENABLE_CADDY:-true}" == "true" ]]; then
       ;;
   esac
 fi
-run_check "glance" curl -fsS "http://127.0.0.1:3040"
+run_check "glance" curl -fsS --max-time 10 "http://127.0.0.1:3040"
 if [[ "${ENABLE_GATUS:-true}" == "true" ]]; then
-  run_check "gatus" curl -fsS "http://127.0.0.1:${GATUS_PORT:-3001}/health"
+  run_check "gatus" curl -fsS --max-time 10 "http://127.0.0.1:${GATUS_PORT:-3001}/health"
 fi
-run_check "adguard-ui" curl -fsS "http://127.0.0.1:${ADGUARD_WEB_PORT}/"
+run_check "adguard-ui" curl -fsS --max-time 10 "http://127.0.0.1:${ADGUARD_WEB_PORT}/"
 run_check "adguard-no-popup-stack" agh_no_popup_stack
 if [[ "${ENABLE_CADDY:-true}" == "true" ]] && [[ -z "${CADDY_AUTH_PASSWORD:-}" ]]; then
   run_check "gateway-http" bash -c \
-    'if [[ "${ENABLE_TLS:-false}" == "true" ]]; then code=$(curl -sk -o /dev/null -w "%{http_code}" --max-time 5 --resolve "gateway.'"${LAN_DOMAIN}"':443:'"${PI_STATIC_IP}"'" "https://gateway.'"${LAN_DOMAIN}"'/"); else code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 -H "Host: gateway.'"${LAN_DOMAIN}"'" "http://'"${PI_STATIC_IP}"'/"); fi; [[ "$code" == "200" || "$code" == "401" || "$code" == "302" || "$code" == "307" ]]'
+    'if [[ "${ENABLE_TLS:-false}" == "true" ]]; then code=$(curl -sk -o /dev/null -w "%{http_code}" --max-time 5 --resolve "gateway.'"${LAN_DOMAIN}"':443:'"${PI_STATIC_IP}"'" "https://gateway.'"${LAN_DOMAIN}"'/"); else code=$(curl -s --max-time 10 -o /dev/null -w "%{http_code}" --max-time 5 -H "Host: gateway.'"${LAN_DOMAIN}"'" "http://'"${PI_STATIC_IP}"'/"); fi; [[ "$code" == "200" || "$code" == "401" || "$code" == "302" || "$code" == "307" ]]'
 fi
 _dozzle_ok() {
   local cfg rc=1
@@ -213,12 +209,18 @@ PY
   rm -f "$cfg"
   return "$rc"
 }
+# Serve being configured is not enough: its loopback Caddy backend must answer.
+_tailscale_serve_ok() {
+  local status code
+  status="$(tailscale serve status 2>/dev/null || true)"
+  grep -qE '443|https' <<<"$status" || return 1
+  if grep -q '127.0.0.1:8088' <<<"$status"; then
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8088/ || true)"
+    [[ "$code" =~ ^[23][0-9][0-9]$ || "$code" == "401" ]] || return 1
+  fi
+}
 if [[ "${ENABLE_DOZZLE:-true}" == "true" ]]; then
   run_check "dozzle" _dozzle_ok
-fi
-if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-  run_check "n8n" bash -c \
-    "for _ in 1 2 3 4 5; do curl -fsS --max-time 5 \"http://127.0.0.1:${N8N_PORT}/\" >/dev/null && exit 0; sleep 4; done; exit 1"
 fi
 if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
   run_check "netalertx" bash -c \
@@ -265,7 +267,7 @@ if [[ "${ENABLE_MONITORING:-true}" == "true" ]]; then
 fi
 if [[ "${ENABLE_CROWDSEC:-true}" == "true" ]]; then
   run_check "crowdsec" bash -c \
-    'code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8082/v1/heartbeat"); [[ "$code" == "200" || "$code" == "401" ]]'
+    'code=$(curl -s --max-time 10 -o /dev/null -w "%{http_code}" "http://127.0.0.1:8082/v1/heartbeat"); [[ "$code" == "200" || "$code" == "401" ]]'
 fi
 if [[ "${NETWORK_MODE:-router-dns}" == "adguard-dhcp" ]]; then
   run_check "adguard-dhcp-config" bash -c \
@@ -304,7 +306,7 @@ if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; the
       run_check "tailscale-acl-owner" grep -Fq "${TAILSCALE_ACL_OWNER}" "${REMOTE_DIR}/config/tailscale/acl.hujson"
       ;;
   esac
-  run_check "tailscale-serve" bash -c 'tailscale serve status 2>/dev/null | grep -qE "443|https"'
+  run_check "tailscale-serve" _tailscale_serve_ok
 fi
 echo "Smoke test: $pass/$checks passed"
 [[ "$pass" -eq "$checks" ]]

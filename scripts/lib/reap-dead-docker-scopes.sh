@@ -2,17 +2,20 @@
 # docker inspect fail + daemon down → hiçbir şeye dokunma.
 # shellcheck shell=bash
 reap_dead_docker_scopes() {
-  local scope cid pid alive docker_bin err
+  local scope cid pid alive docker_bin err running
   docker_bin="/usr/bin/docker"
   [[ -x "$docker_bin" ]] || docker_bin="$(command -v docker 2>/dev/null || true)"
   [[ -n "$docker_bin" ]] || return 0
   "$docker_bin" info >/dev/null 2>&1 || return 0
   [[ -d /sys/fs/cgroup/system.slice ]] || return 0
+  # One listing instead of one inspect per scope: only unknown ids need a closer look.
+  running=" $(timeout 15 "$docker_bin" ps -q --no-trunc 2>/dev/null | tr '\n' ' ') "
   shopt -s nullglob
   for scope in /sys/fs/cgroup/system.slice/docker-*.scope; do
-    cid="$(basename "$scope")"
+    cid="${scope##*/}"
     cid="${cid#docker-}"
     cid="${cid%.scope}"
+    [[ "$running" == *" ${cid} "* ]] && continue
     err="$(timeout 15 "$docker_bin" inspect "$cid" 2>&1 >/dev/null)" && continue
     printf '%s' "$err" | grep -qiE 'no such (object|container)' || continue
     "$docker_bin" info >/dev/null 2>&1 || { shopt -u nullglob; return 0; }

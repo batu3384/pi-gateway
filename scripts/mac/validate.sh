@@ -21,19 +21,13 @@ if [[ "${ENABLE_TLS:-true}" != "true" ]]; then
   fi
 fi
 
-if [[ "${ENABLE_TLS:-true}" == "true" && "${ENABLE_N8N:-false}" == "true" ]]; then
-  if [[ "${N8N_SECURE_COOKIE:-true}" != "true" ]]; then
-    die "N8N_SECURE_COOKIE=true required when ENABLE_TLS=true"
-  fi
-fi
-
-if [[ "${ENABLE_N8N:-false}" == "true" ]]; then
-  [[ -n "${N8N_ENCRYPTION_KEY:-}" ]] || die "Set N8N_ENCRYPTION_KEY in .env (openssl rand -hex 24)"
-  [[ "${#N8N_ENCRYPTION_KEY}" -ge 32 ]] || die "N8N_ENCRYPTION_KEY must be at least 32 chars"
-fi
-
 if [[ -z "${PI_STATIC_IP:-}" ]]; then
   log "WARN: PI_STATIC_IP not set. Run ./scripts/mac/discover-remote.sh when Pi is online"
+fi
+
+# TIF Full (aggressive) needs >2 GB free for AdGuard; opt in explicitly.
+if [[ "${ADGUARD_FILTER_PROFILE:-balanced}" == "aggressive" && "${ADGUARD_ALLOW_AGGRESSIVE:-false}" != "true" ]]; then
+  die "ADGUARD_FILTER_PROFILE=aggressive requires ADGUARD_ALLOW_AGGRESSIVE=true (RAM); use balanced"
 fi
 
 "$SCRIPT_DIR/render-config.sh"
@@ -66,13 +60,9 @@ chmod +x "$SCRIPT_DIR/test-adversarial-fixes.sh" 2>/dev/null || true
 if [[ -f "$SCRIPT_DIR/test-adversarial-fixes.sh" ]]; then
   "$SCRIPT_DIR/test-adversarial-fixes.sh"
 fi
-chmod +x "$SCRIPT_DIR/test-hermes-bulletins.sh" 2>/dev/null || true
-if [[ -f "$SCRIPT_DIR/test-hermes-bulletins.sh" ]]; then
-  "$SCRIPT_DIR/test-hermes-bulletins.sh"
-fi
-chmod +x "$SCRIPT_DIR/test-telegram-ops-contract.sh" 2>/dev/null || true
-if [[ -f "$SCRIPT_DIR/test-telegram-ops-contract.sh" ]]; then
-  "$SCRIPT_DIR/test-telegram-ops-contract.sh"
+chmod +x "$SCRIPT_DIR/test-ops-report-contract.sh" 2>/dev/null || true
+if [[ -f "$SCRIPT_DIR/test-ops-report-contract.sh" ]]; then
+  "$SCRIPT_DIR/test-ops-report-contract.sh"
 fi
 chmod +x "$SCRIPT_DIR/test-home-ops-phase1.sh" 2>/dev/null || true
 if [[ -f "$SCRIPT_DIR/test-home-ops-phase1.sh" ]]; then
@@ -237,5 +227,11 @@ PY
 
 python3 "$PROJECT_DIR/scripts/lib/sync-adguard-clients.py" --self-check
 bash "$PROJECT_DIR/scripts/pi/isp-speedtest.sh" --self-check
+
+# Behavioural unit tests (stdlib only).
+python3 -m unittest discover -s "$PROJECT_DIR/tests" -p 'test_*.py' >/dev/null 2>&1 \
+  || python3 -m unittest discover -s "$PROJECT_DIR/tests" -p 'test_*.py' \
+  || die "python unit tests failed"
+bash "$PROJECT_DIR/tests/test_systemd_units.sh" || die "systemd unit render test failed"
 
 log "Validation passed"

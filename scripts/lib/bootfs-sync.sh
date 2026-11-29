@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # A mimarisi: SSD bootfs snapshot -> SD bootfs (firmware/kernel/initramfs)
 # SD golden -> SSD repair icin ters yon de repair-cutover-bootfs.sh'ta
-set -euo pipefail
 
 BOOT_SYNC_EXCLUDES=(
   --exclude 'cmdline.txt'

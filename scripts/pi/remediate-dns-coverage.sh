@@ -91,7 +91,7 @@ fi
 echo ""
 echo "=== Modem (ZTE panel) ==="
 echo "  DHCP DNS1=${PI_STATIC_IP:-Pi} DNS2=BOS"
-echo "  WAN filtre: UDP/53 dis DNS drop; TCP/853 drop (${PI_STATIC_IP:-Pi} haric) — docs/DNS-BLOCKING.md"
+echo "  WAN filtre: UDP/53 dis DNS drop; TCP/853 drop (${PI_STATIC_IP:-Pi} haric) — docs/reference/dns-blocking.md"
 echo "  Modem .1 reklam cozuyor — istemci yalniz Pi DNS kullanmali"
 
 if [[ -x "$diag" ]]; then
@@ -105,7 +105,7 @@ if notify_enabled && ((${#bypass_lines[@]})); then
   action="$(printf '%s\n' "${bypass_lines[@]}" | head -5 | tr '\n' ' · ')"
   action="$(notify_escape_html "$action") · Android Ozel DNS kapali · make remediate-dns"
   body="$(notify_html_alert "$detail" "$action")"
-  notify_telegram "📡 DNS Kapsam" "$body" "dns-remediate" "HTML" || log "WARN: OpenBot bildirim"
+  notify_message "📡 DNS Kapsam" "$body" "dns-remediate" "HTML" || log "WARN: OpenBot bildirim"
 fi
 
 if [[ "$status" == "fail" ]] || ((${#bypass_lines[@]} > 0)); then

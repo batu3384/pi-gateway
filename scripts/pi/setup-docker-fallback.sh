@@ -10,7 +10,7 @@ DROPIN_FILE="${DROPIN_DIR}/pi-gateway-ssd.conf"
 STORAGE_DEGRADED_FLAG="${STORAGE_DEGRADED_FLAG:-/run/pi-gateway/storage-degraded}"
 log() { echo "[docker-fallback] $*"; }
 run_root() {
-  if [[ "$(id -u)" -eq 0 ]]; then
+  if [[ "${EUID}" -eq 0 ]]; then
     "$@"
   else
     sudo "$@"

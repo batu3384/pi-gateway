@@ -11,7 +11,6 @@ read_remote_dotenv || { echo "[${PG_SCRIPT_NAME:-script}] HATA: .env dotenv pars
 source "$SCRIPT_DIR/../lib/adguard-api.sh"
 PI_STATIC_IP="${PI_STATIC_IP:-}"
 LAN_DOMAIN="${LAN_DOMAIN:-home}"
-ENABLE_N8N="${ENABLE_N8N:-false}"
 AGH_ADMIN_USER="${AGH_ADMIN_USER:-admin}"
 AGH_ADMIN_PASSWORD="${AGH_ADMIN_PASSWORD:-}"
 ADGUARD_WEB_PORT="${ADGUARD_WEB_PORT:-8080}"
@@ -26,7 +25,7 @@ agh_login "$BASE" "$COOKIE" "$AGH_ADMIN_USER" "$AGH_ADMIN_PASSWORD" || {
   exit 1
 }
 
-export BASE COOKIE PI_STATIC_IP LAN_DOMAIN ENABLE_N8N
+export BASE COOKIE PI_STATIC_IP LAN_DOMAIN
 python3 - <<'PY'
 import json
 import os
@@ -37,18 +36,17 @@ base = os.environ["BASE"]
 cookie = os.environ["COOKIE"]
 pi_ip = os.environ["PI_STATIC_IP"]
 lan_dom = os.environ["LAN_DOMAIN"]
-enable_n8n = os.environ.get("ENABLE_N8N", "false").lower() == "true"
 
 
 def api_get(path: str):
-    out = subprocess.check_output(["curl", "-fsS", "-b", cookie, f"{base}{path}"], text=True)
+    out = subprocess.check_output(["curl", "-fsS", "--max-time", "15", "-b", cookie, f"{base}{path}"], text=True)
     return json.loads(out)
 
 
 def api_post(path: str, payload: dict) -> None:
     subprocess.run(
         [
-            "curl", "-fsS", "-b", cookie, "-X", "POST", f"{base}{path}",
+            "curl", "-fsS", "--max-time", "15", "-b", cookie, "-X", "POST", f"{base}{path}",
             "-H", "Content-Type: application/json",
             "--data-binary", json.dumps(payload),
         ],
@@ -58,12 +56,9 @@ def api_post(path: str, payload: dict) -> None:
 
 
 rows = api_get("/control/rewrite/list")
-obsolete_subs = ["git", "sync"]
+# Rewrites of retired services are removed on every apply.
+obsolete_subs = ["git", "sync", "n8n"]
 desired_subs = ["gateway", "dns", "status", "panel", "logs", "devices", "grafana"]
-if enable_n8n:
-    desired_subs.append("n8n")
-else:
-    obsolete_subs.append("n8n")
 
 obsolete_domains = {f"{s}.{lan_dom}" for s in obsolete_subs}
 desired_map = {f"{s}.{lan_dom}": pi_ip for s in desired_subs}

@@ -12,6 +12,7 @@ import struct
 import sys
 import threading
 import time
+from collections import OrderedDict
 
 UPSTREAMS = (
     ("1.1.1.2", 853, "security.cloudflare-dns.com"),
@@ -21,6 +22,12 @@ UPSTREAMS = (
 )
 _SSL_CTX = ssl.create_default_context()
 DOT_TIMEOUT = 3.0
+# Reused TLS sessions: a fresh handshake per query costs ~2 RTT on a slow fallback path.
+POOL_MAX_IDLE = 4
+POOL_IDLE_SEC = 20.0
+# Answers are cached for their (decremented) TTL, capped so a fallback episode stays fresh.
+CACHE_MAX = int(os.environ.get("DNS_FALLBACK_CACHE_MAX", "4096"))
+CACHE_TTL_CAP = 300
 LISTEN_PORT = int(os.environ.get("DNS_FALLBACK_PORT", "53"))
 # ponytail: EADDRINUSE retry. Tavan sonsuz bekleme; unit stop = AGH geri.
 BIND_RETRY_SEC = float(os.environ.get("DNS_FALLBACK_BIND_RETRY_SEC", "0.5"))
@@ -105,7 +112,51 @@ def nodata(q: bytes) -> bytes:
 def _answer(q: bytes) -> bytes:
     if DISABLE_AAAA and qtype(q) == QTYPE_AAAA:
         return nodata(q)
-    return query_dot(q)
+    return resolve(q)
+
+
+_POOL: dict[tuple[str, int], list[tuple[float, ssl.SSLSocket]]] = {}
+_POOL_LOCK = threading.Lock()
+
+
+def _pool_get(key: tuple[str, int]) -> ssl.SSLSocket | None:
+    now = time.monotonic()
+    with _POOL_LOCK:
+        idle = _POOL.get(key, [])
+        while idle:
+            since, conn = idle.pop()
+            if now - since < POOL_IDLE_SEC:
+                return conn
+            conn.close()
+    return None
+
+
+def _pool_put(key: tuple[str, int], conn: ssl.SSLSocket) -> None:
+    with _POOL_LOCK:
+        idle = _POOL.setdefault(key, [])
+        if len(idle) < POOL_MAX_IDLE:
+            idle.append((time.monotonic(), conn))
+            return
+    conn.close()
+
+
+def _recv_exact(conn: ssl.SSLSocket, size: int) -> bytes:
+    buf = b""
+    while len(buf) < size:
+        chunk = conn.recv(size - len(buf))
+        if not chunk:
+            raise OSError("dot eof")
+        buf += chunk
+    return buf
+
+
+def _exchange(conn: ssl.SSLSocket, payload: bytes) -> bytes:
+    conn.settimeout(DOT_TIMEOUT)
+    conn.sendall(payload)
+    (n,) = struct.unpack("!H", _recv_exact(conn, 2))
+    if n == 0 or n > MAX_DNS:
+        raise OSError("dot len")
+    return _recv_exact(conn, n)
 
 
 def query_dot(q: bytes) -> bytes:
@@ -114,30 +165,27 @@ def query_dot(q: bytes) -> bytes:
     payload = struct.pack("!H", len(q)) + q
     last_err: OSError | None = None
     for host, port, sni in UPSTREAMS:
+        key = (host, port)
+        pooled = _pool_get(key)
+        if pooled is not None:
+            try:
+                body = _exchange(pooled, payload)
+                _pool_put(key, pooled)
+                return body
+            except OSError:
+                pooled.close()  # server closed the idle session; retry with a fresh one
         raw: socket.socket | None = None
         try:
             raw = socket.create_connection((host, port), timeout=DOT_TIMEOUT)
             tls = _SSL_CTX.wrap_socket(raw, server_hostname=sni)
             raw = None
-            with tls:
-                tls.settimeout(DOT_TIMEOUT)
-                tls.sendall(payload)
-                hdr = b""
-                while len(hdr) < 2:
-                    chunk = tls.recv(2 - len(hdr))
-                    if not chunk:
-                        raise OSError("dot eof")
-                    hdr += chunk
-                (n,) = struct.unpack("!H", hdr)
-                if n == 0 or n > MAX_DNS:
-                    raise OSError("dot len")
-                body = b""
-                while len(body) < n:
-                    chunk = tls.recv(n - len(body))
-                    if not chunk:
-                        raise OSError("dot eof body")
-                    body += chunk
-                return body
+            try:
+                body = _exchange(tls, payload)
+            except OSError:
+                tls.close()
+                raise
+            _pool_put(key, tls)
+            return body
         except OSError as exc:
             if raw is not None:
                 try:
@@ -148,6 +196,108 @@ def query_dot(q: bytes) -> bytes:
     if last_err is not None:
         raise last_err
     return b""
+
+
+def _skip_name(m: bytes, i: int) -> int:
+    while i < len(m):
+        lab = m[i]
+        if lab == 0:
+            return i + 1
+        if lab & 0xC0 == 0xC0:
+            return i + 2
+        i += 1 + lab
+    raise ValueError("truncated name")
+
+
+def ttl_fields(resp: bytes) -> list[tuple[int, int]]:
+    """(offset, ttl) of every TTL in the answer/authority/additional sections (OPT excluded)."""
+    if len(resp) < 12:
+        raise ValueError("short")
+    qd, an, ns, ar = struct.unpack("!4H", resp[4:12])
+    i = 12
+    for _ in range(qd):
+        i = _skip_name(resp, i) + 4
+    out = []
+    for _ in range(an + ns + ar):
+        i = _skip_name(resp, i)
+        if i + 10 > len(resp):
+            raise ValueError("truncated rr")
+        rtype, _cls, ttl, rdlen = struct.unpack("!HHIH", resp[i:i + 10])
+        if rtype != 41:
+            out.append((i + 4, ttl))
+        i += 10 + rdlen
+    if i > len(resp):
+        raise ValueError("truncated rdata")
+    return out
+
+
+class AnswerCache:
+    def __init__(self, limit: int = CACHE_MAX) -> None:
+        self.limit = limit
+        self._data: OrderedDict[bytes, tuple[float, float, bytes, list[tuple[int, int]]]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def key(q: bytes) -> bytes | None:
+        # Exact question bytes (0x20 case kept) plus whether the client spoke EDNS.
+        try:
+            end = _skip_name(q, 12) + 4
+        except ValueError:
+            return None
+        return q[12:end] + (b"\x01" if q[10:12] != b"\x00\x00" else b"\x00")
+
+    def get(self, q: bytes, now: float | None = None) -> bytes | None:
+        k = self.key(q)
+        if k is None:
+            return None
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            hit = self._data.get(k)
+            if hit is None:
+                return None
+            stored, expires, resp, ttls = hit
+            if now >= expires:
+                del self._data[k]
+                return None
+            self._data.move_to_end(k)
+        out = bytearray(q[:2] + resp[2:])
+        age = int(now - stored)
+        for off, ttl in ttls:
+            out[off:off + 4] = struct.pack("!I", max(0, ttl - age))
+        return bytes(out)
+
+    def put(self, q: bytes, resp: bytes, now: float | None = None) -> None:
+        k = self.key(q)
+        if k is None or len(resp) < 12 or resp[2] & 0x02:  # TC: never cache truncated
+            return
+        if resp[3] & 0x0F not in (0, 3):  # only NOERROR / NXDOMAIN
+            return
+        try:
+            ttls = ttl_fields(resp)
+        except ValueError:
+            return
+        ttl = min([t for _, t in ttls] or [0])
+        if ttl <= 0:
+            return
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self._data[k] = (now, now + min(ttl, CACHE_TTL_CAP), resp, ttls)
+            self._data.move_to_end(k)
+            while len(self._data) > self.limit:
+                self._data.popitem(last=False)
+
+
+_CACHE = AnswerCache()
+
+
+def resolve(q: bytes) -> bytes:
+    hit = _CACHE.get(q)
+    if hit is not None:
+        return hit
+    resp = query_dot(q)
+    if resp:
+        _CACHE.put(q, resp)
+    return resp
 
 
 def _client_allowed(host: str) -> bool:
@@ -392,6 +542,16 @@ def self_check() -> None:
     _INFLIGHT.release()
     assert callable(_handle_tcp)
     assert callable(_tcp_busy)
+    # cache: A example.com, TTL 120 -> served with the client's ID and a decremented TTL
+    query = bytes.fromhex("abcd01000001000000000000076578616d706c6503636f6d0000010001")
+    answer = bytes.fromhex("abcd81800001000100000000076578616d706c6503636f6d0000010001"
+                           "c00c00010001000000780004c0000201")
+    cache = AnswerCache(limit=2)
+    cache.put(query, answer, now=100.0)
+    hit = cache.get(b"\x12\x34" + query[2:], now=130.0)
+    assert hit is not None and hit[:2] == b"\x12\x34"
+    assert ttl_fields(hit) == [(ttl_fields(answer)[0][0], 90)]
+    assert cache.get(query, now=221.0) is None
     print("[dns-dot-proxy] self-check OK")
 
 

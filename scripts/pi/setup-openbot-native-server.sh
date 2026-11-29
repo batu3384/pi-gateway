@@ -13,18 +13,18 @@ INSTALL_URL="https://raw.githubusercontent.com/nightly-labs/openbot/main/scripts
 log() { echo "[openbot-native] $*"; }
 die() { log "HATA: $*"; exit 1; }
 
-[[ "$(id -u)" -eq 0 ]] && die "sudo ile değil, ${OPENBOT_USER} olarak çalıştır; script içinde sudo kullanır"
+[[ "${EUID}" -eq 0 ]] && die "sudo ile değil, ${OPENBOT_USER} olarak çalıştır; script içinde sudo kullanır"
 id "$OPENBOT_USER" >/dev/null 2>&1 || die "kullanıcı yok: $OPENBOT_USER"
-
-if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx openbot; then
-  log "Docker OpenBot hâlâ var — önce remove-openbot-docker.sh"
-  REMOTE_DIR="$REMOTE_DIR" bash "${SCRIPT_DIR}/remove-openbot-docker.sh"
-fi
 
 if ! command -v openbot >/dev/null 2>&1; then
   log "Native OpenBot kuruluyor (arm64, kullanıcı=$OPENBOT_USER)"
-  curl -fsSL "$INSTALL_URL" | sudo bash -s -- \
-    --user "$OPENBOT_USER" --display-size "$OPENBOT_DISPLAY_SIZE"
+  # Download completely before running: a truncated pipe must never execute half a script.
+  _installer="$(mktemp)"
+  curl -fsSL --retry 3 --max-time 120 -o "$_installer" "$INSTALL_URL"
+  head -1 "$_installer" | grep -q '^#!' || { log "HATA: OpenBot installer is not a script"; rm -f "$_installer"; exit 1; }
+  log "OpenBot installer sha256 $(sha256sum "$_installer" | cut -c1-16)…"
+  sudo bash "$_installer" --user "$OPENBOT_USER" --display-size "$OPENBOT_DISPLAY_SIZE"
+  rm -f "$_installer"
 else
   log "openbot zaten yüklü: $(openbot version 2>/dev/null || true)"
 fi
@@ -91,9 +91,10 @@ sudo systemctl enable --now openbot.service
 sleep 8
 sudo openbot status 2>/dev/null | head -20 || true
 
-REMOTE_DIR="$REMOTE_DIR" OPENBOT_DATA_ROOT="$OPENBOT_DATA_ROOT" \
-  bash "${SCRIPT_DIR}/setup-openbot-jarvis-migration.sh" \
-  || log "WARN: jarvis migration atlandı (ilk kurulumda önce openbot login + setup-openbot-fleet.sh)"
+if [[ -f "${OPENBOT_ZAI_ENV:-/mnt/ssd/openbot/zai.env}" ]]; then
+  REMOTE_DIR="$REMOTE_DIR" bash "${SCRIPT_DIR}/setup-openbot-zai-jarvis.sh" \
+    || log "WARN: Jarvis model setup skipped (run after openbot login + setup-openbot-fleet.sh)"
+fi
 REMOTE_DIR="$REMOTE_DIR" bash "${SCRIPT_DIR}/setup-openbot-jarvis-automation.sh" \
   || log "WARN: jarvis automation atlandı (setup-openbot-fleet.sh sonrası tekrarlayın)"
 REMOTE_DIR="$REMOTE_DIR" bash "${SCRIPT_DIR}/repair-openbot-provider-runtimes.sh" \

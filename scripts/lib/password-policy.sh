@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 # Ortak sifre politikasi (migrate, flash)
-set -euo pipefail
 
 enforce_password_policy() {
   local password="$1"

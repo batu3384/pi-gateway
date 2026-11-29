@@ -40,26 +40,23 @@ make backup-cron   # offsite SLA (3-2-1)
 make status
 ```
 
-After install (router-dns): set router **DHCP DNS1** to the Pi static IP. ZTE H3600P still injects DNS2=`192.168.1.1` (modem **INPUT** `:53`, ads leak). IP filter is FORWARD — dest `.1:53` drop does **not** stop the resolver. Mac: `make mac-dns` only on home LAN (Pi + ULA; hotspot'a yazmaz). LAN-wide IPv4 lock: `NETWORK_MODE=adguard-dhcp` — this ZTE relay swallows DISCOVER; see [docs/ADGUARD-DHCP.md](docs/ADGUARD-DHCP.md).
+After install (router-dns): set router **DHCP DNS1** to the Pi static IP. ZTE H3600P still injects DNS2=`192.168.1.1` (modem **INPUT** `:53`, ads leak). IP filter is FORWARD — dest `.1:53` drop does **not** stop the resolver. Mac: `make mac-dns` only on the home LAN (Pi + ULA; never on a hotspot). LAN-wide IPv4 lock: `NETWORK_MODE=adguard-dhcp` — this ZTE relay swallows DISCOVER; see [docs/how-to/adguard-dhcp.md](docs/how-to/adguard-dhcp.md).
 
-Full walkthrough: **[INSTALL.md](INSTALL.md)**
+Full walkthrough: **[docs/tutorials/install.md](docs/tutorials/install.md)**
 
 ## Documentation
 
 | Doc | Topic |
 |-----|--------|
-| [INSTALL.md](INSTALL.md) | Install & first boot |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Design & traffic flow |
-| [docs/adr/](docs/adr/README.md) | Architecture decisions |
-| [docs/SCRIPTS.md](docs/SCRIPTS.md) | Script tiers (core/ops/experimental) |
-| [docs/ENV.md](docs/ENV.md) | Environment variables |
-| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Day-to-day ops |
-| [docs/SECURITY.md](docs/SECURITY.md) | Security model |
-| [docs/CLOUDFLARE-TUNNEL.md](docs/CLOUDFLARE-TUNNEL.md) | Optional public tunnel |
-| [docs/DNS-BLOCKING.md](docs/DNS-BLOCKING.md) | Ad blocking |
-| [docs/TAILSCALE.md](docs/TAILSCALE.md) | Remote access |
-| [docs/RESTORE.md](docs/RESTORE.md) | Restic restore |
-| [docs/SSD-INSTALL.md](docs/SSD-INSTALL.md) | Storage / SSD setup |
+| [Documentation index](docs/README.md) | All docs by purpose |
+| [Install](docs/tutorials/install.md) | Install and first boot |
+| [Operations](docs/how-to/operations.md) | Day-to-day operations, deploy, rollback |
+| [Restore](docs/how-to/restore.md) | Restic restore and SSD loss |
+| [Architecture](docs/explanation/architecture.md) | Design and traffic flow |
+| [Security](docs/explanation/security.md) | Security model |
+| [DNS blocking](docs/reference/dns-blocking.md) | Lists, DNS settings, modem setup |
+| [Environment](docs/reference/environment.md) | `.env` reference |
+| [ADRs](docs/adr/README.md) | Architecture decisions |
 
 ## Useful commands
 
@@ -69,13 +66,13 @@ make validate    # render + contract tests (Pi can be offline)
 make test        # alias for validate (CI / runtime-check)
 make discover    # network discovery → writes .env
 make deploy      # full stack to Pi (bootstrap+compose+post+smoke)
-make deploy-code # daily: rsync + privileged + OpenBot/notify (alias: deploy-fast)
+make deploy-code # daily: rsync + privileged + OpenBot/notify (alias: deploy-code)
 make dns-test    # DNS checks from Mac
 make backup-pull # offsite restic copy to Mac
 make restore-check # restic check (Pi + Mac offsite)
 make audit-dns     # LAN DNS coverage audit
 make remediate-dns # bypass remediation playbook
-make diagnose-remote # Tailscale/SSH/UFW teşhisi
+make diagnose-remote # Tailscale / SSH / UFW diagnosis
 make recover-stack   # manuel stack kurtarma
 ```
 
@@ -83,7 +80,7 @@ make recover-stack   # manuel stack kurtarma
 
 - Never commit `.env`
 - Report vulnerabilities via [.github/SECURITY.md](.github/SECURITY.md)
-- Before making the repo public: rotate any credentials that ever leaked in chat/logs — see [docs/SECURITY.md](docs/SECURITY.md)
+- Before making the repo public: rotate any credentials that ever leaked in chat/logs — see [docs/explanation/security.md](docs/explanation/security.md)
 
 ## License
 

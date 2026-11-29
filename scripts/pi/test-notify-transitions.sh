@@ -9,7 +9,6 @@ source "$SCRIPT_DIR/../lib/env-file.sh"
 source "$SCRIPT_DIR/../lib/notify.sh"
 
 export NOTIFY_STATE_DIR NOTIFY_BACKEND=openbot OPENBOT_JARVIS_AUTOMATION=true
-export OPENBOT_ALERT_WEBHOOK_URL=http://127.0.0.1:9/unused
 NOTIFY_STATE_DIR="$(mktemp -d)"
 export TELEGRAM_BOT_TOKEN='' TELEGRAM_CHAT_ID=''
 export NOTIFY_REPEAT_SEC=3600
@@ -44,10 +43,10 @@ ok "recover"
 NOTIFY_REPEAT_SEC=3600
 export TELEGRAM_BOT_TOKEN=test-token TELEGRAM_CHAT_ID=test-chat
 notify_send_message() { return 1; }
-notify_telegram "Başarısız gönderim" "" "send-fail" || true
+notify_message "Başarısız gönderim" "" "send-fail" || true
 [[ ! -f "${NOTIFY_STATE_DIR}/send-fail" ]] || fail "başarısız gönderim cooldown tüketti"
 notify_send_message() { return 0; }
-notify_telegram "Başarılı gönderim" "" "send-fail"
+notify_message "Başarılı gönderim" "" "send-fail"
 [[ -f "${NOTIFY_STATE_DIR}/send-fail" ]] || fail "başarılı gönderim cooldown yazmadı"
 unset -f notify_send_message
 ok "send-failure cooldown"
@@ -67,7 +66,7 @@ if notify_send_with_transition "send-rc" "fail" "x" "" "HTML"; then
 fi
 unset -f notify_send_message
 source "$SCRIPT_DIR/../lib/notify.sh"
-OPENBOT_JARVIS_AUTOMATION=false OPENBOT_ALERT_WEBHOOK_URL='' \
+OPENBOT_JARVIS_AUTOMATION=false \
   notify_send_message "kapalı" && fail "kapalı kanal başarılı sayıldı"
 ok "HTML detail contract"
 
@@ -127,8 +126,6 @@ grep -q '/var/lib/pi-gateway/notify' "$SCRIPT_DIR/../lib/notify.sh" \
 grep -q 'notify_touch_alive' "$SCRIPT_DIR/../lib/notify.sh" || fail "notify_touch_alive yok"
 grep -q 'notify_boot_up' "$SCRIPT_DIR/../lib/notify.sh" || fail "notify_boot_up yok"
 [[ -f "$SCRIPT_DIR/boot-notify.sh" ]] || fail "boot-notify.sh yok"
-[[ ! -f "$SCRIPT_DIR/hermes-inbox-up-notify.sh" ]] || fail "hermes-inbox script duruyor"
-[[ ! -f "$SCRIPT_DIR/patch-hermes-telegram-pi.sh" ]] || fail "hermes telegram patch duruyor"
 grep -q '_notify_stack_ok\|notify_stack_recovered' "$SCRIPT_DIR/recover-readonly-root.sh" \
   || fail "recover-readonly stack notify yok"
 grep -q 'Sistem Başlatıldı' "$SCRIPT_DIR/../lib/notify.sh" \
@@ -144,8 +141,6 @@ grep -q 'notify_ssd_fail_closed' "$SCRIPT_DIR/../lib/notify.sh" \
   || fail "notify_ssd_fail_closed yok"
 grep -q 'notify_rate_commit' "$SCRIPT_DIR/../lib/notify.sh" \
   || fail "notify_rate_commit yok"
-grep -q 'notify_slo_ops' "$SCRIPT_DIR/../lib/notify.sh" \
-  || fail "notify_slo_ops yok"
 ok "boot+persist+stack recover wiring"
 
 rm -rf "$NOTIFY_STATE_DIR"

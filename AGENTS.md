@@ -1,6 +1,6 @@
 # Pi Gateway
 
-Home server (Raspberry Pi 4B): AdGuard Home, Unbound (DoT `:853`), Caddy, Glance, Gatus, VictoriaMetrics + Grafana, NetAlertX, CrowdSec, Restic, OpenBot Jarvis fleet (`n8n` disabled by default).
+Home server (Raspberry Pi 4B): AdGuard Home, Unbound (DoT `:853`), Caddy, Glance, Gatus, VictoriaMetrics + Grafana, NetAlertX, CrowdSec, Restic, OpenBot Jarvis fleet.
 
 ## Health Stack
 
@@ -9,7 +9,8 @@ Home server (Raspberry Pi 4B): AdGuard Home, Unbound (DoT `:853`), Caddy, Glance
 - runtime: `ssh $PI_USER@${PI_DEPLOY_HOST:-$PI_STATIC_IP} 'REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/health-check.sh'`
 - deploy code (daily): `make deploy-code` — full stack: `make deploy`
 - DNS coverage: `make audit-dns` / `make remediate-dns`
-- shell: `shellcheck -S warning scripts/pi/*.sh scripts/mac/*.sh scripts/lib/*.sh`
+- shell: `shellcheck -S warning scripts/pi/*.sh scripts/mac/*.sh scripts/lib/*.sh tests/*.sh`
+- unit tests: `python3 -m unittest discover -s tests -p 'test_*.py'` (also run by `make test`)
 
 ## Skill routing
 

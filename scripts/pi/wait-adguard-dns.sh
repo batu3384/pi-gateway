@@ -20,7 +20,7 @@ COOKIE="$(mktemp)"
 trap 'rm -f "$COOKIE"' EXIT
 log() { echo "[wait-adguard] $*"; }
 api_rules() {
-  curl -fsS -b "$COOKIE" "${BASE}/control/filtering/status" 2>/dev/null | python3 -c "
+  curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/filtering/status" 2>/dev/null | python3 -c "
 import json,sys
 d=json.load(sys.stdin)
 print(sum((f.get('rules_count') or 0) for f in d.get('filters',[])))
