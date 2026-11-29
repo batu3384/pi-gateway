@@ -245,6 +245,33 @@ Transport: prefer `MODEM_URL=https://...` with a verified `MODEM_TLS_CA_FILE`. H
 only used with an explicit `MODEM_ALLOW_HTTP=true` and logs a warning. An inventory
 sync or login error fails the audit.
 
+### NetAlertX device names and archive
+
+When the router runs DHCP, the modem inventory timer also fills NetAlertX names
+from fresh, exact MAC matches. Manual NetAlertX names are preserved. MAC entries
+in the local `client-aliases.json` take precedence over modem labels. IP-only
+aliases, conflicting names and placeholders are not imported. Unknown devices
+remain unknown rather than being named after their vendor or address.
+
+My Devices shows online and monitored-down devices. Favorites, new devices,
+offline devices and the archive remain available as separate views. The `New`
+flag expires after seven days; this does not delete device records.
+
+Preview archival candidates on the Pi:
+
+```bash
+cd ~/pi-gateway
+python3 scripts/lib/netalert_inventory.py archive \
+  --db data/netalertx/db/app.db --snapshot data/modem-inventory.json
+```
+
+To apply the archive, add `--apply --backup "data/backups/netalertx-$(date -u +%Y%m%dT%H%M%SZ).db"`.
+This verifies a private SQLite backup before updating any archive flags. Only
+unidentified ARP records with locally administered MAC addresses that have been
+offline for 30 days and are absent from the current modem inventory are candidates.
+Names, favorites and down-alert devices are protected. Events and sessions are
+not deleted. Use the Archived view to restore an individual device if needed.
+
 ## Browser, YouTube and server-side ads
 
 DNS removes third-party ad **domains** (app SDKs, `doubleclick.net`). Same-origin and

@@ -14,22 +14,13 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
-from modem_inventory import load_modem_inventory, modem_device, modem_name
+from modem_inventory import load_modem_inventory, modem_device
+from netalert_inventory import clean_name, is_placeholder, modem_names
 
 STATE_VERSION = 3
 SKIP_MACS = frozenset({"internet"})
 NOISE_MAC_PREFIXES = ("01:", "33:", "ff:")
-BAD_NAMES = frozenset({
-    "",
-    "?",
-    "(name not found)",
-    "(unknown)",
-    "unknown",
-    "unknown device",
-    "localhost",
-    "n/a",
-    "-",
-})
+UNIDENTIFIED = "Tanımlanmadı"
 STREAMS = {
     "new_device": "New Device",
     "offline": "Disconnected",
@@ -82,42 +73,12 @@ def _is_privacy_mac(mac: str) -> bool:
         return False
 
 
-def suggest_display_name(
-    name: str | None,
-    vendor: str | None,
-    dtype: str | None,
-    ip: str | None,
-    mac: str | None,
-) -> str:
-    ip = (ip or "").strip()
-    mac = (mac or "").strip()
-    name = (name or "").strip()
-    vendor = (vendor or "").strip()
-    dtype = (dtype or "").strip()
-
-    if ip == "192.168.1.1":
-        return "Router (ZTE)"
-    if name and name.lower() not in BAD_NAMES and not name.startswith("192.168."):
-        return name
-    if mac in SKIP_MACS:
-        return mac
-    vl = vendor.lower()
-    if "raspberry" in vl:
-        return "Pi Gateway"
-    if dtype == "Gateway" and "zte" in vl:
-        return "Router (ZTE)"
-    if "apple" in vl:
-        return "Apple iPhone/iPad" if dtype == "Phone" else "Apple cihaz"
-    if "samjin" in vl or "samsung" in vl:
-        return "Samsung akıllı cihaz"
-    if "locally administered" in vl or _is_privacy_mac(mac or ""):
-        return "Gizlilik MAC (iPhone/Android/Mac)"
-    if vendor and vendor not in ("(Unknown: locally administered)",):
-        short = vendor.split(",")[0].strip()
-        return f"{short} ({ip})" if ip else short
-    if dtype:
-        return f"{dtype} ({ip})" if ip else dtype
-    return f"Cihaz {ip}" if ip else "Bilinmeyen cihaz"
+def device_label(name: str | None, modem_label: str = "") -> tuple[str, str]:
+    if name and not is_placeholder(name):
+        return name.strip(), "netalertx"
+    if clean_name(modem_label):
+        return modem_label, "zte-h3600p"
+    return UNIDENTIFIED, "unknown"
 
 
 def _is_noise_mac(mac: str, *, new_device: bool = False) -> bool:
@@ -253,7 +214,7 @@ def online_devices(db_path: str, *, recency_sec: int = 900) -> list[dict[str, An
     """Homepage/Grafana kim-evde — Telegram yok."""
     con = _open_db(db_path)
     modem_inventory = load_modem_inventory()
-    modem_by_mac = modem_inventory.get("devices_by_mac") or {}
+    modem_by_mac, names = modem_names(modem_inventory) if modem_inventory["fresh"] else (set(), {})
     try:
         cols = {row[1] for row in con.execute("PRAGMA table_info(Devices)")}
         where = "COALESCE(devIsArchived, 0)=0"
@@ -284,17 +245,15 @@ def online_devices(db_path: str, *, recency_sec: int = 900) -> list[dict[str, An
                     continue
             ip_s = (ip or "").strip()
             modem_record = modem_device(modem_inventory, mac_s, ip_s)
-            modem_label = modem_name(modem_inventory, mac_s, ip_s)
-            name_source = "zte-h3600p" if modem_label else "netalertx"
+            display, name_source = device_label(name, names.get(mac_s, ""))
             privacy = bool(modem_record.get("privacy_mac", _is_privacy_mac(mac_s)))
-            if privacy and name_source != "zte-h3600p" and not has_presence_col:
+            if privacy and name_source == "unknown" and not has_presence_col:
                 continue
-            display = suggest_display_name(modem_label or name, vendor, dtype, ip_s, mac_s)
             mac_in_modem = 1 if (mac_s and mac_s in modem_by_mac) else 0
             score = (
                 mac_in_modem,
                 0 if privacy else 1,
-                1 if name_source == "zte-h3600p" else 0,
+                1 if name_source != "unknown" else 0,
                 float(parsed_ts or 0.0),
             )
             item = {
@@ -343,15 +302,15 @@ def fetch_device(con: sqlite3.Connection, mac: str) -> dict[str, Any] | None:
     name, vendor, dtype, ip, source, first_ts, last_ts, fqdn = row
     inventory = load_modem_inventory()
     modem_record = modem_device(inventory, mac, ip)
-    modem_label = modem_name(inventory, mac, ip)
-    display = suggest_display_name(modem_label or name, vendor, dtype, ip, mac)
+    _, names = modem_names(inventory) if inventory["fresh"] else (set(), {})
+    display, name_source = device_label(name, names.get(mac.lower(), ""))
     return {
         "name": display,
         "vendor": (vendor or "").strip() or "?",
         "type": (dtype or "").strip() or "?",
         "ip": (ip or "").strip() or "?",
         "source": (source or "").strip() or "?",
-        "name_source": "zte-h3600p" if modem_label else "netalertx",
+        "name_source": name_source,
         "inventory_source": modem_record.get("source", ""),
         "inventory_confidence": modem_record.get("confidence", ""),
         "privacy_mac": bool(modem_record.get("privacy_mac", _is_privacy_mac(mac))),
@@ -403,7 +362,7 @@ def device_from_event(
         inventory_last_seen = ""
         first_seen = _ts_local(event_ts)
         last_seen = first_seen
-        name = suggest_display_name(None, vendor, dtype, ip, mac)
+        name = UNIDENTIFIED
         fqdn = ""
 
     return {
@@ -809,7 +768,7 @@ def _self_check() -> None:
         ), home
 
         # NetAlertX v25 schema: devPresentLastScan + TEXT devLastConnection + duplicate IP dedup
-        assert suggest_display_name("(unknown)", "Samsung Electronics", "Phone", "192.0.2.77", "10:11:12:13:14:15") == "Samsung akıllı cihaz"
+        assert device_label("(unknown)") == (UNIDENTIFIED, "unknown")
         assert _ts_local("2026-11-18 09:45:00") == "18.11.2026 09:45"
         db25 = os.path.join(td, "app25.db")
         con25 = sqlite3.connect(db25)
