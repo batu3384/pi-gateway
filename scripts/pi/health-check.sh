@@ -366,9 +366,15 @@ print(len(json.load(sys.stdin)))
       logger -t "$LOG_TAG" "adguard filter apply suruyor — auto-heal ve governance skip"
     else
       if [[ -f "$_filters_py" ]]; then
-        if ! REMOTE_DIR="$REMOTE_DIR" BASE="$BASE" COOKIE="$COOKIE" \
+        _gov_rc=0
+        REMOTE_DIR="$REMOTE_DIR" BASE="$BASE" COOKIE="$COOKIE" \
           ADGUARD_FILTER_PROFILE="${ADGUARD_FILTER_PROFILE:-balanced}" \
-          python3 "$_filters_py" --governance-check; then
+          python3 "$_filters_py" --governance-check || _gov_rc=$?
+        # rc 3 = last refresh was refused but the live lists are valid: a warning for the
+        # filter service alert, not a core failure (DNS filtering keeps working).
+        if [[ "$_gov_rc" -eq 3 ]]; then
+          logger -t "$LOG_TAG" "WARN adguard filter refresh held (live lists OK)"
+        elif [[ "$_gov_rc" -ne 0 ]]; then
           filter_governance_ok=false
         fi
       fi

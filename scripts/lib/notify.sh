@@ -195,6 +195,7 @@ notify_repeat_sec_for() {
     ssd-usb-flap) printf '%s' "${NOTIFY_USB_FLAP_REPEAT_SEC:-21600}" ;;
     health-optional|health-latency|monitoring-stack|health-slo-ops) printf '%s' "${NOTIFY_NOISE_REPEAT_SEC:-21600}" ;;
     container-restart-*) printf '%s' "${CONTAINER_RESTART_REPEAT_SEC:-21600}" ;;
+    watchdog-*) printf '%s' "${NOTIFY_NOISE_REPEAT_SEC:-21600}" ;;
     disk-*|memory-low|ssd-smart) printf '%s' "$NOTIFY_DISK_REPEAT_SEC" ;;
     adguard-filters) printf '%s' "$NOTIFY_SLO_REPEAT_SEC" ;;
     restic-ok) printf '%s' "${NOTIFY_BACKUP_OK_COOLDOWN_SEC:-86400}" ;;
