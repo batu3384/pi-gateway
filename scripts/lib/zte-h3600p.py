@@ -68,13 +68,19 @@ class AdapterError(RuntimeError):
 
 
 def _is_session_timeout(payload: str) -> bool:
-    """SPA JS 'sessiontimeout' içerir — yalnız kısa hata gövdesi oturum düşürür."""
-    low = payload.lower()
-    if "if_errorstr" in low and "sessiontimeout" in low.replace(" ", ""):
-        return True
-    if len(payload) > 4096:
+    """Recognize the modem error envelope, not JavaScript embedded in a page."""
+    payload = payload.lstrip("\ufeff \r\n\t")
+    if not re.match(r"(?:<\?xml[^?]*\?>\s*)?<ajax_response_xml_root(?:\s|>)", payload, re.IGNORECASE):
         return False
-    return "sessiontimeout" in low and "ajax_response" in low
+    try:
+        root = _safe_xml_fromstring(payload)
+    except AdapterError:
+        return False
+    return any(
+        _local_name(child.tag).casefold() == "if_errorstr"
+        and re.sub(r"\s+", "", child.text or "").casefold() == "sessiontimeout"
+        for child in root
+    )
 
 
 def _page_session_token(html: str) -> str:
@@ -629,7 +635,15 @@ def self_check() -> None:
     assert _is_session_timeout(
         "<ajax_response_xml_root><IF_ERRORSTR>SessionTimeout</IF_ERRORSTR></ajax_response_xml_root>"
     )
-    assert not _is_session_timeout("x" * 5000 + "sessiontimeout")
+    assert _is_session_timeout(
+        '<?xml version="1.0"?><ajax_response_xml_root><IF_ERRORSTR>Session Timeout</IF_ERRORSTR></ajax_response_xml_root>'
+    )
+    assert not _is_session_timeout(
+        '<html><script>if (get("IF_ERRORSTR") === "SessionTimeout") reload();</script></html>'
+    )
+    assert not _is_session_timeout(
+        "<ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR><Value>SessionTimeout</Value></ajax_response_xml_root>"
+    )
     group_xml = """
     <ajax_response_xml_root><IF_ERRORSTR>SUCC</IF_ERRORSTR>
       <OBJ_LANGROUP_ID><Instance>

@@ -187,6 +187,11 @@ Above 65 % SD use the health check runs `prune-sd-space.sh` (apt, journal, unuse
 images while containerd is on the SD card); above 70 % it ignores the 24 h cooldown.
 Restic `forget --prune` runs daily.
 
+`make test` does not generate Python bytecode in the checkout. Release snapshot
+staging is removed if the copy fails; published rollback snapshots are not
+pruned by this cleanup. Files under `backups/` outside the scheduled
+configuration snapshots may be manual recovery points, not disposable caches.
+
 ## Gateway state
 
 The health timer writes:

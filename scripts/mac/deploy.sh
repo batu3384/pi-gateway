@@ -47,14 +47,22 @@ log "Deploy mode=$DEPLOY_MODE -> $PI_USER@$SSH_HOST:$REMOTE_DIR"
 ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "mkdir -p '$REMOTE_DIR'"
 ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" \
   "test -d /var/lib/pi-gateway || sudo -n install -d -m 755 -o '$PI_USER' /var/lib/pi-gateway"
+release_tree="$(mktemp -d)"
+remote_filter="$REMOTE_DIR/.deploy-tmp.filter.$$"
+cleanup() {
+  rm -rf -- "$release_tree"
+  if [[ -n "$remote_filter" ]]; then
+    ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "rm -f -- '$remote_filter'" \
+      || log "WARN: could not remove this deploy's temporary filter"
+  fi
+}
+trap cleanup EXIT
 # Use the new filter even on the first deployment from an older release.
-ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "umask 077; cat > '$REMOTE_DIR/.deploy-tmp.filter.$$'" \
+ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "umask 077; cat > '$remote_filter'" \
   < "$PROJECT_DIR/scripts/lib/deploy-rsync.filter"
 ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" \
-  "if test -f '$REMOTE_DIR/compose/docker-compose.yml'; then REMOTE_DIR='$REMOTE_DIR' PI_GATEWAY_RELEASE_FILTER='$REMOTE_DIR/.deploy-tmp.filter.$$' bash -s snapshot; fi" \
+  "if test -f '$REMOTE_DIR/compose/docker-compose.yml'; then REMOTE_DIR='$REMOTE_DIR' PI_GATEWAY_RELEASE_FILTER='$remote_filter' bash -s snapshot; fi" \
   < "$PROJECT_DIR/scripts/pi/deploy-release.sh" || die "Release snapshot failed; deployment aborted"
-release_tree="$(mktemp -d)"
-trap 'rm -rf -- "$release_tree"' EXIT
 # Do not promote ignored files, credentials, or untracked local artifacts.
 git -C "$PROJECT_DIR" ls-files -z | rsync -a --from0 --files-from=- "$PROJECT_DIR/" "$release_tree/"
 record_release() {
@@ -67,7 +75,8 @@ rsync -avz --delay-updates --delete-delay --chmod=go-w \
   -e "ssh -o ConnectTimeout=15 -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3" \
   --filter="merge $PROJECT_DIR/scripts/lib/deploy-rsync.filter" \
   "$release_tree/" "$PI_USER@$SSH_HOST:$REMOTE_DIR/"
-ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "rm -f -- '$REMOTE_DIR/.deploy-tmp.filter.$$'"
+ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "rm -f -- '$remote_filter'"
+remote_filter=""
 DEPLOY_STAGE="${REMOTE_DIR}/.deploy-tmp.$$"
 ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "install -d -m 700 '$DEPLOY_STAGE'"
 if ! scp "${SSH_OPTS[@]}" "$PROJECT_DIR/.env" "$PI_USER@$SSH_HOST:${DEPLOY_STAGE}/pi-gateway.env.new"; then

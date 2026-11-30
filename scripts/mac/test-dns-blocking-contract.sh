@@ -517,8 +517,11 @@ grep -E 'networksetup -setdnsservers.*"\$svc".*2>/dev/null' "$PROJECT_DIR/script
   && die "dns-fallback networksetup stderr yutuyor"
 grep -q 'ZTE H3600P' "$PROJECT_DIR/README.md" \
   || die "README ZTE DNS2 yok"
-python3 "$PROJECT_DIR/scripts/lib/wiki-build.py" "$(mktemp -d)" >/dev/null \
-  || die "wiki generation from docs failed"
+(
+  wiki_tmp="$(mktemp -d)"
+  trap 'rm -rf -- "$wiki_tmp"' EXIT
+  python3 "$PROJECT_DIR/scripts/lib/wiki-build.py" "$wiki_tmp" >/dev/null
+) || die "wiki generation from docs failed"
 grep -q 'no relative Python imports' "$PROJECT_DIR/docs/reference/scripts.md" \
   || die "SCRIPTS.md py CLI notu yok"
 grep -q 'MAC_DNS_GATEWAY_FALLBACK' "$PROJECT_DIR/.env.example" \
