@@ -27,6 +27,7 @@ P data.sd-degraded.bak*/**
 - config/adguard/user-rules.local.txt
 - config/caddy/Caddyfile
 - config/caddy/.tailscale-serve-block
+- /config/caddy/.prometheus-rollback-*/
 - /config/caddy/certs/
 - /config/crowdsec/bouncer/local_api_credentials.yaml
 - /host/dhcpcd/pi-gateway.conf
