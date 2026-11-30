@@ -497,6 +497,7 @@ class ZteH3600P:
             ("menuData", "topo_lua.lua", {"Action": "GetALLClients"}, "TOPOLOGY"),
         )
         raw: list[dict[str, Any]] = []
+        expired = False
         for type_name, tag, extra_params, network in endpoints:
             try:
                 payload = self.request(
@@ -506,10 +507,12 @@ class ZteH3600P:
                 raw.extend(parse_response(payload, f"{tag}:{network}"))
             except AdapterError as exc:
                 if str(exc) == "router session expired":
-                    raise
+                    expired = True
                 continue
         devices = merge_devices(raw)
         if not devices:
+            if expired:
+                raise AdapterError("router session expired")
             raise AdapterError("no valid device records in router responses")
         return devices
 
@@ -716,13 +719,11 @@ def main() -> int:
         lan_dhcp = {}
         try:
             client.login()
+            devices = client.fetch_devices()
             try:
                 lan_dhcp = client.fetch_lan_dhcp()
             except AdapterError as exc:
-                if str(exc) == "router session expired":
-                    raise
                 print(f"[zte-h3600p] WARN lan dhcp: {exc}", file=sys.stderr)
-            devices = client.fetch_devices()
             write_snapshot(args.output, args.url, devices, lan_dhcp=lan_dhcp or None)
             break
         except AdapterError as exc:

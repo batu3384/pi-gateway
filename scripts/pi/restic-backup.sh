@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Restic yedekleme — config + SSD veri (repo SSD uzerinde, dongusal degil)
 set -euo pipefail
+case "${1:-}" in
+  ""|--no-retention) ;;
+  *) echo "Usage: $0 [--no-retention]" >&2; exit 2 ;;
+esac
 REMOTE_DIR="${REMOTE_DIR:-/home/${USER}/pi-gateway}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/stack-health.sh
@@ -202,7 +206,7 @@ else
   notify_backup_fail "$STAMP" "Restic backup exit status: $backup_rc (3 means incomplete snapshot)" || true
   exit "$backup_rc"
 fi
-if ! run_restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune; then
+if [[ "${1:-}" != --no-retention ]] && ! run_restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune; then
   log "WARN: retention failed; the new snapshot was written; no automatic repair"
 fi
 run_restic snapshots --group-by "" --latest 1
@@ -215,7 +219,7 @@ else
   # Clear any prior backup failure state silently so recovery is recorded
   notify_state_clear "restic-fail" 2>/dev/null || true
 fi
-if [[ -x "$SCRIPT_DIR/restic-offsite-copy.sh" ]]; then
+if [[ "${1:-}" != --no-retention && -x "$SCRIPT_DIR/restic-offsite-copy.sh" ]]; then
   if ! bash "$SCRIPT_DIR/restic-offsite-copy.sh"; then
     log "WARN: offsite copy basarisiz (local backup OK)"
   fi
