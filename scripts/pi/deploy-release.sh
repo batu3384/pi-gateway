@@ -13,7 +13,7 @@ STATE="${PI_GATEWAY_RELEASE_STATE:-/var/lib/pi-gateway}"
 log() { echo "[deploy-release] $*"; }
 die() { log "ERROR: $*" >&2; exit 1; }
 
-snapshot() {
+snapshot() (
   [[ -f "$FILTER" ]] || die "missing release filter"
   install -d -m 700 "$RELEASES"
   chmod 700 "$RELEASES"
@@ -23,12 +23,14 @@ snapshot() {
   name="$(date +%Y%m%d-%H%M%S)-${version}"
   [[ ! -e "$RELEASES/$name" ]] || die "snapshot already exists: $name"
   stage="$(mktemp -d "$RELEASES/.snapshot.XXXXXX")"
+  trap 'rm -rf -- "$stage"' EXIT
   previous="$(ls -1d "$RELEASES"/[0-9]*/ 2>/dev/null | tail -1 || true)"
-  # A failed copy stays hidden and cannot be selected for rollback.
+  # Publish only a complete snapshot; the trap removes an incomplete stage.
   rsync -a --filter="merge ${FILTER}" ${previous:+--link-dest="$previous"} "${REMOTE_DIR}/" "${stage}/"
   mv -- "$stage" "$RELEASES/$name"
+  trap - EXIT
   log "snapshot ${name}"
-}
+)
 
 rollback() {
   local name="${1:-}" src

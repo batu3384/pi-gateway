@@ -9,6 +9,7 @@
 - .deploy-tmp.*
 - .deploy-tmp-cfg.*
 - .DS_Store
+- /.data-symlink.lock
 - /audit/
 - /secrets/
 - /credentials/
