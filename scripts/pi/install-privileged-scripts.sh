@@ -97,6 +97,7 @@ SCRIPTS=(
   scripts/pi/sync-crowdsec-ufw.sh
   scripts/pi/backup.sh
   scripts/pi/restic-backup.sh
+  scripts/lib/recovery-sqlite.py
   scripts/pi/restic-repair.sh
   scripts/pi/restic-offsite-copy.sh
   scripts/pi/notify-failure.sh

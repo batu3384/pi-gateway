@@ -62,13 +62,22 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * avg(avg_over_time(gatus_results_endpoint_success{group=\"dns\"}[24h]))",
+          "instant": true,
+          "expr": "(100 * min(avg_over_time(gatus_results_endpoint_success{group=\"dns\",name=~\"AdGuard local rewrite|AdGuard recursive|AdGuard blocking\"}[24h]))) and (min(count_over_time(gatus_results_endpoint_success{group=\"dns\",name=~\"AdGuard local rewrite|AdGuard recursive|AdGuard blocking\"}[24h])) >= 2852) and (count(count_over_time(gatus_results_endpoint_success{group=\"dns\",name=~\"AdGuard local rewrite|AdGuard recursive|AdGuard blocking\"}[24h])) == 3)",
+          "legendFormat": "Availability",
           "refId": "A"
+        },
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "instant": true,
+          "expr": "clamp_max(100 * (sum(count_over_time(gatus_results_endpoint_success{group=\"dns\",name=~\"AdGuard local rewrite|AdGuard recursive|AdGuard blocking\"}[24h])) or vector(0)) / 8640, 100)",
+          "legendFormat": "Scrape coverage",
+          "refId": "B"
         }
       ],
       "title": "DNS availability (24h)",
       "type": "stat",
-      "description": "Share of successful Gatus DNS probes (AdGuard rewrite, AdGuard recursive, Unbound) over 24h. SLO target: 99.9 %."
+      "description": "Lowest success rate across the three AdGuard checks. No data means a check is missing or has less than 99% scrape coverage. These probes are on the Pi, not independent LAN measurements."
     },
     {
       "datasource": {
@@ -124,13 +133,22 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * avg(avg_over_time(gatus_results_endpoint_success{group=\"dns\"}[30d]))",
+          "instant": true,
+          "expr": "(100 * min(avg_over_time(gatus_results_endpoint_success{group=\"dns\",name=~\"AdGuard local rewrite|AdGuard recursive|AdGuard blocking\"}[30d]))) and (min(count_over_time(gatus_results_endpoint_success{group=\"dns\",name=~\"AdGuard local rewrite|AdGuard recursive|AdGuard blocking\"}[30d])) >= 85536) and (count(count_over_time(gatus_results_endpoint_success{group=\"dns\",name=~\"AdGuard local rewrite|AdGuard recursive|AdGuard blocking\"}[30d])) == 3)",
+          "legendFormat": "Availability",
           "refId": "A"
+        },
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "instant": true,
+          "expr": "clamp_max(100 * (sum(count_over_time(gatus_results_endpoint_success{group=\"dns\",name=~\"AdGuard local rewrite|AdGuard recursive|AdGuard blocking\"}[30d])) or vector(0)) / 259200, 100)",
+          "legendFormat": "Scrape coverage",
+          "refId": "B"
         }
       ],
       "title": "DNS availability (30d, SLO 99.9 %)",
       "type": "stat",
-      "description": "Share of successful Gatus DNS probes (AdGuard rewrite, AdGuard recursive, Unbound) over 30d. SLO target: 99.9 %."
+      "description": "Lowest success rate across the three AdGuard checks. No data means insufficient coverage (<99% of expected 30-second scrapes for any check). Unbound is diagnostic, not part of this metric."
     },
     {
       "datasource": {

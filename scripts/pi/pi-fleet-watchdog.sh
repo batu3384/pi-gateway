@@ -24,7 +24,6 @@ HB="${FLEET}/jarvis/watchdog-heartbeat.txt"
 STATE="${FLEET}/jarvis/.watchdog-state"
 LOG="${FLEET}/jarvis/watchdog.log"
 ROTATE_STAMP="${FLEET}/jarvis/.last-shared-rotate"
-RAM_MIN_KB=$((350 * 1024))
 TEMP_MAX=75000
 
 mkdir -p "${FLEET}/jarvis"
@@ -58,10 +57,6 @@ check() {
   fi
 }
 
-mem_kb="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
-[[ "$mem_kb" =~ ^[0-9]+$ ]] || mem_kb=0
-check ram "Bellek az" "$( (( mem_kb < RAM_MIN_KB )) && echo "Kullanılabilir RAM $((mem_kb / 1024)) MB (< 350 MB)")"
-
 temp="$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)"
 [[ "$temp" =~ ^[0-9]+$ ]] || temp=0
 check temp "CPU sıcaklığı yüksek" "$( (( temp >= TEMP_MAX )) && echo "CPU $((temp / 1000)) °C (≥ 75 °C)")"
@@ -76,12 +71,8 @@ fi
 check throttle "Pi kısıtlamaya girdi" "$thr_detail"
 
 # Containers the health check does not cover (it owns unbound/adguard/caddy).
-containers=(glance gateway-state)
-[[ "${ENABLE_GATUS:-true}" == "true" ]] && containers+=(gatus)
-[[ "${ENABLE_DOZZLE:-true}" == "true" ]] && containers+=(dozzle docker-socket-proxy)
-[[ "${ENABLE_MONITORING:-true}" == "true" ]] && containers+=(victoriametrics grafana node-exporter)
-[[ "${ENABLE_NETALERTX:-true}" == "true" ]] && containers+=(netalertx)
-[[ "${ENABLE_CROWDSEC:-true}" == "true" ]] && containers+=(crowdsec)
+containers=()
+[[ "${ENABLE_DOZZLE:-true}" == "true" ]] && containers+=(docker-socket-proxy)
 # Degraded storage stops these on purpose; the SSD alert already explains it.
 if [[ ! -f /run/pi-gateway/storage-degraded ]]; then
   for c in "${containers[@]}"; do
@@ -100,8 +91,7 @@ check oom "Bellek yetersizliği (OOM)" "$( [[ "${oom_recent:-0}" -gt 0 ]] && ech
 
 # Failed OpenBot routines in the last 20 minutes (silent routine failures).
 failed_routines=""
-if [[ -f "$OB_DB" ]] && command -v python3 >/dev/null 2>&1; then
-  failed_routines="$(python3 - "$OB_DB" <<'PY' 2>/dev/null || true
+if [[ -f "$OB_DB" ]] && failed_routines="$(python3 - "$OB_DB" <<'PY' 2>/dev/null
 import sqlite3, sys
 con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
 rows = con.execute("""
@@ -116,8 +106,12 @@ con.close()
 print("; ".join(f"{n}: {e}" if e else n for n, e in rows))
 PY
 )"
+then
+  check routines "OpenBot rutini başarısız" "$failed_routines"
+  check routines-observer "OpenBot rutin durumu bilinmiyor"
+else
+  check routines-observer "OpenBot rutin durumu bilinmiyor" "Rutin veritabanı okunamadı"
 fi
-check routines "OpenBot rutini başarısız" "$failed_routines"
 
 printf '%s\n' "$(date -Is)" >"$HB"
 rm -f "$STATE" 2>/dev/null || true

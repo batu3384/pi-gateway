@@ -21,8 +21,6 @@ RESTIC_IMAGE="${RESTIC_IMAGE:-$(pg_compose_image restic || true)}"
 [[ -n "$RESTIC_IMAGE" ]] || { echo "[restic] ERROR: restic image not found in compose/docker-compose.yml" >&2; exit 1; }
 RESTIC_TIMEOUT_SEC="${RESTIC_TIMEOUT_SEC:-7200}"
 RESTIC_CHOWN_TIMEOUT_SEC="${RESTIC_CHOWN_TIMEOUT_SEC:-120}"
-RESTIC_REINIT_MARKER="${RESTIC_REINIT_MARKER:-/var/lib/pi-gateway/restic-reinit}"
-RESTIC_ALLOW_REINIT="${RESTIC_ALLOW_REINIT:-false}"
 log() { echo "[restic] $*"; }
 fix_repo_ownership() {
   local owner="${PI_USER:-}"
@@ -64,10 +62,31 @@ if [[ -d "$REPO_HOST_PATH" ]] && find "$REPO_HOST_PATH" -mindepth 1 -print -quit
   REPO_WAS_PRESENT=1
 fi
 mkdir -p "$REPO_HOST_PATH"
+RECOVERY_STAGE="$(mktemp -d "${DATA_ROOT}/.recovery-stage.XXXXXX")"
+trap 'rm -rf -- "$RECOVERY_STAGE"' EXIT
+OPENBOT_BACKUP_DIR=/mnt/ssd/openbot-native/config/OpenBot
+[[ -d "$OPENBOT_BACKUP_DIR" ]] || OPENBOT_BACKUP_DIR=/mnt/ssd/openbot/data/.config/OpenBot
+if ! timeout 300 python3 "$SCRIPT_DIR/../lib/recovery-sqlite.py" stage "$REMOTE_DIR" \
+  --stage "$RECOVERY_STAGE" --openbot "$OPENBOT_BACKUP_DIR"; then
+  # shellcheck source=../lib/notify.sh
+  source "$SCRIPT_DIR/../lib/notify.sh"
+  notify_backup_fail "$(date -Iseconds)" "Application database staging failed" || true
+  exit 1
+fi
+aliases="${ADGUARD_CLIENT_ALIASES_PATH:-/var/lib/pi-gateway/client-aliases.json}"
+if [[ -r "$aliases" ]]; then
+  install -m 600 "$aliases" "$RECOVERY_STAGE/client-aliases.json"
+fi
 run_restic() {
   local -a extra_mounts=()
   local cname="pi-gateway-restic-$$-${RANDOM}"
   local rc=0
+  if [[ "${1:-}" == backup ]]; then
+    extra_mounts+=(-v "${RECOVERY_STAGE}:/backup/recovery:ro")
+    while IFS= read -r relative; do
+      extra_mounts+=(-v "${RECOVERY_STAGE}/${relative}:/backup/${relative}:ro")
+    done <"$RECOVERY_STAGE/sqlite-manifest.txt"
+  fi
   if [[ -f "${REMOTE_DIR}/.env" ]]; then
     extra_mounts+=(-v "${REMOTE_DIR}/.env:/backup/env/.env:ro")
   fi
@@ -102,15 +121,11 @@ run_restic() {
 export RESTIC_PASSWORD
 if ! run_restic snapshots >/dev/null 2>&1; then
   if [[ "$REPO_WAS_PRESENT" -eq 1 ]]; then
-    # Yarim kalan onceki kosudan bayat kilit kaldiysa once unlock dene
-    run_restic unlock >/dev/null 2>&1 || true
-    if ! run_restic snapshots >/dev/null 2>&1; then
-      log "HATA: mevcut Restic repo okunamiyor — init reddedildi; repair/recovery gerekli"
-      # shellcheck source=../lib/notify.sh
-      source "$SCRIPT_DIR/../lib/notify.sh"
-      notify_backup_fail "$(date -Iseconds)" "existing Restic repo unavailable; init refused" || true
-      exit 1
-    fi
+    log "ERROR: existing Restic repository unavailable; automatic repair refused"
+    # shellcheck source=../lib/notify.sh
+    source "$SCRIPT_DIR/../lib/notify.sh"
+    notify_backup_fail "$(date -Iseconds)" "Existing Restic repository unavailable" || true
+    exit 1
   else
     log "Repo olusturuluyor: $REPO_HOST_PATH"
     run_restic init
@@ -122,6 +137,13 @@ log "Yedek basliyor ($STAMP)"
 do_backup() {
   local extra_excludes=()
   local extra_paths=()
+  local relative
+  extra_paths+=(/backup/recovery/sqlite-manifest.txt)
+  [[ ! -f "$RECOVERY_STAGE/client-aliases.json" ]] || extra_paths+=(/backup/recovery/client-aliases.json)
+  while IFS= read -r relative; do
+    extra_excludes+=(--exclude "/backup/${relative}-wal" --exclude "/backup/${relative}-shm"
+      --exclude "/backup/${relative}-journal")
+  done <"$RECOVERY_STAGE/sqlite-manifest.txt"
   local data_norm="${DATA_ROOT%/}"
   local repo_norm="${REPO_HOST_PATH%/}"
   if [[ "$repo_norm" == "${data_norm}/"* ]]; then
@@ -163,66 +185,30 @@ do_backup() {
     --exclude '/backup/data/backups/restic' \
     --exclude '/backup/data/backups/openbot-docker-config-*.tar.gz' \
     --exclude '/backup/data/backups/openbot_pre_6fleet_*' \
+    --exclude '/backup/data/.recovery-stage.*' \
     "${extra_excludes[@]}" \
     --exclude '/backup/data/**/work/data' \
     --exclude '/backup/data/victoriametrics/flock.lock' \
     --exclude '/backup/data/victoriametrics/tmp/**' \
     --exclude '*.tmp'
 }
-REINIT_DONE=0
-if ! do_backup; then
-  log "WARN: backup fail — restic repair snapshots deneniyor"
-  run_restic unlock 2>/dev/null || true
-  run_restic repair snapshots 2>/dev/null || true
-  run_restic repair index 2>/dev/null || true
-  run_restic prune 2>/dev/null || true
-  fix_repo_ownership
-  if ! do_backup; then
-    if [[ "$RESTIC_ALLOW_REINIT" != "true" ]]; then
-      log "HATA: Restic repo kurtarilamadi — otomatik reinit kapali (RESTIC_ALLOW_REINIT=true ile bilincli kurtarma)"
-      # shellcheck source=../lib/notify.sh
-      source "$SCRIPT_DIR/../lib/notify.sh"
-      notify_backup_fail "$STAMP" "Restic repair failed; automatic reinit disabled" || true
-      exit 1
-    fi
-    log "WARN: repo kurtarilamadi — yedek klasoru yeniden init (GECMIS KORUNUR: .corrupt.*)"
-    bak="${REPO_HOST_PATH}.corrupt.$(date +%Y%m%d%H%M%S)"
-    mv "$REPO_HOST_PATH" "$bak" 2>/dev/null || true
-    mkdir -p "$REPO_HOST_PATH"
-    run_restic init
-    REINIT_DONE=1
-    mkdir -p "$(dirname "$RESTIC_REINIT_MARKER")" 2>/dev/null \
-      || sudo mkdir -p "$(dirname "$RESTIC_REINIT_MARKER")" 2>/dev/null || true
-    {
-      echo "ts=$STAMP"
-      echo "bak=$bak"
-    } | tee "$RESTIC_REINIT_MARKER" >/dev/null 2>&1 \
-      || echo "ts=$STAMP" | sudo tee "$RESTIC_REINIT_MARKER" >/dev/null
-    do_backup || {
-      log "HATA: fresh init sonrasi backup basarisiz"
-      # shellcheck source=../lib/notify.sh
-      source "$SCRIPT_DIR/../lib/notify.sh"
-      notify_backup_fail "$STAMP" "fresh init sonrasi backup basarisiz" || true
-      exit 1
-    }
-  fi
+if do_backup; then
+  :
+else
+  backup_rc=$?
+  log "ERROR: backup exited $backup_rc; repository repair and retention skipped"
+  # shellcheck source=../lib/notify.sh
+  source "$SCRIPT_DIR/../lib/notify.sh"
+  notify_backup_fail "$STAMP" "Restic backup exit status: $backup_rc (3 means incomplete snapshot)" || true
+  exit "$backup_rc"
 fi
 if ! run_restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune; then
-  log "WARN: forget/prune basarisiz — repair packs/index deneniyor"
-  run_restic repair packs 2>/dev/null || true
-  run_restic repair index 2>/dev/null || true
-  run_restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune \
-    || log "WARN: prune hala basarisiz — snapshot alindi"
+  log "WARN: retention failed; the new snapshot was written; no automatic repair"
 fi
 run_restic snapshots --group-by "" --latest 1
 fix_repo_ownership
 # shellcheck source=../lib/notify.sh
 source "$SCRIPT_DIR/../lib/notify.sh"
-if [[ "$REINIT_DONE" -eq 1 ]]; then
-  notify_backup_fail "$STAMP" "restic repo reinit — eski snapshot'lar ${bak:-.corrupt.*}; Mac backup-pull --delete REDDEDILIR (marker)" || true
-  log "Tamamlandi (REINIT — notify fail, exit 1)"
-  exit 1
-fi
 if [[ "${NOTIFY_BACKUP_OK:-false}" == "true" ]]; then
   notify_backup_ok "$STAMP" || true
 else

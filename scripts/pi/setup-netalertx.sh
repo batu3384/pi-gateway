@@ -222,6 +222,7 @@ updates = {
     "ADGUARDIMP_FAKE_MAC": "False",
     "UI_MY_DEVICES": "['online','down']",
     "CLEAR_NEW_FLAG": "168",
+    "DBCLNP_CMD": "'python3 /opt/pi-gateway/db-cleanup.py'",
     "NTFPRCS_INCLUDED_SECTIONS": included_sections,
     "TELEGRAM_RUN": telegram_run,
     "TELEGRAM_HOST": "''",

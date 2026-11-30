@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Code release snapshots on the Pi (taken before every deploy) and rollback.
-#   deploy-release.sh snapshot          copy the current code tree (hardlinked, last 5 kept)
+#   deploy-release.sh snapshot          copy the current code tree without local secrets
 #   deploy-release.sh list              list snapshots, newest first
 #   deploy-release.sh rollback [name]   restore a snapshot (default: newest) + post-deploy-code
 # Pi-local state (.env, data, rendered configs) is excluded by deploy-rsync.filter.
@@ -8,20 +8,26 @@ set -euo pipefail
 export LC_ALL=C.UTF-8
 export REMOTE_DIR="${REMOTE_DIR:-/home/${USER}/pi-gateway}"
 RELEASES="${PI_GATEWAY_RELEASES_DIR:-/var/lib/pi-gateway/releases}"
-KEEP="${PI_GATEWAY_RELEASES_KEEP:-5}"
-FILTER="${REMOTE_DIR}/scripts/lib/deploy-rsync.filter"
+FILTER="${PI_GATEWAY_RELEASE_FILTER:-${REMOTE_DIR}/scripts/lib/deploy-rsync.filter}"
+STATE="${PI_GATEWAY_RELEASE_STATE:-/var/lib/pi-gateway}"
 log() { echo "[deploy-release] $*"; }
 die() { log "ERROR: $*" >&2; exit 1; }
 
 snapshot() {
-  [[ -f "$FILTER" ]] || { log "no rsync filter yet — snapshot skipped"; return 0; }
-  mkdir -p "$RELEASES"
-  local name prev
-  name="$(date +%Y%m%d-%H%M%S)-$(cut -d' ' -f1 /var/lib/pi-gateway/deployed-version 2>/dev/null || echo unknown)"
-  prev="$(ls -1d "$RELEASES"/*/ 2>/dev/null | tail -1 || true)"
-  rsync -a --filter="merge ${FILTER}" ${prev:+--link-dest="$prev"} "${REMOTE_DIR}/" "${RELEASES}/${name}/"
+  [[ -f "$FILTER" ]] || die "missing release filter"
+  install -d -m 700 "$RELEASES"
+  chmod 700 "$RELEASES"
+  local name stage version previous
+  version="$(awk 'NR==1{print $1}' "$STATE/deployed-version" 2>/dev/null || true)"
+  [[ "$version" =~ ^[A-Za-z0-9._-]+$ ]] || version=unknown
+  name="$(date +%Y%m%d-%H%M%S)-${version}"
+  [[ ! -e "$RELEASES/$name" ]] || die "snapshot already exists: $name"
+  stage="$(mktemp -d "$RELEASES/.snapshot.XXXXXX")"
+  previous="$(ls -1d "$RELEASES"/[0-9]*/ 2>/dev/null | tail -1 || true)"
+  # A failed copy stays hidden and cannot be selected for rollback.
+  rsync -a --filter="merge ${FILTER}" ${previous:+--link-dest="$previous"} "${REMOTE_DIR}/" "${stage}/"
+  mv -- "$stage" "$RELEASES/$name"
   log "snapshot ${name}"
-  ls -1d "$RELEASES"/*/ | head -n "-${KEEP}" | xargs -r rm -rf --
 }
 
 rollback() {
@@ -34,9 +40,16 @@ rollback() {
   fi
   [[ -n "$src" && -d "$src" ]] || die "no snapshot to roll back to"
   log "rolling back to $(basename "$src")"
-  rsync -a --delete --filter="merge ${src}scripts/lib/deploy-rsync.filter" "$src" "${REMOTE_DIR}/"
+  # A legacy snapshot must not roll back the tool that enforces the secret boundary.
+  rsync -a --delete --exclude=/scripts/pi/deploy-release.sh --exclude=/scripts/lib/deploy-rsync.filter \
+    --filter="merge ${FILTER}" "$src" "${REMOTE_DIR}/"
   bash "${REMOTE_DIR}/scripts/pi/post-deploy-code.sh"
-  printf '%s %s rollback\n' "$(basename "$src")" "$(date -u +%FT%TZ)" >/var/lib/pi-gateway/deployed-version
+  bash "${REMOTE_DIR}/scripts/pi/smoke-test.sh"
+  local marker
+  marker="$(mktemp "$STATE/.deployed-version.XXXXXX")"
+  printf '%s %s rollback\n' "$(basename "$src")" "$(date -u +%FT%TZ)" >"$marker"
+  chmod 644 "$marker"
+  mv -f -- "$marker" "$STATE/deployed-version"
 }
 
 case "${1:-}" in

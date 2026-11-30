@@ -218,7 +218,8 @@ services:
       # Sade: ARP + AdGuard isim. Yeni cihaz: host timer → Jarvis (TELEGRAM yok)
       # Python list; JSON '["x"]' string parse edilince allowlist kırılır (NetAlertX #1023)
       LOADED_PLUGINS: "['ARPSCAN','ADGUARDIMP','NEWDEV','NTFPRCS','DBCLNP','CUSTPROP','SETPWD','SYNC','UI','MAINT']"
-      APP_CONF_OVERRIDE: '{"GRAPHQL_PORT":"20214"}'
+      # DBCLNP reads a missing setting when the Workflows plug-in is unloaded.
+      APP_CONF_OVERRIDE: '{"GRAPHQL_PORT":"20214","DBCLNP_CMD":"python3 /opt/pi-gateway/db-cleanup.py"}'
     volumes:
       - ../data/netalertx:/data
       - /etc/localtime:/etc/localtime:ro
@@ -226,6 +227,7 @@ services:
       - ../config/netalertx/ignore_plugin:/app/front/plugins/internet_ip/ignore_plugin:ro
       - ../config/netalertx/ignore_plugin:/app/front/plugins/vendor_update/ignore_plugin:ro
       - ../config/netalertx/ignore_plugin:/app/front/plugins/workflows/ignore_plugin:ro
+      - ../config/netalertx/db-cleanup.py:/opt/pi-gateway/db-cleanup.py:ro
     tmpfs:
       - /tmp:uid=20211,gid=20211,mode=1700
     mem_limit: 384m

@@ -51,10 +51,11 @@ fi
 grep -q 'finish_fail' "$compose_up" || die "C1: finish_fail yok"
 ok "C1 recover-compose fail-closed"
 
-# C2: reinit must not notify_backup_ok; pull refuses shrink/--delete blind
-grep -A25 'repo kurtarilamadi' "$restic" | grep -q 'notify_backup_ok' \
-  && die "C2: reinit yolunda notify_backup_ok"
-grep -q 'restic-reinit\|RESTIC_REINIT' "$restic" || die "C2: reinit marker yok"
+# C2: backup failures must not invoke destructive repository recovery.
+if grep -Eq 'run_restic (repair|unlock|prune)|RESTIC_ALLOW_REINIT' "$restic"; then
+  die "C2: automatic repository repair in backup path"
+fi
+grep -Fq 'exit "$backup_rc"' "$restic" || die "C2: backup failure status lost"
 grep -q 'stage_root\|atomic' "$pull" || die "C2: backup-pull staging yok"
 grep -q 'snapshot\|refuse\|REINIT\|fewer\|az\|reinit/shrink' "$pull" || die "C2: pull shrink/reinit gate yok"
 grep -q 'check_restic_repo' "$pull" || die "C2: backup-pull restic check yok"
@@ -65,7 +66,7 @@ grep -q 'check --no-lock' "$restore" || die "C2: read-only restore-check lock ac
 grep -q 'command -v restic' "$restore" || die "C2: native restic fallback yok"
 grep -q 'host restic ve Docker kullanılamıyor' "$restore" || die "C2: restore-check arac yok guard yok"
 [[ "$(grep -c 'read_remote_dotenv' "$restore")" -ge 2 ]] || die "C2: both remote env yuklemiyor"
-ok "C2 restic reinit + pull gate"
+ok "C2 Restic failure and pull gates"
 
 # C2b: generated bcrypt salts and trailing newlines must not create false drift
 grep -q 'canonical_hash_remote' "$config_drift" || die "C2b: remote canonical hash yok"
@@ -146,7 +147,7 @@ grep -q 'ssd_mount_healthy' "$docker_fallback" || die "C11: Docker fallback stal
 ok "C11 Docker fallback stale-mount safe"
 
 # C12: corrupt Restic repo must not init before repair/reinit decision
-grep -q 'RESTIC_REPOSITORY.*corrupt\|repo.*corrupt\|restic.*repair' "$restic" \
+grep -Fq 'existing Restic repository unavailable; automatic repair refused' "$restic" \
   || die "C12: corrupt repo recovery gate yok"
 if grep -q 'if ! run_restic snapshots' "$restic" && \
   grep -A4 'if ! run_restic snapshots' "$restic" | grep -q 'run_restic init'; then

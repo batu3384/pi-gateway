@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -66,14 +67,20 @@ def _write_json(path: Path, data: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
-def _items() -> list[tuple[Path, dict[str, Any]]]:
+def _items(*, unreadable: list[Path] | None = None) -> list[tuple[Path, dict[str, Any]]]:
     out = []
     for path in sorted(OUTBOX.glob("*.json")):
         try:
-            out.append((path, json.loads(path.read_text(encoding="utf-8"))))
+            item = json.loads(path.read_text(encoding="utf-8"))
+            if (not isinstance(item, dict) or item.get("state") not in ("pending", "sent")
+                    or not isinstance(item.get("created"), (float, int))
+                    or not all(isinstance(item.get(k), str) for k in ("id", "key", "text"))
+                    or not isinstance(item.get("attempts"), int)):
+                raise ValueError("invalid queue record")
+            out.append((path, item))
         except (OSError, ValueError):
-            log(f"dropping unreadable item {path.name}")
-            path.unlink(missing_ok=True)
+            if unreadable is not None:
+                unreadable.append(path)
     return out
 
 
@@ -140,22 +147,26 @@ def _backoff(attempts: int) -> int:
     return min(60 * 2 ** max(attempts - 1, 0), 1800)
 
 
-def _compose(batch: list[dict[str, Any]], expired: int) -> str:
+def _compose(batch: list[dict[str, Any]], expired: int) -> tuple[str, int]:
     if len(batch) == 1 and not expired:
-        return batch[0]["text"]
-    oldest = time.strftime("%H:%M", time.localtime(min(i["created"] for i in batch)))
-    head = [f"Heimdall · uyarı (otomatik bildirim)\nKuyrukta biriken {len(batch)} bildirim (en eskisi {oldest})."]
-    if expired:
-        head.append(f"{expired} eski bildirim 48 saati aştığı için düşürüldü.")
+        return batch[0]["text"], 1
+    oldest = time.strftime("%H:%M", time.localtime(batch[0]["created"]))
+    def heading(count: int) -> str:
+        text = f"Heimdall · uyarı (otomatik bildirim)\nKuyrukta biriken {count} bildirim (en eskisi {oldest})."
+        if expired:
+            text += f"\n\n{expired} eski bildirim saklama süresini aştığı için düşürüldü."
+        return text + "\n\n"
+
+    separator = "\n\n—\n\n"
     parts, size = [], 0
     for item in batch:
         chunk = item["text"]
-        if size + len(chunk) > MESSAGE_LIMIT:
-            parts.append(f"(+{len(batch) - len(parts)} bildirim kısaltıldı)")
+        added = len(chunk) + (len(separator) if parts else 0)
+        if len(heading(len(parts) + 1)) + size + added > MESSAGE_LIMIT:
             break
         parts.append(chunk)
-        size += len(chunk)
-    return "\n\n".join(head) + "\n\n" + "\n\n—\n\n".join(parts)
+        size += added
+    return heading(len(parts)) + separator.join(parts), len(parts)
 
 
 def flush() -> int:
@@ -166,14 +177,16 @@ def flush() -> int:
         except BlockingIOError:
             return 0
         now = time.time()
-        items, expired = [], 0
-        for path, item in _items():
+        items, expired, unreadable = [], 0, []
+        for path, item in _items(unreadable=unreadable):
             if now - float(item.get("created", now)) > MAX_AGE_SEC:
                 log(f"expired {item.get('key')} {item.get('id')}")
                 path.unlink(missing_ok=True)
                 expired += 1
             else:
                 items.append((path, item))
+        if unreadable:
+            log(f"{len(unreadable)} unreadable records retained for inspection")
         if not items:
             return 0
         try:
@@ -181,28 +194,50 @@ def flush() -> int:
         except (OSError, RuntimeError, ValueError, urllib.error.URLError) as exc:
             log(f"OpenBot unavailable ({exc}); {len(items)} queued")
             return 0
+        statuses = {}
         for path, item in items:
             if item["state"] != "sent":
                 continue
-            try:
-                status = transport.status(item["delivery_id"])
-            except urllib.error.HTTPError as exc:
-                status = "lost" if exc.code == 404 else ""
-            except (OSError, ValueError, urllib.error.URLError):
-                status = ""
+            delivery_id = item["delivery_id"]
+            if delivery_id not in statuses:
+                try:
+                    statuses[delivery_id] = transport.status(delivery_id)
+                except urllib.error.HTTPError as exc:
+                    statuses[delivery_id] = "lost" if exc.code == 404 else ""
+                except (OSError, ValueError, urllib.error.URLError):
+                    statuses[delivery_id] = ""
+            status = statuses[delivery_id]
             if status == "completed":
                 path.unlink(missing_ok=True)
                 item["state"] = "done"
             elif status in FINAL_FAIL or status == "lost" or now - float(item.get("sent_at") or now) > DELIVERY_TIMEOUT_SEC:
                 log(f"delivery {status or 'timeout'} for {item['key']}; will retry")
+                if status in FINAL_FAIL or status == "lost":
+                    item["generation"] = item.get("generation", 0) + 1
+                    item.pop("batch_id", None)
                 item.update(state="pending", next_attempt=now + _backoff(item["attempts"]))
                 _write_json(path, item)
         batch = [(p, i) for p, i in items if i["state"] == "pending" and float(i.get("next_attempt") or 0) <= now]
         if not batch:
             return 0
-        client_id = f"outbox-{uuid.uuid4()}"
+        retry_id = batch[0][1].get("batch_id")
+        batch = [(p, i) for p, i in batch if i.get("batch_id") == retry_id]
+        message, included = _compose([i for _, i in batch], expired)
+        if not included:
+            log("no eligible record fits the message limit")
+            return 1
+        batch = batch[:included]
+        if retry_id is None:
+            identity = "|".join(f"{i['id']}:{i.get('generation', 0)}" for _, i in batch)
+            client_id = "outbox-" + hashlib.sha256(identity.encode()).hexdigest()
+            # Bind delivery identity to its members before making the network request.
+            for path, item in batch:
+                item["batch_id"] = client_id
+                _write_json(path, item)
+        else:
+            client_id = retry_id
         try:
-            delivery_id = transport.send(_compose([i for _, i in batch], expired), client_id)
+            delivery_id = transport.send(message, client_id)
         except (OSError, RuntimeError, ValueError, urllib.error.URLError) as exc:
             log(f"send failed ({exc}); {len(batch)} kept for retry")
             for path, item in batch:
@@ -218,11 +253,13 @@ def flush() -> int:
 
 
 def status() -> int:
-    items = [i for _, i in _items()] if OUTBOX.is_dir() else []
+    unreadable: list[Path] = []
+    items = [i for _, i in _items(unreadable=unreadable)]
     print(json.dumps({
         "pending": sum(i["state"] == "pending" for i in items),
         "sent": sum(i["state"] == "sent" for i in items),
         "oldest_age_sec": int(time.time() - min((i["created"] for i in items), default=time.time())),
+        "unreadable": len(unreadable),
     }))
     return 0
 
@@ -237,9 +274,10 @@ def self_check() -> int:
         enqueue("k2", "Heimdall · uyarı\niki")
         items = [i for _, i in _items()]
         assert [i["key"] for i in items] == ["k1", "k2"] and items[0]["id"] == first
-        msg = _compose(items, 1)
+        msg, included = _compose(items, 1)
+        assert included == 2
         assert "2 bildirim" in msg and "bir" in msg and "iki" in msg and "düşürüldü" in msg
-        assert _compose(items[:1], 0) == items[0]["text"]
+        assert _compose(items[:1], 0) == (items[0]["text"], 1)
         os.environ["OPENBOT_STATE_DIR"] = str(Path(tmp) / "missing")
         assert flush() == 0 and len(_items()) == 2
     assert _backoff(1) == 60 and _backoff(10) == 1800

@@ -22,3 +22,14 @@ Need admin from outside home without opening WAN ports on the router. Owner phon
 - Android Private DNS / iCloud Relay / Chrome Secure DNS bypass Tailscale DNS.
 - TV/IoT without Tailscale stay on DHCP (ZTE DNS2 leak unchanged).
 - Tunnel misconfig can publish admin UI — follow `docs/how-to/cloudflare-tunnel.md` checklist before deploy.
+
+## Raspberry Pi Connect recovery
+
+Screen sharing requires the full `rpi-connect` package and a running Wayland
+session. After restoring the SD card, verify the configured LightDM desktop
+session is installed, and check that the headless boot configuration supplies
+an active display output if no monitor is connected. On the Connect account,
+test remote shell and screen sharing separately. Do not treat an active systemd
+unit as proof of a working browser session. Review the proposed package removals
+before approving APT cleanup; keeping a desktop package installed is a separate
+requirement from keeping DNS running.

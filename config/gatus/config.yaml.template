@@ -48,7 +48,7 @@ endpoints:
       - "[DNS_RCODE] == NOERROR"
 
   - name: Unbound recursive
-    group: dns
+    group: dns-diagnostics
     url: "unbound:5335"
     dns:
       query-name: "cloudflare.com"
@@ -56,6 +56,17 @@ endpoints:
     interval: 1m
     conditions:
       - "[DNS_RCODE] == NOERROR"
+
+  - name: AdGuard blocking
+    group: dns
+    url: "host.docker.internal"
+    dns:
+      query-name: "doubleclick.net"
+      query-type: "A"
+    interval: 1m
+    conditions:
+      - "[DNS_RCODE] == NOERROR"
+      - "[BODY] == 0.0.0.0"
 
   - name: AdGuard admin UI
     group: panels

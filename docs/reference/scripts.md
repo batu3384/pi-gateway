@@ -14,6 +14,7 @@ Not every script under `scripts/` is an entry point. Prefer the `make` targets (
 | Alerts and agents | `lib/notify.sh`, `lib/notify-outbox.py` (+ `notify-outbox-flush.sh`), `lib/ops-broker.py` + `pi-gateway-ops` client, `jarvis-send.sh`, `pi-fleet-watchdog.sh`, `verify-openbot-fleet.sh`, `heal-openbot-fleet.sh` |
 | DNS fallback | `dns-host-fallback.sh`, `lib/dns-dot-proxy.py` |
 | Backup | `backup.sh`, `restic-backup.sh`, `restic-repair.sh`, `backup-pull.sh`, `restore-check.sh`, `install-backup-cron.sh` |
+| Independent LAN DNS probe | `bash scripts/mac/probe-lan-dns.sh <Pi-IP> <local-record> <expected-IPv4>` |
 
 Recover path: callers → `recover-stack.sh` → `stack-health.trigger_stack_recover` → `recover-readonly-root.sh`.
 

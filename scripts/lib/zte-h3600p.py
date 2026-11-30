@@ -504,7 +504,9 @@ class ZteH3600P:
                     params={"_type": type_name, "_tag": tag, **extra_params},
                 )
                 raw.extend(parse_response(payload, f"{tag}:{network}"))
-            except AdapterError:
+            except AdapterError as exc:
+                if str(exc) == "router session expired":
+                    raise
                 continue
         devices = merge_devices(raw)
         if not devices:
@@ -708,21 +710,29 @@ def main() -> int:
             file=sys.stderr,
         )
 
-    client = ZteH3600P(args.url, args.username, args.password, args.timeout)
     lan_dhcp: dict[str, Any] = {}
-    try:
-        client.login()
+    for attempt in range(2):
+        client = ZteH3600P(args.url, args.username, args.password, args.timeout)
+        lan_dhcp = {}
         try:
-            lan_dhcp = client.fetch_lan_dhcp()
+            client.login()
+            try:
+                lan_dhcp = client.fetch_lan_dhcp()
+            except AdapterError as exc:
+                if str(exc) == "router session expired":
+                    raise
+                print(f"[zte-h3600p] WARN lan dhcp: {exc}", file=sys.stderr)
+            devices = client.fetch_devices()
+            write_snapshot(args.output, args.url, devices, lan_dhcp=lan_dhcp or None)
+            break
         except AdapterError as exc:
-            print(f"[zte-h3600p] WARN lan dhcp: {exc}", file=sys.stderr)
-        devices = client.fetch_devices()
-        write_snapshot(args.output, args.url, devices, lan_dhcp=lan_dhcp or None)
-    except AdapterError as exc:
-        print(f"[zte-h3600p] snapshot not updated: {exc}", file=sys.stderr)
-        return 1
-    finally:
-        client.logout()
+            if attempt == 0 and str(exc) == "router session expired":
+                print("[zte-h3600p] session expired; renewing once", file=sys.stderr)
+            else:
+                print(f"[zte-h3600p] snapshot not updated: {exc}", file=sys.stderr)
+                return 1
+        finally:
+            client.logout()
     pi_ip = os.environ.get("PI_STATIC_IP", "").strip()
     if lan_dhcp.get("dns1") and pi_ip and lan_dhcp["dns1"] != pi_ip:
         print(

@@ -13,6 +13,8 @@ import sys
 import threading
 import time
 from collections import OrderedDict
+from functools import lru_cache
+from pathlib import Path
 
 UPSTREAMS = (
     ("1.1.1.2", 853, "security.cloudflare-dns.com"),
@@ -52,6 +54,24 @@ ALLOWED = (
     ipaddress.ip_network("fc00::/7"),
     ipaddress.ip_network("fe80::/10"),
 )
+DNS6_PREFIXES = Path("/run/pi-gateway-dns6-prefixes")
+
+
+@lru_cache(maxsize=1)
+def _lan_dns6_prefixes(_tick: int) -> tuple[ipaddress.IPv6Network, ...]:
+    try:
+        lines = DNS6_PREFIXES.read_text(encoding="ascii").splitlines()
+    except (OSError, UnicodeError):
+        return ()
+    result = []
+    for line in lines:
+        try:
+            net = ipaddress.IPv6Network(line.strip())
+        except ValueError:
+            continue
+        if net.prefixlen >= 64 and net.subnet_of(ipaddress.IPv6Network("2000::/3")):
+            result.append(net)
+    return tuple(result)
 
 
 def allowed(addr: str) -> bool:
@@ -59,7 +79,10 @@ def allowed(addr: str) -> bool:
         ip = ipaddress.ip_address(addr)
     except ValueError:
         return False
-    return any(ip in net for net in ALLOWED)
+    return any(ip in net for net in ALLOWED) or (
+        isinstance(ip, ipaddress.IPv6Address) and ip.is_global
+        and any(ip in net for net in _lan_dns6_prefixes(int(time.monotonic())))
+    )
 
 
 def _skip_qname(q: bytes, i: int) -> int:
@@ -239,12 +262,14 @@ class AnswerCache:
 
     @staticmethod
     def key(q: bytes) -> bytes | None:
-        # Exact question bytes (0x20 case kept) plus whether the client spoke EDNS.
+        # OPT and other request metadata belong to a single transaction.
+        if len(q) < 17 or q[4:12] != b"\x00\x01\x00\x00\x00\x00\x00\x00":
+            return None
         try:
             end = _skip_name(q, 12) + 4
         except ValueError:
             return None
-        return q[12:end] + (b"\x01" if q[10:12] != b"\x00\x00" else b"\x00")
+        return q[2:end] if end == len(q) else None
 
     def get(self, q: bytes, now: float | None = None) -> bytes | None:
         k = self.key(q)
@@ -268,7 +293,7 @@ class AnswerCache:
 
     def put(self, q: bytes, resp: bytes, now: float | None = None) -> None:
         k = self.key(q)
-        if k is None or len(resp) < 12 or resp[2] & 0x02:  # TC: never cache truncated
+        if k is None or len(resp) < 12 or resp[2] & 0x02 or resp[10:12] != b"\x00\x00":
             return
         if resp[3] & 0x0F not in (0, 3):  # only NOERROR / NXDOMAIN
             return

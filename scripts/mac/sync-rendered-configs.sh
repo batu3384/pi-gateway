@@ -32,6 +32,9 @@ scp "${SSH_OPTS[@]}" "$PROJECT_DIR/config/adguard/AdGuardHome.yaml" "${PI_USER}@
   scp "${SSH_OPTS[@]}" "$PROJECT_DIR/config/glance/glance.yml" "${PI_USER}@${PI_HOST}:${CFG_STAGE}/glance.yml" || true
 [[ -f "$PROJECT_DIR/config/gatus/config.yaml" ]] && \
   scp "${SSH_OPTS[@]}" "$PROJECT_DIR/config/gatus/config.yaml" "${PI_USER}@${PI_HOST}:${CFG_STAGE}/gatus-config.yaml" || true
+if [[ "${SYNC_DHCPCD:-}" == full ]]; then
+  scp "${SSH_OPTS[@]}" "$PROJECT_DIR/host/dhcpcd/pi-gateway.conf" "${PI_USER}@${PI_HOST}:${CFG_STAGE}/dhcpcd.conf"
+fi
 
 ssh "${SSH_OPTS[@]}" "${PI_USER}@${PI_HOST}" "REMOTE_DIR='${REMOTE_DIR}' PI_USER='${PI_USER}' CFG_STAGE='${CFG_STAGE}' SYNC_SKIP_ENV='${SYNC_SKIP_ENV:-false}' bash -s" <<'REMOTE'
 set -euo pipefail
@@ -95,6 +98,9 @@ except Exception:
 print("[env-merge] ok")
 PY
 chmod 600 "$OLD"
+fi
+if [[ -f "${STAGE}/dhcpcd.conf" ]]; then
+  install -m 644 "${STAGE}/dhcpcd.conf" "${R}/host/dhcpcd/pi-gateway.conf"
 fi
 # Container (adguard/caddy root) dosyalari root'a cevirebilir — cmp/cp oncesi sahiplik
 if [[ -x "${R}/scripts/pi/fix-config-perms.sh" ]]; then
