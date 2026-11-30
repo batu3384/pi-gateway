@@ -99,6 +99,7 @@ rows = con.execute("""
     from projection_routine_runs rr
     join projection_agent_routines ar on ar.routine_id = rr.routine_id
     where rr.status='failed'
+      and ar.name <> 'Heimdall olayları'
       and datetime(rr.created_at) >= datetime('now', '-20 minutes')
     limit 5
 """).fetchall()

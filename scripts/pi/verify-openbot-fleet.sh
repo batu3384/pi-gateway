@@ -133,6 +133,13 @@ case "${NOTIFY_BACKEND:-openbot}" in
 esac
 [[ "${OPENBOT_JARVIS_AUTOMATION:-}" == "true" ]] && ok "OPENBOT_JARVIS_AUTOMATION" \
   || bad "OPENBOT_JARVIS_AUTOMATION kapalı"
+if [[ "${OPENBOT_ALERT_MODE:-message}" == routine ]]; then
+  if OPENBOT_STATE_DIR="$(openbot_state_dir)" python3 "${SCRIPT_DIR}/sync-fleet-routines.py" --check-alert; then
+    ok "Heimdall olayları (paused, separate routine thread)"
+  else
+    bad "Heimdall alert routine missing or changed"
+  fi
+fi
 
 systemctl is-enabled --quiet pi-fleet-watchdog.timer 2>/dev/null && ok "watchdog timer" \
   || bad "pi-fleet-watchdog.timer kapalı"

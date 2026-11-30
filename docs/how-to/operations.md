@@ -240,9 +240,19 @@ repository when the specified directory is outside it.
 ## Notifications
 
 `NOTIFY_BACKEND=openbot`: alerts are written to the SD outbox
-(`/var/lib/pi-gateway/notify/outbox`) and delivered to Jarvis by
-`pi-gateway-notify-outbox.timer` with retries; delivery reaches the phone as an OpenBot
-push.
+(`/var/lib/pi-gateway/notify/outbox`). `pi-gateway-notify-outbox.timer` retries
+until OpenBot completes the delivery. With `OPENBOT_ALERT_MODE=routine`,
+alerts appear in Jarvis's **Heimdall olayları** routine thread instead of
+as user messages. The routine must stay paused: that disables the calendar,
+not the Local Scripts API.
+
+For an existing installation, take a verified SQLite backup, stop OpenBot
+during an authorized maintenance window and run `sync-fleet-routines.py
+--apply-alert` as the OpenBot service user with `OPENBOT_FLEET_SYNC_APPLY=1`.
+Start OpenBot, verify the paused routine is exposed via Local Scripts, then
+set `OPENBOT_ALERT_MODE=routine` in the Pi's `.env`. Check the routine run
+and outbox after an intentional test. OpenBot's server completion does not
+confirm that a handset showed a banner.
 
 | Source | Sends |
 |--------|-------|

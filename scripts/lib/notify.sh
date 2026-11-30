@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# Bildirim yardımcıları. NOTIFY_BACKEND=openbot → openbot-notify.sh → jarvis-send.sh
+# Bildirim yardımcıları. NOTIFY_BACKEND=openbot → openbot-notify.sh → notify-outbox.py
 
 # Kalıcı — /run reboot'ta silinir, recover bildirimi kaybolurdu.
 NOTIFY_STATE_DIR="${NOTIFY_STATE_DIR:-/var/lib/pi-gateway/notify}"
@@ -179,7 +179,7 @@ notify_boot_up() {
   if (( down_sec <= 0 )); then
     detail="Sunucu yeniden başlatıldı; DNS ve çekirdek servisler devrede."
   else
-    detail="Yaklaşık ${mins} dk kapalı kaldı (${down_sec}s). Servisler devrede."
+    detail="Son sağlık kaydıyla açılış bildirimi arasında yaklaşık ${mins} dk var (${down_sec}s). Bu, ölçülen kesinti süresi değildir. Servisler devrede."
   fi
   body="$(notify_html_alert "$detail" "" "Durum: $(notify_escape_html "$gateway")")"
   notify_ensure_dir

@@ -90,6 +90,7 @@ modem password after the first successful check.
 | Variable | Default | Notes |
 |----------|---------|-------|
 | `NOTIFY_BACKEND` | `openbot` | Alerts are queued in `/var/lib/pi-gateway/notify/outbox` and delivered to Jarvis |
+| `OPENBOT_ALERT_MODE` | `message` | Use `routine` after provisioning the paused `Heimdall olayları` routine to keep alerts out of Jarvis's main chat |
 | `OPENBOT_JARVIS` / `OPENBOT_JARVIS_AUTOMATION` | `true` | Jarvis agent and its automation API |
 | `JARVIS_OPENCODE_MODEL` | `zai-coding-plan/glm-5.3` | Jarvis model (z.ai coding plan) |
 | `NOTIFY_BACKUP_OK` / `NOTIFY_DNS_WEEKLY_OK` | `false` | Routine success messages off; only failures and recoveries are sent |
