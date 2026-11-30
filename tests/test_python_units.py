@@ -120,6 +120,64 @@ class OutboxTest(unittest.TestCase):
         self.assertEqual(outbox._backoff(1), 60)
         self.assertEqual(outbox._backoff(20), 1800)
 
+    def test_routine_ambiguous_request_reconciles_and_waits_for_an_answer(self) -> None:
+        root = Path(self.tmp.name)
+        auto = root / "automation"
+        auto.mkdir()
+        (auto / "url").write_text("http://127.0.0.1:5200")
+        (auto / "headers").write_text("")
+        calls = []
+        with sqlite3.connect(root / "openbot.db") as db:
+            db.executescript("""
+                CREATE TABLE projection_agent_routines (agent_id, routine_id, run_in, active);
+                INSERT INTO projection_agent_routines VALUES ('jarvis','alerts','thread',0);
+                CREATE TABLE projection_routine_runs
+                    (agent_id, routine_name, run_source, run_id, delivery_id, status, instruction, created_at);
+            """)
+
+            def request(_self, method, path, body=None):
+                calls.append((method, path))
+                if path == "/v1/agents":
+                    return [{"id": "jarvis", "routines": [{"id": "alerts", "name": outbox.ROUTINE_NAME, "active": False}]}]
+                if path.endswith("/routines/alerts/run"):
+                    db.execute("INSERT INTO projection_routine_runs VALUES (?,?,?,?,?,?,?,?)",
+                               ("jarvis", outbox.ROUTINE_NAME, "script", "run", "delivery", "running",
+                                "routine\n" + body["payload"] + "\nend", 1))
+                    db.commit()
+                    raise TimeoutError("accepted, but response lost")
+                if path.endswith("/deliveries/delivery"):
+                    return {"status": "completed", "answer": "Delivered" if answered else None}
+                self.fail(f"unexpected request: {method} {path}")
+
+            answered = False
+            with patch.dict(os.environ, OPENBOT_STATE_DIR=str(root), OPENBOT_ALERT_MODE="routine",
+                            JARVIS_AGENT_ID="jarvis"), patch.object(outbox.Transport, "_request", request):
+                transport = outbox.Transport()
+                with self.assertRaises(TimeoutError):
+                    transport.send("event", "batch")
+                receipt = transport.send("event", "batch")
+                self.assertEqual(receipt, "routine:run")
+                self.assertEqual(transport.status(receipt), "running")
+                db.execute("UPDATE projection_routine_runs SET status='succeeded'")
+                db.commit()
+                self.assertEqual(transport.status(receipt), "failed")
+                answered = True
+                self.assertEqual(transport.status(receipt), "completed")
+                self.assertEqual([path for method, path in calls if method == "POST"],
+                                 ["/v1/agents/jarvis/routines/alerts/run"])
+                db.execute("UPDATE projection_agent_routines SET run_in='chat'")
+                db.commit()
+                with self.assertRaisesRegex(RuntimeError, "separate thread"):
+                    outbox.Transport()
+
+    def test_routine_payload_fits_utf16_limit_and_reports_shortening(self) -> None:
+        item = {"created": 0, "text": "head\n" + "\U0001f600" * 6000}
+        payload, included = outbox._compose([item, item], 1, outbox.ROUTINE_TEXT_LIMIT)
+        self.assertEqual(included, 1)
+        self.assertIn("head", payload)
+        self.assertIn("kısaltıldı", payload)
+        self.assertLess(len(payload.encode("utf-16-le")) // 2 + 100, 4000)
+
 
 class BrokerTest(unittest.TestCase):
     def setUp(self) -> None:

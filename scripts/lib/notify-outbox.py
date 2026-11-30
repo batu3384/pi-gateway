@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Durable alert outbox for OpenBot Jarvis.
 
-OpenBot's automation API only accepts messages that start an LLM turn and its
-state lives on the SSD, so an alert can fail long after it was "accepted".
+OpenBot's automation API starts an agent turn and its state lives on the SSD,
+so an alert can fail long after it was "accepted".
 Alerts are therefore queued on the SD card first and delivered at-least-once:
 
   enqueue  store an alert (stdin) and return immediately
@@ -18,13 +18,16 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import sys
 import tempfile
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +36,8 @@ MAX_AGE_SEC = int(os.environ.get("NOTIFY_OUTBOX_MAX_AGE_SEC", "172800"))
 DELIVERY_TIMEOUT_SEC = int(os.environ.get("NOTIFY_OUTBOX_DELIVERY_TIMEOUT_SEC", "1800"))
 ITEM_LIMIT = 6000
 MESSAGE_LIMIT = 11000
+ROUTINE_NAME = "Heimdall olayları"
+ROUTINE_TEXT_LIMIT = 1800  # Leaves room for the batch marker within OpenBot's 4,000 UTF-16 units.
 FINAL_FAIL = {"failed", "cancelled", "interrupted"}
 _BIDI_ZW = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 
@@ -106,6 +111,7 @@ class Transport:
 
     def __init__(self) -> None:
         state = os.environ.get("OPENBOT_STATE_DIR") or str(Path.home() / ".config/OpenBot")
+        self.db_path = Path(state) / "openbot.db"
         auto = Path(state) / "automation"
         base = (auto / "url").read_text(encoding="utf-8").strip()
         if not re.fullmatch(r"http://127\.0\.0\.1:\d{1,5}", base):
@@ -116,7 +122,34 @@ class Transport:
             if ":" in line:
                 name, value = line.split(":", 1)
                 self.headers[name.strip()] = value.strip()
-        self.agent_id = os.environ.get("JARVIS_AGENT_ID") or self._agent_id(os.environ.get("JARVIS_AGENT_NAME", "Jarvis"))
+        mode = os.environ.get("OPENBOT_ALERT_MODE", "message")
+        if mode not in ("message", "routine"):
+            raise RuntimeError("unknown OpenBot alert mode")
+        self.routine_id = None
+        configured = os.environ.get("JARVIS_AGENT_ID")
+        if mode == "routine" or not configured:
+            agent = self._agent(configured, os.environ.get("JARVIS_AGENT_NAME", "Jarvis"))
+            configured = agent["id"]
+            if mode == "routine":
+                match = [r["id"] for r in agent.get("routines", [])
+                         if r.get("name") == ROUTINE_NAME and r.get("active") is False]
+                if len(match) != 1:
+                    raise RuntimeError("paused Heimdall routine not found")
+                self.routine_id = match[0]
+        self.raw_agent_id = configured
+        if self.routine_id:
+            try:
+                with self._open_db() as db:
+                    placement = db.execute(
+                        """SELECT run_in, active FROM projection_agent_routines
+                           WHERE agent_id=? AND routine_id=?""", (configured, self.routine_id),
+                    ).fetchone()
+            except sqlite3.Error as exc:
+                raise RuntimeError("cannot verify Heimdall routine placement") from exc
+            if placement != ("thread", 0):
+                raise RuntimeError("Heimdall routine is not paused in a separate thread")
+        self.agent_id = urllib.parse.quote(configured, safe="")
+        self.message_limit = ROUTINE_TEXT_LIMIT if self.routine_id else MESSAGE_LIMIT
 
     def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode()
@@ -125,14 +158,40 @@ class Transport:
         with urllib.request.urlopen(req, timeout=20) as resp:
             return json.loads(resp.read().decode() or "{}")
 
-    def _agent_id(self, name: str) -> str:
+    def _agent(self, configured: str | None, name: str) -> dict:
         agents = self._request("GET", "/v1/agents")
-        match = [a["id"] for a in agents if a.get("name") == name]
+        match = [a for a in agents if (a.get("id") == configured if configured else a.get("name") == name)]
         if len(match) != 1:
             raise RuntimeError(f"agent {name!r} not found")
         return match[0]
 
+    def _open_db(self):
+        return closing(sqlite3.connect(self.db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5))
+
+    def _routine_row(self, where: str, key: str) -> tuple | None:
+        try:
+            with self._open_db() as db:
+                return db.execute(
+                    f"""SELECT run_id, delivery_id, status FROM projection_routine_runs
+                        WHERE agent_id=? AND routine_name=? AND run_source='script' AND {where}
+                        ORDER BY created_at DESC LIMIT 1""", (self.raw_agent_id, ROUTINE_NAME, key),
+                ).fetchone()
+        except sqlite3.Error as exc:
+            raise RuntimeError("OpenBot routine history unavailable") from exc
+
     def send(self, text: str, client_id: str) -> str:
+        if self.routine_id:
+            marker = f"[Pi Gateway batch: {client_id}]"
+            # The routine endpoint has no idempotency key; reconcile its durable run before retrying.
+            previous = self._routine_row("instr(instruction, ?) > 0", f"\n{marker}\n")
+            if previous:
+                return f"routine:{previous[0]}"
+            rid = urllib.parse.quote(self.routine_id, safe="")
+            result = self._request("POST", f"/v1/agents/{self.agent_id}/routines/{rid}/run",
+                                   {"payload": f"{marker}\n{text}"})
+            if not isinstance(result.get("runId"), str) or not result["runId"]:
+                raise RuntimeError("no routine run id in receipt")
+            return f"routine:{result['runId']}"
         receipt = self._request("POST", f"/v1/agents/{self.agent_id}/messages", {"text": text, "clientMessageId": client_id})
         deliveries = receipt.get("deliveries") or []
         if not deliveries or not deliveries[0].get("id"):
@@ -140,16 +199,35 @@ class Transport:
         return deliveries[0]["id"]
 
     def status(self, delivery_id: str) -> str:
-        return str(self._request("GET", f"/v1/agents/{self.agent_id}/deliveries/{delivery_id}").get("status") or "")
+        row = None
+        if delivery_id.startswith("routine:"):
+            row = self._routine_row("run_id=?", delivery_id.removeprefix("routine:"))
+            if row is None:
+                return ""
+            _, delivery_id, status = row
+            if status != "succeeded":
+                return status
+            if not delivery_id:
+                return ""
+        result = self._request("GET", f"/v1/agents/{self.agent_id}/deliveries/{urllib.parse.quote(delivery_id, safe='')}")
+        if row is not None and result.get("status") == "completed":
+            answer = str(result.get("answer") or "").strip()
+            if not answer or answer.casefold() in {"[[no-update]]", "[silent]"}:
+                return "failed"
+        return str(result.get("status") or "")
 
 
 def _backoff(attempts: int) -> int:
     return min(60 * 2 ** max(attempts - 1, 0), 1800)
 
 
-def _compose(batch: list[dict[str, Any]], expired: int) -> tuple[str, int]:
+def _compose(batch: list[dict[str, Any]], expired: int, limit: int = MESSAGE_LIMIT) -> tuple[str, int]:
+    notice = "\n[Uzun olay metni kısaltıldı.]"
+    def fit(text: str, space: int) -> str:
+        return text if len(text) <= space else text[:space - len(notice)] + notice
+
     if len(batch) == 1 and not expired:
-        return batch[0]["text"], 1
+        return fit(batch[0]["text"], limit), 1
     oldest = time.strftime("%H:%M", time.localtime(batch[0]["created"]))
     def heading(count: int) -> str:
         text = f"Heimdall · uyarı (otomatik bildirim)\nKuyrukta biriken {count} bildirim (en eskisi {oldest})."
@@ -162,7 +240,10 @@ def _compose(batch: list[dict[str, Any]], expired: int) -> tuple[str, int]:
     for item in batch:
         chunk = item["text"]
         added = len(chunk) + (len(separator) if parts else 0)
-        if len(heading(len(parts) + 1)) + size + added > MESSAGE_LIMIT:
+        available = limit - len(heading(len(parts) + 1)) - size
+        if added > available:
+            if not parts:
+                parts.append(fit(chunk, available))
             break
         parts.append(chunk)
         size += added
@@ -204,7 +285,7 @@ def flush() -> int:
                     statuses[delivery_id] = transport.status(delivery_id)
                 except urllib.error.HTTPError as exc:
                     statuses[delivery_id] = "lost" if exc.code == 404 else ""
-                except (OSError, ValueError, urllib.error.URLError):
+                except (OSError, RuntimeError, ValueError, urllib.error.URLError):
                     statuses[delivery_id] = ""
             status = statuses[delivery_id]
             if status == "completed":
@@ -222,7 +303,7 @@ def flush() -> int:
             return 0
         retry_id = batch[0][1].get("batch_id")
         batch = [(p, i) for p, i in batch if i.get("batch_id") == retry_id]
-        message, included = _compose([i for _, i in batch], expired)
+        message, included = _compose([i for _, i in batch], expired, getattr(transport, "message_limit", MESSAGE_LIMIT))
         if not included:
             log("no eligible record fits the message limit")
             return 1
