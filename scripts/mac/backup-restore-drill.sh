@@ -75,6 +75,12 @@ file_count="$(find "$tmpdir/backup/data" -type f 2>/dev/null | wc -l | tr -d ' '
 if [[ "$restore_rc" -ne 0 ]]; then
   die "restic rc=$restore_rc — config+compose duruyor, bazi data blob atlandi; basari damgasi yazilmadi"
 fi
+python3 "$SCRIPT_DIR/../lib/recovery-sqlite.py" verify "$tmpdir/backup" \
+  || die "restored application database verification failed"
+if [[ -f "$tmpdir/backup/recovery/client-aliases.json" ]]; then
+  python3 -c 'import json,sys; sys.exit(not isinstance(json.load(open(sys.argv[1])),dict))' \
+    "$tmpdir/backup/recovery/client-aliases.json" || die "restored device aliases are invalid"
+fi
 
 log "OK restore verify: config+compose+data (${file_count} dosya)"
 date -Iseconds >"$DRILL_MARKER_LOCAL"

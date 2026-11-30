@@ -147,25 +147,22 @@ else
   [[ "${ENABLE_GATUS:-true}" == "true" ]] && optional_down gatus
   optional_netalertx_ok() {
     local heal="${REMOTE_DIR}/scripts/pi/ensure-netalert-db-access.sh"
-    local ignore="${REMOTE_DIR}/config/netalertx/ignore_plugin"
+    local ignore="${REMOTE_DIR}/config/netalertx/ignore_plugin" _na_logs
     [[ -x "$heal" ]] || heal="${SCRIPT_DIR}/ensure-netalert-db-access.sh"
     if [[ ! -f "$ignore" ]]; then
       logger -t "$LOG_TAG" "netalertx ignore_plugin yok — compose dizin bind eder"
       note_fail "optional-netalertx-ignore-plugin"
     fi
     if grep -qE '^netalertx ' <<<"$_DOCKER_PS"; then
-      _na_started="$(docker inspect -f '{{.State.StartedAt}}' netalertx 2>/dev/null || true)"
-      # Eski log (ayni container ID) her tick stop+start yapmasin (SIGPIPE guvenli capture)
-      _na_logs=""
-      if [[ -n "$_na_started" ]]; then
-        _na_logs="$(docker logs netalertx --since "$_na_started" 2>&1 || true)"
-      fi
+      _na_logs="$(docker logs netalertx --since 15m --tail 500 2>&1 || true)"
       if [[ -n "$_na_logs" ]] && grep -q 'database disk image is malformed' <<<"$_na_logs"; then
         logger -t "$LOG_TAG" "netalertx sqlite malformed — stop+karantina"
         docker stop netalertx >/dev/null 2>&1 || true
         [[ -x "$heal" ]] && bash "$heal" || true
       fi
-      unset _na_started _na_logs
+      if [[ "$_na_logs" == *"[DBCLNP]"* ]] && [[ "$_na_logs" == *"sqlite3.OperationalError"* ]]; then
+        logger -t "$LOG_TAG" "WARN NetAlertX cleanup database error in recent logs"
+      fi
       _na_names="$(docker ps --format '{{.Names}}' 2>/dev/null || true)"
       grep -qx 'netalertx' <<<"$_na_names" && return 0
     fi

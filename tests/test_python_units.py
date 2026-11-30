@@ -6,10 +6,14 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import sqlite3
+import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 LIB = Path(__file__).resolve().parents[1] / "scripts" / "lib"
 sys.path.insert(0, str(LIB))
@@ -51,10 +55,66 @@ class OutboxTest(unittest.TestCase):
     def test_compose_coalesces(self) -> None:
         outbox.enqueue("a", "one")
         outbox.enqueue("b", "two")
-        msg = outbox._compose([i for _, i in outbox._items()], expired=0)
+        msg, included = outbox._compose([i for _, i in outbox._items()], expired=0)
+        self.assertEqual(included, 2)
         self.assertIn("2 bildirim", msg)
         self.assertIn("one", msg)
         self.assertIn("two", msg)
+
+    def test_oversize_batch_keeps_omitted_notifications(self) -> None:
+        class Transport:
+            def __init__(self):
+                self.messages = []
+
+            def send(self, text, client_id):
+                self.messages.append(text)
+                return client_id
+
+            def status(self, _):
+                return "completed"
+
+        transport = Transport()
+        for number in range(3):
+            outbox.enqueue(f"k{number}", f"notification-{number}: " + "x" * 5000)
+        with patch.object(outbox, "Transport", return_value=transport):
+            outbox.flush()
+            self.assertEqual([i["state"] for _, i in outbox._items()], ["sent", "sent", "pending"])
+            outbox.flush()
+            outbox.flush()
+        self.assertEqual(outbox._items(), [])
+        self.assertEqual(len(transport.messages), 2)
+        self.assertTrue(all(len(text) <= outbox.MESSAGE_LIMIT for text in transport.messages))
+        for number in range(3):
+            self.assertEqual(sum(f"notification-{number}:" in text for text in transport.messages), 1)
+
+    def test_unreadable_record_is_retained(self) -> None:
+        broken = outbox.OUTBOX / "broken.json"
+        broken.write_text('{"state": "pending"}')
+        unreadable = []
+        self.assertEqual(outbox._items(unreadable=unreadable), [])
+        self.assertEqual(unreadable, [broken])
+        self.assertTrue(broken.exists())
+
+    def test_ambiguous_retry_keeps_original_batch_identity(self) -> None:
+        outbox.enqueue("one", "first")
+        requests = []
+
+        class Transport:
+            def send(self, message, client_id):
+                requests.append((message, client_id))
+                if len(requests) == 1:
+                    raise TimeoutError("response lost")
+                return "receipt"
+
+        with patch.object(outbox, "Transport", return_value=Transport()):
+            outbox.flush()
+            outbox.enqueue("two", "new record")
+            path, original = outbox._items()[0]
+            original["next_attempt"] = 0
+            outbox._write_json(path, original)
+            outbox.flush()
+        self.assertEqual(requests, [("first", requests[0][1])] * 2)
+        self.assertEqual([i["state"] for _, i in outbox._items()], ["sent", "pending"])
 
     def test_backoff_is_capped(self) -> None:
         self.assertEqual(outbox._backoff(1), 60)
@@ -133,3 +193,72 @@ class DotCacheTest(unittest.TestCase):
         cache = dot.AnswerCache()
         cache.put(self.QUERY, self.ANSWER, now=0)
         self.assertIsNone(cache.get(self.QUERY.replace(b"example", b"ExAmple"), now=1))
+
+    def test_optioned_questions_do_not_share_cached_response(self) -> None:
+        cache = dot.AnswerCache()
+        cache.put(self.QUERY, self.ANSWER, now=0)
+        checking_disabled = self.QUERY[:3] + bytes([self.QUERY[3] | 0x10]) + self.QUERY[4:]
+        edns = self.QUERY[:11] + b"\x01" + self.QUERY[12:] + bytes.fromhex("00002904d0000080000000")
+        self.assertIsNone(cache.get(checking_disabled, now=1))
+        self.assertIsNone(cache.get(edns, now=1))
+
+    def test_ipv6_prefix_change_is_limited_to_lan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(dot, "DNS6_PREFIXES", Path(tmp) / "prefixes"):
+            dot.DNS6_PREFIXES.write_text("2001:4860:1000:2::/64\n2000::/3\n")
+            dot._lan_dns6_prefixes.cache_clear()
+            try:
+                self.assertTrue(dot.allowed("2001:4860:1000:2::42"))
+                self.assertFalse(dot.allowed("2001:4860:1000:3::42"))
+                dot.DNS6_PREFIXES.write_text("2001:4860:1000:3::/64\n")
+                dot._lan_dns6_prefixes.cache_clear()
+                self.assertFalse(dot.allowed("2001:4860:1000:2::42"))
+                self.assertTrue(dot.allowed("2001:4860:1000:3::42"))
+            finally:
+                dot._lan_dns6_prefixes.cache_clear()
+
+
+class RecoverySQLiteTest(unittest.TestCase):
+    def test_captures_committed_wal_and_rejects_missing_manifest_entry(self) -> None:
+        helper = LIB / "recovery-sqlite.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "live" / "data" / "netalertx" / "db" / "app.db"
+            source.parent.mkdir(parents=True)
+            stage = root / "stage"
+            stage.mkdir()
+            with sqlite3.connect(source) as con:
+                con.execute("PRAGMA journal_mode=WAL")
+                con.execute("PRAGMA wal_autocheckpoint=0")
+                con.execute("CREATE TABLE Devices (name TEXT)")
+                con.execute("CREATE TABLE Settings (key TEXT)")
+                con.execute("INSERT INTO Devices VALUES ('verified device')")
+                con.commit()
+                self.assertTrue(source.with_name("app.db-wal").exists())
+                subprocess.run([sys.executable, str(helper), "stage", str(root / "live"),
+                                "--stage", str(stage)], check=True, capture_output=True)
+            snapshot = stage / "data" / "netalertx" / "db" / "app.db"
+            with sqlite3.connect(snapshot) as con:
+                self.assertEqual(con.execute("SELECT name FROM Devices").fetchone(), ("verified device",))
+            (stage / "recovery").mkdir()
+            (stage / "sqlite-manifest.txt").rename(stage / "recovery" / "sqlite-manifest.txt")
+            args = [sys.executable, str(helper), "verify", str(stage)]
+            subprocess.run(args, check=True, capture_output=True)
+            snapshot.rename(snapshot.with_suffix(".absent"))
+            self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
+
+
+class NetAlertMaintenanceTest(unittest.TestCase):
+    def test_native_maintenance_receives_only_the_missing_setting(self) -> None:
+        from runpy import run_path
+
+        wrapper = LIB.parent.parent / "config/netalertx/db-cleanup.py"
+        helper = SimpleNamespace(get_setting_value=lambda key, default="": {"CLEAR_NEW_FLAG": 168}.get(key, default))
+
+        def run_native(path, *, run_name):
+            self.assertTrue(path.endswith("/front/plugins/db_cleanup/script.py"))
+            self.assertEqual(run_name, "__main__")
+            self.assertEqual(helper.get_setting_value("WORKFLOWS_AppEvents_hist"), 20_000)
+            self.assertEqual(helper.get_setting_value("CLEAR_NEW_FLAG"), 168)
+
+        with patch.dict(sys.modules, {"helper": helper}), patch("runpy.run_path", side_effect=run_native):
+            run_path(str(wrapper), run_name="__main__")

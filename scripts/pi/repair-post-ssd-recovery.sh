@@ -21,8 +21,6 @@ REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/fix-config-perms.sh" 2>/dev/null \
   || log "WARN: config perms"
 
 if [[ "${ENABLE_RESTIC:-true}" == "true" ]]; then
-  REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/restic-repair.sh" \
-    || log "WARN: restic repair"
   if REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/restic-backup.sh"; then
     log "restic backup OK"
   else

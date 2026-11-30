@@ -193,7 +193,6 @@ run_step_soft "OpenBot Jarvis automation" "$SCRIPT_DIR/setup-openbot-jarvis-auto
 OPENBOT_HEAL_QUICK=true run_step_soft "OpenBot filo heal" "$SCRIPT_DIR/heal-openbot-fleet.sh"
 run_step_soft "Compose orphan cleanup" "$SCRIPT_DIR/cleanup-compose-orphans.sh"
 run_step_soft "Gateway systemd cleanup" "$SCRIPT_DIR/../lib/reset-gateway-units.sh"
-run_step_soft "Restic repair" "$SCRIPT_DIR/restic-repair.sh"
 if [[ "${ENABLE_CROWDSEC:-true}" == "true" ]]; then
   run_step_optional "CrowdSec" "$SCRIPT_DIR/setup-crowdsec.sh"
   run_step_optional "CrowdSec firewall bouncer" "$SCRIPT_DIR/setup-crowdsec-bouncer.sh"

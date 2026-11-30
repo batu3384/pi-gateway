@@ -9,6 +9,10 @@ source "$SCRIPT_DIR/../lib/stack-health.sh"
 source "$SCRIPT_DIR/../lib/env-file.sh"
 read_remote_dotenv || { echo "[restic-repair] HATA: .env" >&2; exit 1; }
 log() { echo "[restic-repair] $*"; }
+[[ "${1:-}" == "--apply" ]] || {
+  log "Refusing repair without --apply; check an independent backup first"
+  exit 2
+}
 
 [[ "${ENABLE_RESTIC:-true}" == "true" ]] || { log "atlandi"; exit 0; }
 [[ -n "${RESTIC_PASSWORD:-}" ]] || { log "HATA: RESTIC_PASSWORD bos"; exit 1; }
@@ -71,11 +75,11 @@ else
     run_restic repair packs "${damaged[@]}" || log "WARN: repair packs failed"
   fi
   if ! run_restic snapshots --latest 1 >/dev/null 2>&1; then
-    log "HATA: repo hala okunamiyor — restic-backup veya RESTIC_ALLOW_REINIT gerekli"
+    log "ERROR: repository still unreadable; preserve the independent copy"
     exit 1
   fi
   if ! run_restic check >/dev/null 2>&1; then
-    log "HATA: restic check basarisiz — corrupt repo; yedek klasorunu .corrupt.* tasiyip RESTIC_ALLOW_REINIT=true ile yeniden init"
+    log "ERROR: repository check failed; see the restore runbook before replacing it"
     exit 1
   fi
   log "repair OK"

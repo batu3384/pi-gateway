@@ -6,6 +6,17 @@
 - .env
 + .env.example
 - .env.*
+- .deploy-tmp.*
+- .deploy-tmp-cfg.*
+- .DS_Store
+- /audit/
+- /secrets/
+- /credentials/
+- *.log
+- *.pem
+- *.key
+- *.p12
+- *.pfx
 - data
 - data.sd-degraded.bak*
 P data
@@ -16,6 +27,9 @@ P data.sd-degraded.bak*/**
 - config/adguard/user-rules.local.txt
 - config/caddy/Caddyfile
 - config/caddy/.tailscale-serve-block
+- /config/caddy/certs/
+- /config/crowdsec/bouncer/local_api_credentials.yaml
+- /host/dhcpcd/pi-gateway.conf
 - config/glance/glance.yml
 - config/gatus/config.yaml
 - config/tailscale/acl.hujson

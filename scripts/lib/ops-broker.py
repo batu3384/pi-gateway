@@ -58,8 +58,13 @@ def as_user(script: list[str], *args: str) -> list[str]:
             "bash", str(LIB / "scripts/pi" / script[0]), *script[1:], *args]
 
 
+def docker_project_filter() -> list[str]:
+    project_dir = str(Path(REMOTE_DIR) / "compose")
+    return ["--filter", f"label=com.docker.compose.project.working_dir={project_dir}"]
+
+
 def stack_containers() -> set[str]:
-    out = subprocess.run(["docker", "ps", "-a", "--filter", "label=com.docker.compose.project",
+    out = subprocess.run(["docker", "ps", "-a", *docker_project_filter(),
                           "--format", "{{.Names}}"], capture_output=True, text=True, timeout=20)
     return {n for n in out.stdout.split() if TOKEN.match(n)}
 
@@ -79,7 +84,7 @@ def plan(tokens: list[str]) -> tuple[list[str], bool]:
     if cmd == "report" and len(args) == 1 and args[0] in REPORTS:
         return as_user(["ops-report.sh", "--stdout"], args[0]), False
     if cmd == "ps" and not args:
-        return ["docker", "ps", "-a", "--format", "table {{.Names}}\t{{.Status}}"], False
+        return ["docker", "ps", "-a", *docker_project_filter(), "--format", "table {{.Names}}\t{{.Status}}"], False
     if cmd == "logs" and 1 <= len(args) <= 2:
         if args[0] not in stack_containers():
             raise ValueError("unknown container")

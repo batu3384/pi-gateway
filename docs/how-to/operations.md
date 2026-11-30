@@ -122,7 +122,6 @@ Pi is not possible with this modem.
 make deploy                       # full: bootstrap, compose canary, post-deploy, smoke
 make deploy-code                  # code only: rsync + post-deploy-code (daily changes)
 DEPLOY_SKIP_PULL=true make deploy # full without image pulls
-DEPLOY_SMOKE=true make deploy-code
 make releases                     # snapshots kept on the Pi
 make rollback                     # restore the snapshot taken before the last deploy (RELEASE=<name> for older)
 ```
@@ -130,10 +129,10 @@ make rollback                     # restore the snapshot taken before the last d
 | Mode | Runs | Skips |
 |------|------|-------|
 | `full` | secrets → render → validate → snapshot → rsync → bootstrap → canary compose → post-deploy → smoke | — |
-| `code` | secrets → render → validate → snapshot → rsync → `post-deploy-code` | bootstrap, compose recreate, firewall, CrowdSec |
+| `code` | secrets → render → validate → snapshot → rsync → `post-deploy-code` → smoke | bootstrap and full-stack upgrades |
 
 `post-deploy-code`: privileged scripts and units, AdGuard DNS/filters, IPv6 ULA/RDNSS,
-`fix-config-perms`, SSD SMART timer, `restic-repair`, OpenBot fleet sync and
+`fix-config-perms`, SSD SMART timer, OpenBot fleet sync and
 verify/heal.
 
 Deploys refuse uncommitted changes (`ALLOW_DIRTY_DEPLOY=1` overrides) and record the
@@ -215,11 +214,28 @@ a failed `pi-gateway-backup.service` is an SLO failure. A failed drill sets
 `/var/lib/pi-gateway/last-backup-restore-drill-failure` and
 `pi_gateway_backup_restore_drill_failed=1`.
 
-A damaged repository is repaired by `restic-repair.sh` (deploy), which checks first and
-repairs only on failure. If `check` still fails, move the repository to
-`/mnt/ssd/pi-gateway-recovery/restic.corrupt.*`, re-initialize
-(`RESTIC_ALLOW_REINIT=true`) and run `make backup-pull`. Full procedure:
-[Restore](restore.md).
+Deploys do not repair the backup repository. A failed backup reports its exit
+status without repair or retention. Diagnose repository failures separately
+according to [Restore](restore.md).
+
+## NetAlertX maintenance
+
+NetAlertX uses the pinned image's own cleanup script. A compatibility wrapper
+supplies the missing application-event retention limit without loading the
+Workflows plugin. The maintained limits do not enable automatic deletion of
+device records. Before the first maintenance run after upgrading, verify a
+SQLite backup and review existing event and history retention settings. Check
+`Cleanup complete` in the verbose plugin log over two scheduled runs; HTTP
+health alone cannot verify maintenance.
+
+## Image security review
+
+Run `bash scripts/mac/scan-arm64-images.sh <existing-private-report-directory>`
+before an image rollout and repeat periodically on the operator workstation or
+in CI. It checks ARM64 digest pins and produces a CycloneDX SBOM and a separate
+high/critical advisory report. Review applicable fixes without automatically
+changing or restarting a production service. Reports are written outside the
+repository when the specified directory is outside it.
 
 ## Notifications
 

@@ -165,8 +165,8 @@ adguard-tune: deploy-code
 recover-stack: check-pi-env
 	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/recover-stack.sh"'
 
-ssd-fsck: deploy-code
-	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'chmod +x "$(REMOTE_DIR)/scripts/pi/ssd-fsck.sh" "$(REMOTE_DIR)/scripts/pi/repair-adguard-bbolt.sh" && REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/ssd-fsck.sh" --check || true'
+ssd-fsck: check-pi-env
+	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/ssd-fsck.sh" --check'
 
 ssd-fsck-run: deploy-code
 	@ssh -tt "$(PI_USER)@$(PI_SSH_HOST)" 'chmod +x "$(REMOTE_DIR)/scripts/pi/ssd-fsck.sh" && REMOTE_DIR="$(REMOTE_DIR)" bash "$(REMOTE_DIR)/scripts/pi/ssd-fsck.sh" --run --force'

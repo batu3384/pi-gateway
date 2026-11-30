@@ -42,7 +42,7 @@ source "${SCRIPT_DIR}/../lib/stack-health.sh"
 if unbound_conf_stale; then
   log ">> Unbound recreate (conf degisti)"
   (cd "$REMOTE_DIR/compose" && docker compose --env-file ../.env up -d --force-recreate --no-deps unbound) \
-    || log "WARN: unbound recreate"
+    || { log "ERROR: Unbound configuration could not be activated"; exit 1; }
 fi
 sudo systemctl reset-failed pi-gateway-adguard-filters.service 2>/dev/null || \
   log "WARN: AdGuard filter failed state reset"
@@ -53,13 +53,12 @@ if [[ "${ENABLE_NETALERTX:-true}" == "true" ]] \
   log ">> NetAlertX compose (cpu/mem limit + db)"
   (cd "$REMOTE_DIR/compose" && docker compose --env-file ../.env \
     --profile netalert up -d --no-deps netalertx) \
-    || log "WARN: NetAlertX compose up"
-  soft "NetAlert DB" "$SCRIPT_DIR/ensure-netalert-db-access.sh"
-  soft "NetAlertX setup" "$SCRIPT_DIR/setup-netalertx.sh"
+    || { log "ERROR: NetAlertX configuration could not be activated"; exit 1; }
+  crit "NetAlert DB" "$SCRIPT_DIR/ensure-netalert-db-access.sh"
+  crit "NetAlertX setup" "$SCRIPT_DIR/setup-netalertx.sh"
 fi
 soft "Config izinleri" "$SCRIPT_DIR/fix-config-perms.sh"
 soft "SSD SMART timer" "$SCRIPT_DIR/setup-ssd-smart-timer.sh"
-soft "Restic repair" "$SCRIPT_DIR/restic-repair.sh"
 
 if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
   # setup-tailscale-serve.sh icinde setup-caddy-lan-ip.sh ve caddy reload zaten calisir

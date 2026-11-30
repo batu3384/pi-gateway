@@ -6,7 +6,6 @@
 #   make deploy-code — rollback to the previous release: make rollback
 #
 # Full without image pull: DEPLOY_SKIP_PULL=true make deploy
-# Code + smoke:            DEPLOY_SMOKE=true make deploy-code
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/common.sh
@@ -31,6 +30,7 @@ if [[ -n "$(git -C "$PROJECT_DIR" status --porcelain 2>/dev/null)" && "${ALLOW_D
   die "Uncommitted changes in the working tree — commit them or set ALLOW_DIRTY_DEPLOY=1"
 fi
 DEPLOY_VERSION="$(git -C "$PROJECT_DIR" describe --always --dirty --tags 2>/dev/null || echo unknown)"
+[[ "$DEPLOY_VERSION" =~ ^[A-Za-z0-9._-]+$ ]] || die "Invalid release identifier"
 
 "$SCRIPT_DIR/ensure-secrets.sh"
 "$SCRIPT_DIR/render-config.sh"
@@ -45,17 +45,29 @@ PROFILES=("${profiles[@]}")
 SSH_OPTS=(-o ConnectTimeout=15 -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
 log "Deploy mode=$DEPLOY_MODE -> $PI_USER@$SSH_HOST:$REMOTE_DIR"
 ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "mkdir -p '$REMOTE_DIR'"
-# Snapshot the current code first so "make rollback" can return to it.
 ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" \
-  "[ -x '$REMOTE_DIR/scripts/pi/deploy-release.sh' ] && REMOTE_DIR='$REMOTE_DIR' bash '$REMOTE_DIR/scripts/pi/deploy-release.sh' snapshot" \
-  || log "WARN: release snapshot skipped"
-rsync -avz --delete --chmod=go-w \
+  "test -d /var/lib/pi-gateway || sudo -n install -d -m 755 -o '$PI_USER' /var/lib/pi-gateway"
+# Use the new filter even on the first deployment from an older release.
+ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "umask 077; cat > '$REMOTE_DIR/.deploy-tmp.filter.$$'" \
+  < "$PROJECT_DIR/scripts/lib/deploy-rsync.filter"
+ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" \
+  "if test -f '$REMOTE_DIR/compose/docker-compose.yml'; then REMOTE_DIR='$REMOTE_DIR' PI_GATEWAY_RELEASE_FILTER='$REMOTE_DIR/.deploy-tmp.filter.$$' bash -s snapshot; fi" \
+  < "$PROJECT_DIR/scripts/pi/deploy-release.sh" || die "Release snapshot failed; deployment aborted"
+release_tree="$(mktemp -d)"
+trap 'rm -rf -- "$release_tree"' EXIT
+# Do not promote ignored files, credentials, or untracked local artifacts.
+git -C "$PROJECT_DIR" ls-files -z | rsync -a --from0 --files-from=- "$PROJECT_DIR/" "$release_tree/"
+record_release() {
+  local marker="$1"
+  ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" \
+    "set -e; d=/var/lib/pi-gateway; mkdir -p \"\$d\"; p=\$(mktemp \"\$d/.${marker}.XXXXXX\"); printf '%s %s %s\\n' '$DEPLOY_VERSION' '$(date -u +%FT%TZ)' '$DEPLOY_MODE' >\"\$p\"; chmod 644 \"\$p\"; mv -f -- \"\$p\" \"\$d/$marker\""
+}
+record_release deploy-attempted
+rsync -avz --delay-updates --delete-delay --chmod=go-w \
   -e "ssh -o ConnectTimeout=15 -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3" \
   --filter="merge $PROJECT_DIR/scripts/lib/deploy-rsync.filter" \
-  "$PROJECT_DIR/" "$PI_USER@$SSH_HOST:$REMOTE_DIR/"
-ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" \
-  "mkdir -p /var/lib/pi-gateway && printf '%s %s %s\\n' '$DEPLOY_VERSION' '$(date -u +%FT%TZ)' '$DEPLOY_MODE' >/var/lib/pi-gateway/deployed-version" \
-  || log "WARN: deployed-version not recorded"
+  "$release_tree/" "$PI_USER@$SSH_HOST:$REMOTE_DIR/"
+ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "rm -f -- '$REMOTE_DIR/.deploy-tmp.filter.$$'"
 DEPLOY_STAGE="${REMOTE_DIR}/.deploy-tmp.$$"
 ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" "install -d -m 700 '$DEPLOY_STAGE'"
 if ! scp "${SSH_OPTS[@]}" "$PROJECT_DIR/.env" "$PI_USER@$SSH_HOST:${DEPLOY_STAGE}/pi-gateway.env.new"; then
@@ -126,7 +138,8 @@ print(f"[env-merge] preserved={','.join(sorted(preserve & set(old))) or 'none'}"
 PY
 chmod 600 "$OUT"
 ENVMERGE
-SYNC_SKIP_ENV=true "$SCRIPT_DIR/sync-rendered-configs.sh" || die "Rendered config sync basarisiz"
+SYNC_SKIP_ENV=true SYNC_DHCPCD="$DEPLOY_MODE" "$SCRIPT_DIR/sync-rendered-configs.sh" \
+  || die "Rendered config sync basarisiz"
 
 DEPLOY_HOST="${PI_DEPLOY_HOST:-$(deploy_host)}"
 
@@ -153,11 +166,8 @@ if [[ "$DEPLOY_MODE" == "code" ]]; then
   log "Code path: privileged + OpenBot/notify (bootstrap/canary/UFW skip)"
   ssh -tt -o ConnectTimeout=20 "$PI_USER@$DEPLOY_HOST" \
     "chmod +x '$REMOTE_DIR/scripts/pi/post-deploy-code.sh' && REMOTE_DIR='$REMOTE_DIR' bash '$REMOTE_DIR/scripts/pi/post-deploy-code.sh'"
-  if [[ "${DEPLOY_SMOKE:-false}" == "true" ]]; then
-    ssh "$PI_USER@$DEPLOY_HOST" "REMOTE_DIR='$REMOTE_DIR' bash '$REMOTE_DIR/scripts/pi/smoke-test.sh'"
-  else
-    log "Smoke atlandi (DEPLOY_SMOKE=true ile ac)"
-  fi
+  ssh "$PI_USER@$DEPLOY_HOST" "REMOTE_DIR='$REMOTE_DIR' bash '$REMOTE_DIR/scripts/pi/smoke-test.sh'"
+  record_release deployed-version
   finish_urls
   exit 0
 fi
@@ -261,4 +271,5 @@ fi
 
 ssh -tt "$PI_USER@$DEPLOY_HOST" "REMOTE_DIR='$REMOTE_DIR' bash '$REMOTE_DIR/scripts/pi/post-deploy.sh'"
 ssh "$PI_USER@$DEPLOY_HOST" "REMOTE_DIR='$REMOTE_DIR' bash '$REMOTE_DIR/scripts/pi/smoke-test.sh'"
+record_release deployed-version
 finish_urls
