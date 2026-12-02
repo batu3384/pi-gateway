@@ -9,6 +9,7 @@ import os
 import re
 import sqlite3
 import sys
+import time
 import unicodedata
 from contextlib import closing
 from datetime import datetime, timedelta
@@ -133,14 +134,31 @@ def open_db(path: Path, mode: str) -> sqlite3.Connection:
     return sqlite3.connect(f"{path.resolve().as_uri()}?mode={mode}", uri=True, timeout=2)
 
 
-def backup_db(con: sqlite3.Connection, path: Path) -> None:
+def backup_db(con: sqlite3.Connection, path: Path, *, verify=None, timeout: float | None = None) -> None:
+    deadline = None if timeout is None else time.monotonic() + timeout
+
+    def expired():
+        return deadline is not None and time.monotonic() >= deadline
+
+    def check_backup_progress(*_):
+        if expired():
+            raise TimeoutError("NetAlertX backup timed out")
+
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     os.close(fd)
     try:
         with closing(open_db(path, "rw")) as backup:
-            con.backup(backup)
+            con.backup(backup, pages=128, progress=check_backup_progress, sleep=0.05)
+            if deadline is not None:
+                backup.set_progress_handler(expired, 1000)
+            # Publish a standalone copy even when the source is in WAL mode.
+            if backup.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+                raise ValueError("NetAlertX backup requires a standalone database")
             if backup.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                 raise ValueError("NetAlertX backup failed integrity check")
+            if verify is not None:
+                verify(backup)
+            check_backup_progress()
     except BaseException:
         path.unlink(missing_ok=True)
         raise
