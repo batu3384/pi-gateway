@@ -2,8 +2,11 @@
 
 Backups are taken nightly by `pi-gateway-backup.timer` into a local Restic
 repository on the SSD and pulled weekly to the Mac (`make backup-pull`).
-Restores always go to a **staging directory first**; files are promoted into
-place one service at a time. Never restore directly over live data.
+Restores always go to a **new staging directory first**; files are promoted
+into place one service at a time. Never restore directly over live data or
+reuse a previous staging directory, even if it looks empty. The restore and
+the Mac rehearsal verify the restored file contents with `restic restore
+--verify`. This does not replace a repository-wide `restic check --read-data`.
 
 ## What is in a snapshot
 
@@ -114,3 +117,37 @@ SQLite Online Backup API. The drill checks consistency and expected schema
 against the snapshot's manifest. Grafana dashboards are provisioned from code;
 ad-hoc Grafana state and raw VictoriaMetrics history are not covered by the
 application-consistency guarantee.
+
+### Offline rehearsal from the Mac copy
+
+```bash
+./scripts/mac/backup-restore-drill.sh --offline
+```
+
+Use native Restic and a local Mac copy that is not being synchronized.
+`RESTIC_DRILL_SUBSET` selects `latest` or an explicit snapshot ID.
+The command resolves the selector to one full ID before estimating restore
+size. It checks free space (estimated bytes plus the larger of 64 MiB or 5%)
+and restores into a private temporary directory outside the backup and repo
+checkout. The estimate is not a filesystem quota. `TMPDIR` can point to a
+local scratch volume with enough space. The temporary restore is removed on
+exit.
+
+The command prints the verified snapshot ID, UTC snapshot time, estimated
+restore size and elapsed seconds. It uses no Docker or SSH and updates no SLA
+markers, even on failure. `offline_verified` means that this snapshot's files
+and supported application checks passed; it does not prove every snapshot is
+readable, the copy is current, or a replacement Pi is ready to serve traffic.
+
+For Prometheus, write the versioned report to a new local file:
+
+```bash
+( set -o noclobber; ./scripts/mac/backup-restore-drill.sh --offline --json > "$HOME/restore-drill.json" )
+```
+
+Only a successful, cleaned-up rehearsal emits JSON. The report contains
+timestamps, snapshot ID, estimated size, duration and SQLite manifest
+presence; it contains no credentials or paths. Open it in **Pi ve Ev Ağı →
+Konteyner çalışma alanı → Sunucu bakımı ve yedekler → Prova Raporunu Aç**.
+Prometheus reads this report without running Restic or contacting the Pi. It
+does not authenticate the file or treat it as current service health.

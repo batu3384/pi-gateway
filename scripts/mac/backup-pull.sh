@@ -130,6 +130,8 @@ if ! rsync -avz --timeout=120 -e "$RSYNC_SSH" \
   --exclude 'gatus/config.yaml' \
   --exclude 'caddy/certs' \
   --exclude 'caddy/Caddyfile' \
+  --exclude 'caddy/.prometheus-health.bcrypt' \
+  --exclude 'caddy/.prometheus-rollback-*/' \
   --exclude 'tailscale/acl.hujson' \
   "$PI_USER@$PI_HOST:$REMOTE_DIR/config/" \
   "$stage_config/"; then

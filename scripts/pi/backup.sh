@@ -26,6 +26,8 @@ mkdir -p "$STAGING/config"
 rsync -a \
   --exclude 'caddy/certs/' \
   --exclude 'caddy/Caddyfile' \
+  --exclude 'caddy/.prometheus-health.bcrypt' \
+  --exclude 'caddy/.prometheus-rollback-*/' \
   --exclude 'adguard/AdGuardHome.yaml' \
   --exclude 'gatus/config.yaml' \
   --exclude 'tailscale/acl.hujson' \
