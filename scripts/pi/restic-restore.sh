@@ -40,9 +40,15 @@ if [[ "$list" == "true" ]]; then
   restic_ro "$image" -r local:/repo --no-lock snapshots
   exit 0
 fi
-[[ ! -e "$target" || -z "$(ls -A "$target" 2>/dev/null)" ]] || die "target is not empty: $target"
-mkdir -p "$target"
+[[ "$target" == /* && "$target" != *:* && ! -L "$target" ]] || die "target must be an absolute staging path"
+target="$(realpath -m -- "$target")" || die "target path could not be resolved"
+repo="$(realpath -e -- "$repo")" || die "repository path could not be resolved"
+[[ "$target" != "/" && "$target" != "$repo" && "$target" != "$repo/"* && "$target" != *:* ]] \
+  || die "target overlaps the repository or cannot be mounted safely"
+umask 077
+mkdir -p -- "$(dirname -- "$target")"
+mkdir -- "$target" || die "target must be a new staging directory: $target"
 restic_ro -v "${target}:/restore" "$image" -r local:/repo --no-lock \
-  restore "$snapshot" --target /restore ${includes[@]+"${includes[@]}"}
+  restore "$snapshot" --target /restore --verify ${includes[@]+"${includes[@]}"}
 echo "[restic-restore] restored snapshot ${snapshot} into ${target}/backup"
 echo "[restic-restore] promote one service: stop it, rsync -a --delete ${target}/backup/data/<service>/ /mnt/ssd/pi-gateway-data/<service>/, start it"

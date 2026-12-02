@@ -29,6 +29,19 @@ def verify(path, expected):
             raise ValueError(f"SQLite schema check failed: {path.name}")
 
 
+def restored_file(root, relative):
+    current = root
+    if current.is_symlink():
+        raise ValueError("Snapshot root must not be a symbolic link")
+    for part in Path(relative).parts:
+        current /= part
+        if current.is_symlink():
+            raise ValueError(f"Snapshot contains a symbolic link at {relative}")
+    if current.exists() and not current.is_file():
+        raise ValueError(f"Expected a regular snapshot file: {relative}")
+    return current
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("stage", "verify"))
@@ -41,8 +54,13 @@ def main():
     os.umask(0o077)
     found = []
     for relative, expected in DATABASES.items():
-        source = ((args.openbot / "openbot.db") if args.openbot and relative.startswith("openbot/")
-                  else args.root / relative)
+        if args.action == "verify":
+            source = restored_file(args.root, relative)
+            for suffix in ("-wal", "-shm", "-journal"):
+                restored_file(args.root, relative + suffix)
+        else:
+            source = ((args.openbot / "openbot.db") if args.openbot and relative.startswith("openbot/")
+                      else args.root / relative)
         if not source.exists():
             continue
         if args.action == "stage":
@@ -64,12 +82,18 @@ def main():
         print(f"[recovery] verified {relative}")
     if args.action == "stage":
         (args.stage / "sqlite-manifest.txt").write_text("".join(f"{path}\n" for path in found))
-    elif (manifest := args.root / "recovery" / "sqlite-manifest.txt").is_file():
-        missing = set(manifest.read_text().splitlines()) - set(found)
+    else:
+        manifest = restored_file(args.root, "recovery/sqlite-manifest.txt")
+        if not manifest.is_file():
+            print("[recovery] legacy snapshot: no SQLite manifest; verified databases present in the snapshot")
+            return
+        with manifest.open("rb") as source:
+            raw = source.read(1025)
+        if len(raw) > 1024:
+            raise ValueError("SQLite manifest exceeds size limit")
+        missing = set(raw.decode("ascii").splitlines()) - set(found)
         if missing:
             raise ValueError(f"Snapshot is missing {len(missing)} required application databases")
-    else:
-        print("[recovery] legacy snapshot: no SQLite manifest; verified databases present in the snapshot")
 
 
 if __name__ == "__main__":

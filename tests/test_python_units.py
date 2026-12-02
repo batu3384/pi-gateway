@@ -12,6 +12,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -127,7 +128,7 @@ class OutboxTest(unittest.TestCase):
         (auto / "url").write_text("http://127.0.0.1:5200")
         (auto / "headers").write_text("")
         calls = []
-        with sqlite3.connect(root / "openbot.db") as db:
+        with closing(sqlite3.connect(root / "openbot.db")) as db, db:
             db.executescript("""
                 CREATE TABLE projection_agent_routines (agent_id, routine_id, run_in, active);
                 INSERT INTO projection_agent_routines VALUES ('jarvis','alerts','thread',0);
@@ -284,7 +285,7 @@ class RecoverySQLiteTest(unittest.TestCase):
             source.parent.mkdir(parents=True)
             stage = root / "stage"
             stage.mkdir()
-            with sqlite3.connect(source) as con:
+            with closing(sqlite3.connect(source)) as con, con:
                 con.execute("PRAGMA journal_mode=WAL")
                 con.execute("PRAGMA wal_autocheckpoint=0")
                 con.execute("CREATE TABLE Devices (name TEXT)")
@@ -295,7 +296,7 @@ class RecoverySQLiteTest(unittest.TestCase):
                 subprocess.run([sys.executable, str(helper), "stage", str(root / "live"),
                                 "--stage", str(stage)], check=True, capture_output=True)
             snapshot = stage / "data" / "netalertx" / "db" / "app.db"
-            with sqlite3.connect(snapshot) as con:
+            with closing(sqlite3.connect(snapshot)) as con:
                 self.assertEqual(con.execute("SELECT name FROM Devices").fetchone(), ("verified device",))
             (stage / "recovery").mkdir()
             (stage / "sqlite-manifest.txt").rename(stage / "recovery" / "sqlite-manifest.txt")
@@ -303,6 +304,10 @@ class RecoverySQLiteTest(unittest.TestCase):
             subprocess.run(args, check=True, capture_output=True)
             snapshot.rename(snapshot.with_suffix(".absent"))
             self.assertNotEqual(subprocess.run(args, capture_output=True).returncode, 0)
+            snapshot.symlink_to(snapshot.with_suffix(".absent"))
+            result = subprocess.run(args, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"Snapshot contains a symbolic link", result.stderr)
 
 
 class NetAlertMaintenanceTest(unittest.TestCase):
