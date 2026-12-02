@@ -40,5 +40,31 @@ jobs:
           chmod +x scripts/mac/validate.sh
           ./scripts/mac/validate.sh
 
-      - name: HTTPS config (throwaway certificate, caddy validate)
+      - name: HTTPS config and Caddy directory-mount rollback (throwaway certificate)
+        timeout-minutes: 5
         run: ./scripts/mac/ci-tls-validate.sh
+
+      - name: Observer SSH acceptance (disposable Linux)
+        run: |
+          docker run --rm --init -v "$PWD:/src:ro" ubuntu:24.04 bash -euc '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openssh-server python3 openssl
+            python3 -B /src/tests/accept_prometheus_observer.py
+          '
+
+      - name: Restart acceptance (SSH, systemd, disposable Compose project)
+        timeout-minutes: 6
+        env:
+          PROMETHEUS_DOCKER_PILOT: "1"
+        run: |
+          if [ ! -x /usr/sbin/sshd ]; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openssh-server
+          fi
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,PROMETHEUS_DOCKER_PILOT \
+            /usr/bin/python3 -B -m unittest discover -s tests -p 'test_prometheus_restart_pilot.py' \
+            -k test_restarts_only_the_generated_fixture_and_verifies_http -v
+
+      - name: NetAlertX inventory acceptance (isolated pinned image)
+        timeout-minutes: 5
+        run: python3 -B tests/accept_netalertx_image.py
