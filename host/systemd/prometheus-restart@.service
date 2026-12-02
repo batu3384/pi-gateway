@@ -1,0 +1,23 @@
+[Unit]
+Description=Prometheus fixed-target restart request
+
+[Service]
+Type=simple
+CollectMode=inactive-or-failed
+ExecStart=/usr/bin/python3 -IB /usr/local/lib/prometheus-restart/prometheus-restart-broker.py
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+StateDirectory=prometheus-restart
+StateDirectoryMode=0700
+UMask=0077
+RuntimeMaxSec=25
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
