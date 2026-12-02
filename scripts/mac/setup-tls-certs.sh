@@ -58,8 +58,15 @@ ssh "${PI_USER}@${SSH_HOST}" "mkdir -p ${REMOTE_DIR}/config/caddy/certs"
 scp "$CERT_FILE" "$KEY_FILE" \
   "${PI_USER}@${SSH_HOST}:${REMOTE_DIR}/config/caddy/certs/"
 if [[ -f "$PROJECT_DIR/config/caddy/Caddyfile" ]]; then
-  scp "$PROJECT_DIR/config/caddy/Caddyfile" \
-    "${PI_USER}@${SSH_HOST}:${REMOTE_DIR}/config/caddy/Caddyfile"
+  ssh "${PI_USER}@${SSH_HOST}" "set -e; cd '${REMOTE_DIR}/config/caddy'; umask 077;
+    candidate=\$(mktemp .Caddyfile.candidate.XXXXXX); trap 'rm -f -- \"\$candidate\"' EXIT;
+    if test -e .prometheus-health.bcrypt || test -L .prometheus-health.bcrypt; then
+      python3 ../../scripts/lib/caddy-prometheus-probes.py .prometheus-health.bcrypt > \"\$candidate\";
+    else
+      cat > \"\$candidate\";
+    fi;
+    chmod 640 \"\$candidate\"; cat \"\$candidate\" > Caddyfile; chmod 640 Caddyfile" \
+    < "$PROJECT_DIR/config/caddy/Caddyfile"
 fi
 scp "$PROJECT_DIR/compose/docker-compose.yml" \
   "${PI_USER}@${SSH_HOST}:${REMOTE_DIR}/compose/docker-compose.yml"

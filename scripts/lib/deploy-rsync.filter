@@ -27,6 +27,7 @@ P data.sd-degraded.bak*/**
 - config/adguard/AdGuardHome.yaml
 - config/adguard/user-rules.local.txt
 - config/caddy/Caddyfile
+- /config/caddy/.prometheus-health.bcrypt
 - config/caddy/.tailscale-serve-block
 - /config/caddy/.prometheus-rollback-*/
 - /config/caddy/certs/
