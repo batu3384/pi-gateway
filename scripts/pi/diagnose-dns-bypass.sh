@@ -138,10 +138,11 @@ fi
 
 echo ""
 echo "=== DoT bypass (port 853) ==="
-if timeout 3 bash -c 'echo >/dev/tcp/1.1.1.1/853' 2>/dev/null; then
-  pass "Pi -> 1.1.1.1:853 acik (Unbound DoT upstream — beklenen)"
+if timeout 20 python3 -B "$SCRIPT_DIR/../lib/dns-dot-proxy.py" \
+  --probe-unbound "${REMOTE_DIR}/config/unbound/unbound.conf"; then
+  pass "Unbound yapılandırmasındaki DoT uçları Pi'den doğrulandı"
 else
-  warn "Pi -> 1.1.1.1:853 erisilemiyor — Unbound DoT kirilmis olabilir"
+  warn "Unbound yapılandırmasındaki DoT uçlarının tümü doğrulanamadı"
 fi
 echo "  LAN istemci DoT: modem WAN filtresi port 853 (Pi IP ${PI_IP} haric) — docs/reference/dns-blocking.md"
 
@@ -175,7 +176,7 @@ if [[ -z "$ULA" ]]; then
   warn "PI_IPV6_ULA yok — IPv6 DNS sabiti tanimsiz"
 elif ! ip -6 addr show | grep -F "$ULA" >/dev/null; then
   fail "ULA $ULA hostta yok — ensure-ipv6-ula.sh calistir"
-elif dig +time=2 +tries=1 @"$ULA" cloudflare.com A >/dev/null 2>&1; then
+elif dns_positive_a_ok "$ULA"; then
   pass "ULA DNS cevap veriyor ($ULA)"
   if dig +time=2 +tries=1 @"$ULA" dns.google A 2>/dev/null | grep -Eq '0\.0\.0\.0|127\.0\.0\.0|NXDOMAIN'; then
     pass "ULA uzerinden DoH host engelleniyor"

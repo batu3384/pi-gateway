@@ -128,12 +128,10 @@ elif [[ "$STORAGE_TYPE" == "hybrid" || "$STORAGE_TYPE" == "ssd-data" ]]; then
 fi
 # shellcheck source=../lib/unbound-dnssec.sh
 source "$SCRIPT_DIR/../lib/unbound-dnssec.sh"
-run_check "unbound-5335" bash -c \
-  'dig +time=3 +tries=1 @127.0.0.1 -p 5335 cloudflare.com A | grep -q "status: NOERROR"'
+run_check "unbound-5335" dns_positive_a_ok 127.0.0.1 5335 3
 run_check "unbound-dnssec-ad" unbound_dnssec_ad_ok 5335
 run_check "unbound-dnssec-sigfail" unbound_dnssec_sigfail_ok 5335
-run_check "adguard-53" bash -c \
-  "dig +time=3 +tries=1 @${PI_STATIC_IP} cloudflare.com A | grep -q 'status: NOERROR'"
+run_check "adguard-53" dns_positive_a_ok "$PI_STATIC_IP" 53 3
 run_check "adguard-block" bash -c \
   "for d in doubleclick.net googletagmanager.com pagead.l.doubleclick.net; do dig +time=3 +tries=1 @${PI_STATIC_IP} \"\$d\" A | grep -Eq '0\\.0\\.0\\.0|127\\.0\\.0\\.1|NXDOMAIN' || exit 1; done"
 run_check "dns-rewrite" bash -c \
