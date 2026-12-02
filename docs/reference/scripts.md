@@ -24,6 +24,10 @@ SSD path: udev (`SYSTEMD_WANTS` on add, `RUN` on remove) + `pi-ssd-watch.path` (
 
 Setup helpers: `setup-*.sh` (netalertx, crowdsec, dozzle, tailscale-*, caddy-lan-ip, openbot-*).
 
+Staging only: [Caddy TLS activation and recovery](caddy-tls-staging.md) and the
+[Prometheus read-only observer](prometheus-observer-v1.md). Neither is installed
+by the current deployment.
+
 DNS: `apply-adguard-*.sh`, `configure-adguard.sh`, `wait-adguard-dns.sh`, `diagnose-dns-bypass.sh`, `audit-dns-coverage.sh`, `remediate-dns-coverage.sh`, `sync-modem-inventory.sh`, `observe-rdnss-ra.sh`, `diagnose-video-path.sh`, `diagnose-remote-access.sh`, `adguard-tune.sh`, `lib/modem_inventory.py`, `lib/unbound-dnssec.sh`.
 
 Make: `diagnose-remote`, `diagnose-dns`, `audit-dns`, `remediate-dns`, `modem-inventory`, `diagnose-video`, `recover-stack`, `restore-check`.
