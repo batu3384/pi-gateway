@@ -1,0 +1,31 @@
+# Standalone listener template. Do not include in the administrative or observer sshd.
+ListenAddress 127.0.0.1
+Port 2225
+HostKey /etc/ssh/prometheus-restart/ssh_host_ed25519_key
+HostKeyAlgorithms ssh-ed25519
+PidFile /run/prometheus-restart-sshd.pid
+
+AllowUsers prometheus-restart
+AuthenticationMethods publickey
+PubkeyAcceptedAlgorithms ssh-ed25519
+AuthorizedKeysFile /etc/ssh/prometheus-restart/authorized_keys
+StrictModes yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+PermitRootLogin no
+PermitUserEnvironment no
+PermitUserRC no
+PermitTTY no
+DisableForwarding yes
+AllowTcpForwarding no
+AllowStreamLocalForwarding no
+AllowAgentForwarding no
+PermitTunnel no
+PrintMotd no
+PrintLastLog no
+MaxSessions 1
+MaxAuthTries 2
+MaxStartups 3
+LoginGraceTime 8
+ForceCommand /usr/bin/python3 -I /usr/local/lib/prometheus-restart/prometheus-restart-ssh.py
