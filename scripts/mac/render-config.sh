@@ -132,12 +132,13 @@ if [[ "${ENABLE_CADDY:-true}" == "true" ]]; then
   esac
   CADDY_AUTH_HASH="$(generate_password_hash "$CADDY_AUTH_USER" "$CADDY_AUTH_PASSWORD")"
   # htpasswd -nbB ciktisi $2y$... — Caddy basic_auth bcrypt kabul eder
-  AUTH_BLOCK="$(printf 'basic_auth {\n\t%s %s\n}' "$CADDY_AUTH_USER" "$CADDY_AUTH_HASH")"
+  AUTH_BLOCK="$(printf 'basic_auth {\n\t%s %s\n  }' "$CADDY_AUTH_USER" "$CADDY_AUTH_HASH")"
 
-  python3 - "$caddy_tpl" "$PROJECT_DIR/config/caddy/Caddyfile" "$LAN_DOMAIN" "$ADGUARD_WEB_PORT" "$PI_STATIC_IP" "$AUTH_BLOCK" "${NETALERTX_PORT:-20211}" <<'PY'
+  python3 - "$caddy_tpl" "$PROJECT_DIR/config/caddy/Caddyfile" "$LAN_DOMAIN" "$ADGUARD_WEB_PORT" "$PI_STATIC_IP" "$AUTH_BLOCK" "${NETALERTX_PORT:-20211}" "$PROJECT_DIR/scripts/lib/caddy-prometheus-probes.py" <<'PY'
 from pathlib import Path
+import runpy
 import sys
-src, dst, domain, port, ip, auth, netalert_port = sys.argv[1:8]
+src, dst, domain, port, ip, auth, netalert_port, policy_script = sys.argv[1:]
 text = Path(src).read_text()
 text = (text
   .replace("__LAN_DOMAIN__", domain)
@@ -145,7 +146,11 @@ text = (text
   .replace("__PI_STATIC_IP__", ip)
   .replace("__NETALERTX_PORT__", netalert_port)
   .replace("__CADDY_BASIC_AUTH__", auth))
-Path(dst).write_text(text)
+caddyfile = Path(dst)
+if Path(src).name == "Caddyfile.tls.template" and domain == "home":
+    policy = runpy.run_path(policy_script)
+    text = policy["add_probe_policy"](text, caddyfile.with_name(policy["ACCOUNT_FILE"]))
+caddyfile.write_text(text)
 PY
 fi
 

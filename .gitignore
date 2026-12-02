@@ -8,6 +8,7 @@ config/adguard/AdGuardHome.yaml
 # Pi-local custom AdGuard rules (kept on the Pi; deploy never overwrites it)
 config/adguard/user-rules.local.txt
 config/caddy/Caddyfile
+config/caddy/.prometheus-health.bcrypt
 config/caddy/certs/
 config/crowdsec/bouncer/local_api_credentials.yaml
 config/tailscale/acl.hujson
