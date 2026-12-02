@@ -184,11 +184,13 @@ else
   [[ "${ENABLE_MONITORING:-true}" == "true" ]] && optional_down node-exporter
 fi
 fi
-if ! dig +time=2 +tries=1 @127.0.0.1 -p "${UNBOUND_PORT}" cloudflare.com A >/dev/null 2>&1; then
+unbound_answers() {
+  dns_positive_a_ok 127.0.0.1 "$UNBOUND_PORT" && return 0
   sleep 1
-  if ! dig +time=2 +tries=1 @127.0.0.1 -p "${UNBOUND_PORT}" cloudflare.com A >/dev/null 2>&1; then
-    note_fail "unbound:${UNBOUND_PORT}"
-  fi
+  dns_positive_a_ok 127.0.0.1 "$UNBOUND_PORT"
+}
+if ! unbound_answers; then
+  note_fail "unbound:${UNBOUND_PORT}"
 elif ! unbound_dnssec_ad_ok "${UNBOUND_PORT}"; then
   note_fail "unbound-dnssec-ad"
 fi

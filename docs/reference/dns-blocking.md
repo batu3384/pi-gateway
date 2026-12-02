@@ -130,10 +130,15 @@ UNKNOWN. DNS availability itself is measured by Gatus DNS probes
 
 ## DNSSEC
 
-Unbound validates. Proof, not assumption: `diagnose-dns-bypass.sh` and the smoke test
-require the AD flag for `cloudflare.com` on Unbound `:5335` and SERVFAIL for
-`dnssec-failed.org` (`+time=8`; the first miss can exceed 3 s). The health timer only
-checks the AD flag. AdGuard may pass AD to clients; the contract is Unbound.
+`diagnose-dns-bypass.sh` and the smoke test require a successful `cloudflare.com`
+A response with the AD flag from Unbound `:5335`, and an empty `SERVFAIL`
+response for `dnssec-failed.org` (`+time=8`; the first miss can exceed 3 s).
+The health timer tests the positive response only. A successful `dig` exit
+code, a truncated or empty response, and a blocking address do not count as
+successful positive resolution. The smoke and IPv6 ULA checks also require a
+positive A response from AdGuard, without requiring AD. These checks observe
+the resolver's response; they do not prove which validator generated AD or
+SERVFAIL, or independently verify the DoT session to its upstream.
 
 ## Modem and router DNS (critical)
 
@@ -173,6 +178,13 @@ TCP+UDP **with the Pi (`PI_STATIC_IP`) excluded as source**. Without such an exc
 do not add the rule (Unbound would break); rely on `doh.txt` and the device's private
 DNS being off instead. The Pi itself rejects `:853` from LAN clients so Android falls
 back to plain DNS immediately.
+
+`make diagnose-dns` probes the explicitly configured IPv4 DoT peers in the
+root forward zone. On each peer it checks trust, the configured TLS hostname,
+and a matching `cloudflare.com` A response over that connection. A peer that
+fails is reported as a warning, not hidden by retrying a different provider.
+This is a direct probe from the Pi host, not capture of Unbound's own upstream
+traffic or evidence of the modem's client-side filtering.
 
 **No "force DNS" on the H3600P** (no NAT 53 / DNS hijack in its 78 menus). The closest
 measure is "WAN → Güvenlik → Filtre Kriterleri → IP Filtresi" (WAN → Security → Filter

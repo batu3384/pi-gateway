@@ -655,8 +655,8 @@ grep -q 'combined_disguised_trackers.txt' "$PROJECT_DIR/config/adguard/filter-li
   && die "disguised CNAME listesi AGH icin yanlis (FP); original_trackers kullan"
 grep -q 'unbound_dnssec_ad_ok' "$PROJECT_DIR/scripts/lib/unbound-dnssec.sh" \
   || die "unbound-dnssec AD probe yok"
-grep -F '[[:space:]]ad;' "$PROJECT_DIR/scripts/lib/unbound-dnssec.sh" \
-  || die "unbound-dnssec ADDITIONAL false-positive guard yok"
+grep -q 'dns_positive_a_ok' "$PROJECT_DIR/scripts/lib/unbound-dnssec.sh" \
+  || die "DNS yanit dogrulamasi yok"
 grep -q 'dnssec-failed.org' "$PROJECT_DIR/scripts/lib/unbound-dnssec.sh" \
   || die "unbound-dnssec sigfail probe yok"
 grep -q 'Unbound DNSSEC' "$PROJECT_DIR/scripts/pi/diagnose-dns-bypass.sh" \

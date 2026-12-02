@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import ipaddress
 import os
+import re
 import selectors
 import socket
 import ssl
@@ -230,6 +231,96 @@ def _skip_name(m: bytes, i: int) -> int:
             return i + 2
         i += 1 + lab
     raise ValueError("truncated name")
+
+
+def unbound_dot_peers(config: str) -> list[tuple[str, int, str]]:
+    # Read only the repository's explicit root forward-zone, not includes or inherited defaults.
+    zones = []
+    section = None
+    for raw in config.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if not raw[0].isspace():
+            section = [] if line == "forward-zone:" else None
+            if section is not None:
+                zones.append(section)
+        elif section is not None:
+            section.append(re.split(r"\s+#", line, maxsplit=1)[0].rstrip())
+    roots = [zone for zone in zones if any(re.fullmatch(r'name:\s*(?:"\."|\.)', line) for line in zone)]
+    if len(roots) != 1:
+        raise ValueError("expected one explicit root forward-zone")
+    zone = roots[0]
+    tls_flags = [line for line in zone if line.startswith("forward-tls-upstream:")]
+    if len(tls_flags) != 1 or not re.fullmatch(r"forward-tls-upstream:\s*yes", tls_flags[0]):
+        raise ValueError("root forward-zone does not require TLS")
+    if any(line.startswith("forward-host:") for line in zone):
+        raise ValueError("expected explicit forward addresses")
+    peers = []
+    for line in zone:
+        if not line.startswith("forward-addr:"):
+            continue
+        match = re.fullmatch(r"forward-addr:\s*([0-9.]+)@853#([a-zA-Z0-9.-]+)", line)
+        if not match:
+            raise ValueError("expected IPv4@853#tls-name")
+        host = ipaddress.IPv4Address(match[1])
+        name = match[2]
+        if not host.is_global or host.is_multicast or "." not in name or len(name) > 253 or not all(
+            re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
+            for label in name.split(".")
+        ):
+            raise ValueError("invalid named DoT peer")
+        peers.append((str(host), 853, name))
+    if not 1 <= len(peers) <= 2 or len({peer[0] for peer in peers}) != len(peers):
+        raise ValueError("expected one or two distinct peers")
+    return peers
+
+
+def probe_dot_peer(peer: tuple[str, int, str], context: ssl.SSLContext = _SSL_CTX) -> None:
+    host, port, name = peer
+    query = os.urandom(2) + bytes.fromhex("01000001000000000000") + b"\x0acloudflare\x03com\x00\x00\x01\x00\x01"
+    with socket.create_connection((host, port), timeout=DOT_TIMEOUT) as raw:
+        with context.wrap_socket(raw, server_hostname=name) as tls:
+            reply = _exchange(tls, struct.pack("!H", len(query)) + query)
+    if len(reply) < len(query) or reply[:2] != query[:2] or reply[12:len(query)] != query[12:]:
+        raise ValueError("unmatched DNS response")
+    flags, questions, answers = struct.unpack("!HHH", reply[2:8])
+    if flags & 0xFA0F != 0x8000 or questions != 1:
+        raise ValueError("not a complete NOERROR DNS response")
+    ttl_fields(reply)  # Reject truncated records before inspecting the answer section.
+    offset = len(query)
+    for _ in range(answers):
+        offset = _skip_name(reply, offset)
+        kind, cls, _, length = struct.unpack("!HHIH", reply[offset:offset + 10])
+        offset += 10
+        if (kind, cls, length) == (1, 1, 4):
+            address = ipaddress.IPv4Address(reply[offset:offset + 4])
+            if address.is_global and not address.is_multicast:
+                return
+        offset += length
+    raise ValueError("no global A record in DNS answer")
+
+
+def check_unbound_dot(path: Path) -> int:
+    try:
+        with path.open(encoding="utf-8") as source:
+            config = source.read(65_537)
+        if len(config) > 65_536:
+            raise ValueError("Unbound configuration exceeds 64 KiB")
+        peers = unbound_dot_peers(config)
+    except (OSError, ValueError) as exc:
+        print(f"[WARN] Unbound DoT configuration not checked: {exc}", flush=True)
+        return 1
+    failures = 0
+    for peer in peers:
+        host, port, name = peer
+        try:
+            probe_dot_peer(peer)
+            print(f"[OK] DoT {host}:{port} ({name}): trusted TLS, DNS A response", flush=True)
+        except (OSError, ValueError) as exc:
+            failures += 1
+            print(f"[WARN] DoT {host}:{port} ({name}): {exc}", flush=True)
+    return int(failures > 0)
 
 
 def ttl_fields(resp: bytes) -> list[tuple[int, int]]:
@@ -581,7 +672,11 @@ def self_check() -> None:
 
 
 if __name__ == "__main__":
-    if "--self-check" in sys.argv:
+    if sys.argv[1:] == ["--self-check"]:
         self_check()
         sys.exit(0)
+    if len(sys.argv) == 3 and sys.argv[1] == "--probe-unbound":
+        sys.exit(check_unbound_dot(Path(sys.argv[2])))
+    if len(sys.argv) != 1:
+        sys.exit("Usage: dns-dot-proxy.py [--self-check | --probe-unbound CONFIG]")
     sys.exit(serve())
