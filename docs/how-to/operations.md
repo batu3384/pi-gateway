@@ -275,11 +275,11 @@ only records history. Thresholds and location: `QUAKE_*` in `.env.example`.
 
 All system chat and alerts go through the native `openbot.service`.
 
-- **Jarvis** (`opencode`, `zai-coding-plan/glm-5.3`; fallbacks `glm-5-turbo` →
-  `gemini-3.8-flash`): receives every host alert; diagnoses and repairs through
+- **Jarvis** (`hermes`, `zai:glm-5.3`; fallbacks `hermes/zai:glm-5-turbo` →
+  `antigravity/gemini-4-hydrogen`): receives every host alert; diagnoses and repairs through
   `pi-gateway-ops` (`status`, `snapshot`, `brief`, `report dns|ssd|backup`, `logs`,
   `journal`, `restart`, `recover-stack`, `recover confirm`, `health-check`).
-- **Gemini agents** (`antigravity`, `gemini-3.8-flash`; fallback z.ai): Falcon (news,
+- **Fleet agents** (`hermes` z.ai Coding Plan + `antigravity` `gemini-4-hydrogen`, cross-provider fallback): Falcon (news,
   07:30 / 19:00), Spider (career, 07:45), Ultron (culture monographs as PDF, Tue 20:30 /
   Sat 18:00, `render-ultron-pdf.sh`), Cipher (English practice, 13:00), Iron (chief of
   staff, 08:15 / 21:45 / Sunday 20:00). Jarvis's own routine: 08:00 system summary.

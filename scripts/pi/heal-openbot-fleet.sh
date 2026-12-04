@@ -57,21 +57,18 @@ patch_agents_antigravity_model() {
   local db
   db="$(openbot_db_path)"
   [[ -f "$db" ]] || return 0
-  python3 - "$db" <<'PY'
-import json, sqlite3, sys
+  OPENBOT_ANTIGRAVITY_MODEL="${OPENBOT_ANTIGRAVITY_MODEL:-gemini-4-hydrogen}" python3 - "$db" <<'PY'
+import json, os, sqlite3, sys
 db = sys.argv[1]
 con = sqlite3.connect(db)
-want = "gemini-3.8-flash"
+want = os.environ.get("OPENBOT_ANTIGRAVITY_MODEL", "gemini-4-hydrogen")
 for agent_id, blob in con.execute("select agent_id, agent_json from projection_agents"):
     a = json.loads(blob)
     if a.get("provider") != "antigravity":
         continue
     ch = False
-    if a.get("model") != want:
+    if not a.get("model") or a.get("model") == "gemini-3.8-flash":
         a["model"] = want
-        ch = True
-    if a.get("reasoningEffort") == "high":
-        a["reasoningEffort"] = "medium"
         ch = True
     if a.get("notifications") is not True:
         a["notifications"] = True
@@ -82,9 +79,9 @@ for agent_id, blob in con.execute("select agent_id, agent_json from projection_a
     if ch:
         con.execute(
             "update projection_agents set agent_json=?, model=? where agent_id=?",
-            (json.dumps(a, ensure_ascii=False, separators=(",", ":")), want, agent_id),
+            (json.dumps(a, ensure_ascii=False, separators=(",", ":")), a["model"], agent_id),
         )
-        print("agent", a.get("name"), "→", want, a.get("reasoningEffort"))
+        print("agent", a.get("name"), "→", a["model"], a.get("reasoningEffort"))
 con.commit()
 PY
 }
@@ -115,7 +112,7 @@ for _, blob in con.execute("select agent_id, agent_json from projection_agents")
     a = json.loads(blob)
     if a.get("provider") != "antigravity":
         continue
-    if a.get("model") != "gemini-3.8-flash" or a.get("reasoningEffort") == "high" or a.get("notifications") is not True or a.get("allowAutomation") is not True:
+    if not a.get("model") or a.get("model") == "gemini-3.8-flash" or a.get("notifications") is not True or a.get("allowAutomation") is not True:
         sys.exit(0)
 sys.exit(1)
 PY
@@ -156,7 +153,7 @@ while :; do
 done
 
 if [[ "${OPENBOT_HEAL_UPDATE:-}" == "true" ]] && command -v openbot >/dev/null 2>&1; then
-  if openbot status 2>/dev/null | grep -q 'is ready to install'; then
+  if grep -q 'is ready to install' < <(openbot status 2>/dev/null); then
     log "openbot update (OPENBOT_HEAL_UPDATE=true)"
     sudo openbot update || log "WARN: openbot update başarısız"
     sudo systemctl restart openbot.service

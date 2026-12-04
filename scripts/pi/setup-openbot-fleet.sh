@@ -40,8 +40,8 @@ PY
   if [[ -d "${DATA_ROOT}/OpenBot/Agents" ]]; then
     tar -C "$DATA_ROOT" -czf "$BACKUP/Agents.tgz" OpenBot/Agents
   fi
-  [[ -f "${HOME}/.config/opencode/opencode.json" ]] && \
-    cp -a "${HOME}/.config/opencode/opencode.json" "$BACKUP/opencode.json"
+  [[ -f "${HOME}/.hermes/config.yaml" ]] && \
+    cp -a "${HOME}/.hermes/config.yaml" "$BACKUP/hermes-config.yaml"
   log "yedek tamam"
 else
   [[ -d "$FLEET" ]] || { log "atlandı ($FLEET yok)"; exit 0; }
@@ -151,8 +151,9 @@ log "openbot durduruluyor (compose/AdGuard durmaz)"
 sudo systemctl stop openbot.service
 
 export DB FLEET DATA_ROOT
-export JARVIS_OPENCODE_MODEL="${JARVIS_OPENCODE_MODEL:-zai-coding-plan/glm-5.3}"
+export JARVIS_HERMES_MODEL="${JARVIS_HERMES_MODEL:-${JARVIS_OPENCODE_MODEL:-zai:glm-5.3}}"
 export JARVIS_REASONING_EFFORT="${JARVIS_REASONING_EFFORT:-medium}"
+export OPENBOT_ANTIGRAVITY_MODEL="${OPENBOT_ANTIGRAVITY_MODEL:-gemini-4-hydrogen}"
 python3 - <<'PY'
 import json, os, sqlite3, uuid
 from datetime import datetime, timezone
@@ -161,10 +162,11 @@ db = sqlite3.connect(os.environ["DB"])
 fleet = os.environ["FLEET"]
 now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 ns = uuid.UUID("6d0f3e6e-047a-4ec0-9697-d093cf953716")
-jarvis_model = os.environ.get("JARVIS_OPENCODE_MODEL") or "zai-coding-plan/glm-5.3"
+jarvis_model = os.environ.get("JARVIS_HERMES_MODEL") or "zai:glm-5.3"
+if jarvis_model.startswith("zai-coding-plan/"):
+    jarvis_model = "zai:" + jarvis_model.split("/", 1)[1]
 jarvis_effort = os.environ.get("JARVIS_REASONING_EFFORT") or "medium"
-gemini_model = "gemini-3.8-flash"
-# OpenCode workspace modu Linux'ta başlamıyor (yalnız macOS). Kabuk yasağı SOUL'da.
+gemini_model = os.environ.get("OPENBOT_ANTIGRAVITY_MODEL") or "gemini-4-hydrogen"
 
 specs = [
     ("Jarvis", "jarvis", "full", False, True, jarvis_effort, "#8688ff", "Sistem",
@@ -184,15 +186,15 @@ specs = [
 jarvis_backup_models = {
     "automatic": True,
     "order": [
-        {"provider": "opencode", "model": "zai-coding-plan/glm-5-turbo"},
+        {"provider": "hermes", "model": "zai:glm-5-turbo"},
         {"provider": "antigravity", "model": gemini_model},
     ],
 }
 gemini_backup_models = {
     "automatic": True,
     "order": [
-        {"provider": "opencode", "model": jarvis_model},
-        {"provider": "opencode", "model": "zai-coding-plan/glm-5-turbo"},
+        {"provider": "hermes", "model": jarvis_model},
+        {"provider": "hermes", "model": "zai:glm-5-turbo"},
     ],
 }
 
@@ -224,7 +226,7 @@ for order, spec in enumerate(specs):
         "avatarHue": None,
         "chatColor": color,
         "avatarUrl": None,
-        "provider": "opencode" if name == "Jarvis" else "antigravity",
+        "provider": "hermes" if name == "Jarvis" else "antigravity",
         "backupModels": jarvis_backup_models if name == "Jarvis" else gemini_backup_models,
         "access": access,
         "computerUse": computer,
@@ -232,7 +234,7 @@ for order, spec in enumerate(specs):
     })
     if name == "Jarvis":
         base["model"] = jarvis_model
-        base["provider"] = "opencode"
+        base["provider"] = "hermes"
     blob = json.dumps(base, ensure_ascii=False, separators=(",", ":"))
     if prev:
         db.execute(

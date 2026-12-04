@@ -59,10 +59,10 @@ need_cmd sha256sum
 
 BUN_ASSET_SHA="ab95e7e692a53d25a1baa98ee395a17f5f264aedfb3cb15811432d54142f70eb"
 BUN_BIN_SHA="354c2b049c716aca07b2e5cddb887928ac58950675d1258bb6312083917793b6"
-OPENCODE_ASSET_SHA="91a937129efdae8eb8c0c5018ae533f9f35117f26ffd9a4d1f7a5f9da1e69306"
 AGY_1512_ASSET_SHA="594046de1b91561f7fe16476365e3843038ecca56f5f59af45cf9d3091e43bd4"
 AGY_1512_BIN_SHA="f8bb8d22dfb676ac0a69effe534283274f860095bfdca62a7caa69de459784ed"
-OPENCODE_BIN_SHA="fc1ad8f2dffed8494e31265837f78d1e6ce5200f5c1c50e953cd9b63e607efdb"
+HERMES_BIN="${OPENBOT_HERMES_PATH:-${HOME}/.local/bin/hermes}"
+HERMES_HOME_DIR="${OPENBOT_HERMES_HOME:-$(openbot_data_root)/hermes}"
 
 WORKDIR="${OPENBOT_REPAIR_TMP:-$(openbot_data_root)/tmp/provider-repair}"
 mkdir -p "$WORKDIR"
@@ -93,23 +93,8 @@ printf '%s\n' '{"layoutVersion":1,"version":"1.4.4","target":"linux-arm64","exec
   cp "${tmpdir}/bun-ex/package/README.md" "${dest_bun}/LICENSE.md"
 write_install_record "$dest_bun" bun "1.4.4"
 
-log "bozuk provider indirmeleri temizleniyor"
-rm -rf "${PR}/.downloads"/*.partial* 2>/dev/null || true
-
-log "opencode 2.3.2 (linux-arm64) yeniden kuruluyor"
-rm -rf "${PR}/opencode" "${PR}/.downloads"/opencode* 2>/dev/null || true
-curl -fsSL --retry 3 --max-time 600 -o "${tmpdir}/opencode.tgz" \
-  "https://registry.npmjs.org/@opencode/cli-linux-arm64/-/cli-linux-arm64-2.3.2.tgz"
-sha_ok "$OPENCODE_ASSET_SHA" "${tmpdir}/opencode.tgz"
-mkdir -p "${tmpdir}/oc-ex"
-tar -xzf "${tmpdir}/opencode.tgz" -C "${tmpdir}/oc-ex"
-sha_ok "$OPENCODE_BIN_SHA" "${tmpdir}/oc-ex/package/bin/opencode"
-dest_oc="${PR}/opencode/linux-arm64/2.3.2"
-mkdir -p "${dest_oc}/bin"
-install -m 0755 "${tmpdir}/oc-ex/package/bin/opencode" "${dest_oc}/bin/opencode"
-printf '%s\n' '{"layoutVersion":1,"version":"2.3.2","target":"linux-arm64","executable":"bin/opencode"}' \
-  >"${dest_oc}/opencode-package.json"
-write_install_record "$dest_oc" opencode "2.3.2"
+log "bozuk provider indirmeleri ve emekli opencode temizleniyor"
+rm -rf "${PR}/.downloads"/*.partial* "${PR}/opencode" "${PR}/.downloads"/opencode* 2>/dev/null || true
 
 log "antigravity (Gemini CLI) 1.5.12 yeniden kuruluyor"
 dest_agy="${PR}/antigravity/linux-arm64/1.5.12"
@@ -134,16 +119,18 @@ write_install_record "$dest_agy" antigravity "1.5.12"
 
 log "hosted openbot.env + systemd drop-in → yönetilen runtime yolları"
 # openbot-hosted-server openbot.env içinden yalnızca DISPLAY_SIZE ve AUTH_API_URL okur;
-# OPENBOT_OPENCODE_PATH ve OPENBOT_ANTIGRAVITY_PATH systemd Environment= ile verilmek zorunda.
+# OPENBOT_HERMES_PATH, HERMES_HOME ve OPENBOT_ANTIGRAVITY_PATH systemd Environment= ile verilmek zorunda.
 sudo tee "$ENV_FILE" >/dev/null <<EOF
 OPENBOT_DISPLAY_SIZE=1024x768
-OPENBOT_OPENCODE_PATH=${dest_oc}/bin/opencode
+OPENBOT_HERMES_PATH=${HERMES_BIN}
+HERMES_HOME=${HERMES_HOME_DIR}
 OPENBOT_ANTIGRAVITY_PATH=${dest_agy}/bin/antigravity
 EOF
 sudo mkdir -p /etc/systemd/system/openbot.service.d
 sudo tee /etc/systemd/system/openbot.service.d/provider-paths.conf >/dev/null <<EOF
 [Service]
-Environment=OPENBOT_OPENCODE_PATH=${dest_oc}/bin/opencode
+Environment=OPENBOT_HERMES_PATH=${HERMES_BIN}
+Environment=HERMES_HOME=${HERMES_HOME_DIR}
 Environment=OPENBOT_ANTIGRAVITY_PATH=${dest_agy}/bin/antigravity
 EOF
 sudo systemctl disable --now openbot-update.timer 2>/dev/null || true
@@ -163,9 +150,9 @@ sudo systemctl restart openbot.service
 sleep 8
 sudo openbot status | head -10 || true
 
-log "bun doğrulama"
+log "runtime doğrulama"
 "${dest_bun}/bin/bun" --version
-"${dest_oc}/bin/opencode" --version
+[[ -x "$HERMES_BIN" ]] && "$HERMES_BIN" acp --version || log "WARN: hermes CLI yok ($HERMES_BIN)"
 "${dest_agy}/bin/antigravity" --version
 
 log "OK — jarvis-send testi: jarvis-send.sh ping"

@@ -43,6 +43,20 @@ if [[ -d "$agy_root" ]]; then
   fi
 fi
 
+hermes_bin="$(grep -E '^Environment=OPENBOT_HERMES_PATH=' /etc/systemd/system/openbot.service.d/provider-paths.conf 2>/dev/null | cut -d= -f3- || true)"
+if [[ -z "$hermes_bin" ]]; then
+  bad "systemd drop-in provider-paths.conf OPENBOT_HERMES_PATH eksik"
+elif [[ ! -x "$hermes_bin" ]]; then
+  bad "OPENBOT_HERMES_PATH çalıştırılabilir değil: $hermes_bin"
+else
+  ok "hermes systemd drop-in ${hermes_bin##*/}"
+  if "$hermes_bin" acp --version >/dev/null 2>&1 || "$hermes_bin" --version >/dev/null 2>&1; then
+    ok "hermes --version"
+  else
+    bad "hermes --version başarısız"
+  fi
+fi
+
 auto_dir="$(openbot_automation_dir)"
 _auto_wait=0
 while [[ ! -f "${auto_dir}/url" || ! -f "${auto_dir}/headers" ]]; do
@@ -85,8 +99,8 @@ if routines < 10:
     print(f"FAIL aktif rutin {routines} < 10", file=sys.stderr)
     sys.exit(1)
 jarvis = [json.loads(b) for b, in con.execute("select agent_json from projection_agents") if json.loads(b).get("name")=="Jarvis"][0]
-if jarvis.get("provider") != "opencode":
-    print("FAIL Jarvis provider opencode değil", file=sys.stderr)
+if jarvis.get("provider") != "hermes":
+    print(f"FAIL Jarvis provider hermes değil ({jarvis.get('provider')})", file=sys.stderr)
     sys.exit(1)
 # Son 24 saatte provider hatası ("Gemini is not downloaded" / "version cannot be read") varsa uyar (ISO-8601 UTC hizalı)
 recent_err = con.execute(
