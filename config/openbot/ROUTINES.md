@@ -11,10 +11,10 @@ Service: `openbot.service`, server name **Heimdall**, sandboxed
 (`openbot.service.d/50-pi-gateway-sandbox.conf`; privileged work only through
 `pi-gateway-ops`).
 
-- **Jarvis:** `opencode` / `zai-coding-plan/glm-5.3` (`medium`, `computerUse=false`) + Tavily;
-  automatic fallbacks `glm-5-turbo` → `antigravity/gemini-3.8-flash`.
-- **Falcon, Spider, Ultron, Cipher, Iron:** `antigravity` / `gemini-3.8-flash` (`medium`);
-  automatic fallbacks `opencode/zai-coding-plan/glm-5.3` → `glm-5-turbo`.
+- **Jarvis:** `hermes` / `zai:glm-5.3` (`medium`, `computerUse=false`) + Tavily;
+  automatic fallbacks `hermes/zai:glm-5-turbo` → `antigravity/gemini-4-hydrogen`.
+- **Falcon, Spider, Ultron, Cipher, Iron:** `hermes` (`zai:glm-5.3` / `zai:glm-5.3-flash`) or `antigravity` (`gemini-4-hydrogen`);
+  cross-provider automatic fallbacks (`hermes` ↔ `antigravity`).
 
 Fleet (`setup-openbot-fleet.sh`, data in `/mnt/ssd/openbot-native/fleet`, ten routines
 kept in sync by `sync-fleet-routines.py`). Agent prompts and routine texts are in

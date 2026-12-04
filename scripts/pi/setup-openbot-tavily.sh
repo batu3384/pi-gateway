@@ -63,4 +63,4 @@ sudo systemctl daemon-reload
 if systemctl is-active --quiet openbot.service 2>/dev/null; then
   sudo systemctl restart openbot.service
 fi
-log "systemd EnvironmentFile hazır. OpenCode eklentisi: @tavily/opencode-plugin"
+log "systemd EnvironmentFile hazır (tvly + Hermes .env ile kullanılır)"
