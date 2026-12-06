@@ -26,7 +26,7 @@ flock -n 9 || exit 0
 STAGE_TMP="$(mktemp "${QUAKE_STATE}.stage.XXXXXX")"
 trap 'rm -f "$STAGE_TMP"' EXIT INT TERM
 # stderr journal'a kalsın (AFAD 500 vb.); stdout yalnız mesaj blokları
-out="$(python3 "$PY" --stage-state "$STAGE_TMP" 2> >(logger -t pi-gateway-quake -p user.warning) || true)"
+out="$(timeout 20 python3 "$PY" --stage-state "$STAGE_TMP" 2> >(logger -t pi-gateway-quake -p user.warning) || true)"
 [[ -n "${out// }" ]] || exit 0
 notify_enabled || exit 0
 send_ok=1

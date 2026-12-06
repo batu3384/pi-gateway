@@ -163,14 +163,18 @@ grep -q '@latest' "$PROJECT_DIR/config/adguard/filter-lists.json" \
   && die "filter-lists.json @latest yasak (jsDelivr 403/kararsiz)"
 grep -q 'raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/' "$PROJECT_DIR/config/adguard/filter-lists.json" \
   || die "filter-lists.json HaGeZi guncel main raw URL yok"
-grep -q 'ADGUARD_CACHE_TTL_MIN=60' "$PROJECT_DIR/.env.example" \
-  || die ".env.example ADGUARD_CACHE_TTL_MIN=60 yok"
-grep -q 'ADGUARD_CACHE_TTL_MIN:-60' "$PROJECT_DIR/scripts/pi/apply-adguard-dns.sh" \
+grep -q 'ADGUARD_CACHE_TTL_MIN=0' "$PROJECT_DIR/.env.example" \
+  || die ".env.example ADGUARD_CACHE_TTL_MIN=0 yok"
+grep -q 'ADGUARD_CACHE_TTL_MIN:-0' "$PROJECT_DIR/scripts/pi/apply-adguard-dns.sh" \
   || die "apply-adguard-dns ADGUARD_CACHE_TTL_MIN default yok"
 grep -q 'cache-min-ttl: 60' "$PROJECT_DIR/config/unbound/unbound.conf" \
   || die "unbound cache-min-ttl 60 degil"
-grep -q 'cache_ttl_min: 60' "$PROJECT_DIR/config/adguard/AdGuardHome.yaml.template" \
-  || die "AGH template cache_ttl_min 60 degil"
+grep -q 'cache_ttl_min: 0' "$PROJECT_DIR/config/adguard/AdGuardHome.yaml.template" \
+  || die "AGH template cache_ttl_min 0 degil"
+grep -q 'https://1.1.1.2/dns-query' "$PROJECT_DIR/scripts/pi/apply-adguard-dns.sh" \
+  || die "apply-adguard-dns IP-literal DoH fallback yok"
+grep -q '||mask.icloud.com^$dnsrewrite=NXDOMAIN,important' "$PROJECT_DIR/config/adguard/user-rules.txt" \
+  || die "user-rules mask.icloud.com NXDOMAIN yok"
 grep -q 'aaaa_disabled: true' "$PROJECT_DIR/config/adguard/AdGuardHome.yaml.template" \
   || die "AGH template aaaa_disabled yok"
 grep -q 'AdGuardHome.yaml mevcut' "$PROJECT_DIR/scripts/mac/sync-rendered-configs.sh" \
@@ -534,8 +538,8 @@ grep -q 'PI_IPV6_ULA' "$PROJECT_DIR/.env.example" \
   || die ".env.example PI_IPV6_ULA yok"
 grep -q 'AdvRDNSSLifetime 0' "$PROJECT_DIR/scripts/pi/setup-rdnss-ra.sh" \
   || die "rdnss RFC 8106 modem lifetime 0 yok"
-grep -q 'MaxRtrAdvInterval 4' "$PROJECT_DIR/scripts/pi/setup-rdnss-ra.sh" \
-  || die "rdnss MaxRtrAdvInterval 4 yok"
+grep -q 'MaxRtrAdvInterval \${RDNSS_MAX_INTERVAL}' "$PROJECT_DIR/scripts/pi/setup-rdnss-ra.sh" \
+  || die "rdnss MaxRtrAdvInterval yok"
 grep -q 'AdvOnLink on' "$PROJECT_DIR/scripts/pi/setup-rdnss-ra.sh" \
   || die "rdnss ULA on-link prefix yok"
 grep -q 'mac-ula-dns' "$PROJECT_DIR/scripts/mac/dns-test.sh" \

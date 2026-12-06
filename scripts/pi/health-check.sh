@@ -13,13 +13,15 @@ source "$SCRIPT_DIR/../lib/adguard-api.sh"
 source "$SCRIPT_DIR/../lib/unbound-dnssec.sh"
 # shellcheck source=../lib/stack-health.sh
 source "$SCRIPT_DIR/../lib/stack-health.sh"
-# systemd ExecStart = /usr/local/lib copy. AGH apply lived stale/missing there.
-# Home git wins when present; privileged copy is fallback.
+# Prefer the root-owned verified copy when running from /usr/local/lib/pi-gateway;
+# fall back to REMOTE_DIR only in uninstalled/dev runs.
 _pi_home_script() {
   local name="$1"
-  local home="${REMOTE_DIR}/scripts/pi/${name}"
-  if [[ -f "$home" ]]; then
-    printf '%s\n' "$home"
+  local lib_dir="${PI_GATEWAY_LIB_DIR:-/usr/local/lib/pi-gateway}"
+  if [[ "$SCRIPT_DIR" == "${lib_dir}"* && -f "${SCRIPT_DIR}/${name}" ]]; then
+    printf '%s\n' "${SCRIPT_DIR}/${name}"
+  elif [[ -f "${REMOTE_DIR}/scripts/pi/${name}" ]]; then
+    printf '%s\n' "${REMOTE_DIR}/scripts/pi/${name}"
   else
     printf '%s\n' "${SCRIPT_DIR}/${name}"
   fi
@@ -260,11 +262,12 @@ agh_dns_config_ok() {
   # Desired values go to python's environment (a prefix on the first pipeline
   # element would only reach agh_dns_info).
   agh_dns_info "$base" "$cookie" | \
-  ADGUARD_BLOCKED_TTL="${ADGUARD_BLOCKED_TTL:-300}" \
+  ADGUARD_BLOCKED_TTL="${ADGUARD_BLOCKED_TTL:-60}" \
   ADGUARD_RATELIMIT_SUBNET_IPV4="${ADGUARD_RATELIMIT_SUBNET_IPV4:-32}" \
   ADGUARD_RATELIMIT_SUBNET_IPV6="${ADGUARD_RATELIMIT_SUBNET_IPV6:-128}" \
   ADGUARD_UPSTREAM_TIMEOUT="${ADGUARD_UPSTREAM_TIMEOUT:-2}" \
-  ADGUARD_CACHE_TTL_MIN="${ADGUARD_CACHE_TTL_MIN:-60}" \
+  ADGUARD_CACHE_TTL_MIN="${ADGUARD_CACHE_TTL_MIN:-0}" \
+  ADGUARD_CACHE_OPTIMISTIC="${ADGUARD_CACHE_OPTIMISTIC:-false}" \
   ADGUARD_AAAA_DISABLED="${ADGUARD_AAAA_DISABLED:-true}" \
   python3 -c "
 import json, os, sys
@@ -276,13 +279,14 @@ ptr_ok = d.get('use_private_ptr_resolvers') is False
 ttl_ok = d.get('blocked_response_ttl') == int(os.environ['ADGUARD_BLOCKED_TTL'])
 v4_ok = int(d.get('ratelimit_subnet_len_ipv4') or 0) == int(os.environ['ADGUARD_RATELIMIT_SUBNET_IPV4'])
 v6_ok = int(d.get('ratelimit_subnet_len_ipv6') or 0) == int(os.environ['ADGUARD_RATELIMIT_SUBNET_IPV6'])
-opt_ok = d.get('cache_optimistic') is True
+opt_want = os.environ['ADGUARD_CACHE_OPTIMISTIC'].lower() in ('true', '1', 'yes')
+opt_ok = bool(d.get('cache_optimistic')) is opt_want
 to_ok = int(d.get('upstream_timeout') or 0) == int(os.environ['ADGUARD_UPSTREAM_TIMEOUT'])
 ttl_min_ok = int(d.get('cache_ttl_min') or 0) == int(os.environ['ADGUARD_CACHE_TTL_MIN'])
 aaaa_want = os.environ['ADGUARD_AAAA_DISABLED'].lower() in ('true', '1', 'yes')
 aaaa_ok = bool(d.get('disable_ipv6')) is aaaa_want
 fb = [str(u) for u in (d.get('fallback_dns') or [])]
-fb_ok = 'tls://1.1.1.2' in fb and 'tls://9.9.9.9' in fb
+fb_ok = 'tls://1.1.1.2' in fb and 'https://1.1.1.2/dns-query' in fb and 'tls://9.9.9.9' in fb
 print('1' if udp_ok and tcp_off and ptr_ok and ttl_ok and v4_ok and v6_ok and opt_ok and to_ok and ttl_min_ok and aaaa_ok and fb_ok else '0')
 " 2>/dev/null || echo 0
 }

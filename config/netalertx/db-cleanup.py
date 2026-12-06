@@ -15,7 +15,7 @@ def main():
 
     def setting(key, default=""):
         if key == "WORKFLOWS_AppEvents_hist":
-            return 20_000
+            return 1_000
         return get_setting(key, default)
 
     helper.get_setting_value = setting

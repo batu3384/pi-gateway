@@ -10,9 +10,11 @@ FIX_LIGHT=false
 
 _pi_home_script() {
   local name="$1"
-  local home="${REMOTE_DIR}/scripts/pi/${name}"
-  if [[ -f "$home" ]]; then
-    printf '%s\n' "$home"
+  local lib_dir="${PI_GATEWAY_LIB_DIR:-/usr/local/lib/pi-gateway}"
+  if [[ "$SCRIPT_DIR" == "${lib_dir}"* && -f "${SCRIPT_DIR}/${name}" ]]; then
+    printf '%s\n' "${SCRIPT_DIR}/${name}"
+  elif [[ -f "${REMOTE_DIR}/scripts/pi/${name}" ]]; then
+    printf '%s\n' "${REMOTE_DIR}/scripts/pi/${name}"
   else
     printf '%s\n' "${SCRIPT_DIR}/${name}"
   fi

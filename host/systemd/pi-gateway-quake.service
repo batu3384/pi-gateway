@@ -10,10 +10,16 @@ Group=PI_USER
 WorkingDirectory=/home/PI_USER/pi-gateway
 Environment=REMOTE_DIR=/home/PI_USER/pi-gateway
 Environment=HOME=/home/PI_USER
-ExecStart=/home/PI_USER/pi-gateway/scripts/pi/quake-alert.sh
+ExecStart=/usr/local/lib/pi-gateway/scripts/pi/quake-alert.sh
 # HTTP 5s×2 paralel + Jarvis notify — asılı kalırsa birikmesin ama normal akış kesilmesin
 TimeoutStartSec=45
 Nice=19
 IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=-/var/lib/pi-gateway
+LogLevelMax=warning
 StandardOutput=journal
 StandardError=journal

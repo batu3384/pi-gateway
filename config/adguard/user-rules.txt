@@ -53,8 +53,12 @@
 ||hit.gemius.pl^$important
 ||mc.yandex.ru^$important
 ||an.yandex.ru^$important
-# Browser DoH canary — NXDOMAIN/0.0.0.0 → Firefox/Chrome otomatik DoH kapatir
-||use-application-dns.net^$important
+# Browser DoH canary — Mozilla spec requires NXDOMAIN (Firefox otomatik DoH kapatir)
+||use-application-dns.net^$dnsrewrite=NXDOMAIN,important
+# Apple iCloud Private Relay — Apple spec requires NXDOMAIN (0.0.0.0 causes retry storms)
+||mask.icloud.com^$dnsrewrite=NXDOMAIN,important
+||mask-h2.icloud.com^$dnsrewrite=NXDOMAIN,important
+||mask-canary.icloud.com^$dnsrewrite=NXDOMAIN,important
 # videooplayer.xyz sniper kaldırıldı (2026-09): aynı host reklam+player; Doeda/JW video kırılıyordu.
 @@||entitlements.jwplayer.com^$important
 @@||jwpltx.com^$important

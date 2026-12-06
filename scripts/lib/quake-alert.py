@@ -199,9 +199,21 @@ def format_msg(ev: dict[str, Any]) -> str:
 
 
 def _http_get(url: str, timeout: float | None = None) -> bytes:
+    per_op = timeout or HTTP_TIMEOUT_SEC
+    deadline = time.monotonic() + max(per_op * 2.0, 10.0)
     req = urllib.request.Request(url, headers={"User-Agent": "pi-gateway-quake/2"})
-    with urllib.request.urlopen(req, timeout=timeout or HTTP_TIMEOUT_SEC) as resp:  # noqa: S310
-        return resp.read(2_000_000)
+    with urllib.request.urlopen(req, timeout=per_op) as resp:  # noqa: S310
+        chunks: list[bytes] = []
+        total = 0
+        while total < 2_000_000:
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"HTTP deadline exceeded: {url}")
+            part = resp.read(min(65_536, 2_000_000 - total))
+            if not part:
+                break
+            chunks.append(part)
+            total += len(part)
+        return b"".join(chunks)
 
 
 def _normalise_afad_date(raw: Any) -> str:
@@ -572,12 +584,15 @@ def main() -> int:
         print(f"[quake] fetch fail: {exc}", file=sys.stderr)
         return 0
     state = load_state(STATE_PATH)
+    before = json.dumps(state, sort_keys=True, ensure_ascii=False)
     due = due_events(events, state, time.time())
+    after = json.dumps(state, sort_keys=True, ensure_ascii=False)
     target_state = Path(args.stage_state) if (due and args.stage_state) else STATE_PATH
-    try:
-        save_state(target_state, state)
-    except OSError as exc:
-        print(f"[quake] state yazilamadi: {exc}", file=sys.stderr)
+    if due or after != before or not STATE_PATH.is_file():
+        try:
+            save_state(target_state, state)
+        except OSError as exc:
+            print(f"[quake] state yazilamadi: {exc}", file=sys.stderr)
     for ev in due:
         print(format_msg(ev))
         print("---")

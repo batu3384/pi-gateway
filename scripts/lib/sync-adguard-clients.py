@@ -306,6 +306,32 @@ def plan_sync(
                     if owner_by_id.get(cid_low) == key:
                         owner_by_id.pop(cid_low, None)
 
+    if fresh:
+        desired_ids = {
+            str(x).strip().lower()
+            for spec in desired_clients
+            for x in (spec.get("ids") or [])
+            if str(x).strip()
+        }
+        all_names_low = set(existing_by_name) | {str(s.get("name", "")).lower() for s in desired_clients}
+        for key, c in list(existing_by_name.items()):
+            cname = str(c.get("name") or "").strip()
+            if key == "pi gateway" or not _LEGACY_SUFFIX_RE.search(cname):
+                continue
+            base_low = _LEGACY_SUFFIX_RE.sub("", cname).lower()
+            if not base_low or base_low not in all_names_low:
+                continue
+            cur_ids = [str(x).strip() for x in (c.get("ids") or []) if str(x).strip()]
+            if any(cid.lower() in desired_ids for cid in cur_ids):
+                continue
+            macs = [m for cid in cur_ids if (m := _normalise_mac(cid))]
+            if macs and all(int(m[:2], 16) & 2 for m in macs):
+                to_delete.append(cname)
+                existing_by_name.pop(key, None)
+                for cid in cur_ids:
+                    if owner_by_id.get(cid.lower()) == key:
+                        owner_by_id.pop(cid.lower(), None)
+
     claimed_existing: set[str] = set()
 
     def find_match(name: str, target_ids: list[str]) -> dict[str, Any] | None:

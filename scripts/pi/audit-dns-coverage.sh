@@ -20,7 +20,7 @@ else
 fi
 GATEWAY_IP="${LAN_GATEWAY:-${LAN_NET_PREFIX}1}"
 ADGUARD_WEB_PORT="${ADGUARD_WEB_PORT:-8080}"
-QUERY_LIMIT="${ADGUARD_AUDIT_QUERY_LIMIT:-2000}"
+QUERY_LIMIT="${ADGUARD_AUDIT_QUERY_LIMIT:-4000}"
 MIN_QUERIES="${ADGUARD_AUDIT_MIN_QUERIES:-3}"
 MIN_COVERAGE="${ADGUARD_MIN_COVERAGE_PERCENT:-50}"
 BYPASS_CHECK="${ADGUARD_COVERAGE_AUDIT_MODE:-${ADGUARD_BYPASS_CHECK:-strict}}"
@@ -176,22 +176,35 @@ def mac_for(ip):
     return neigh_macs.get(ip) or modem["mac_by_ip"].get(ip, "?")
 
 def load_names():
-    agh_ip, agh_mac = {}, {}
+    agh_ip, agh_mac, agh_v6_to_v4 = {}, {}, {}
     try:
         clients_data = json.loads(curl_api("/control/clients"))
         for bucket in ("clients", "auto_clients"):
             for client in clients_data.get(bucket) or []:
                 name = (client.get("name") or "").strip()
-                if not name:
-                    continue
+                client_v4s = []
+                client_v6s = []
                 for ident in client.get("ids") or []:
                     ident = str(ident).strip()
+                    try:
+                        parsed = ipaddress.ip_address(ident)
+                        if parsed.version == 4 and in_lan(str(parsed)):
+                            client_v4s.append(str(parsed))
+                        elif parsed.version == 6:
+                            client_v6s.append(str(parsed))
+                    except ValueError:
+                        pass
+                    if not name:
+                        continue
                     if ident.count(".") == 3:
                         agh_ip.setdefault(ident, name)
                     elif ":" in ident:
                         agh_mac.setdefault(ident.lower(), name)
+                if len(client_v4s) == 1:
+                    for v6 in client_v6s:
+                        agh_v6_to_v4.setdefault(v6, client_v4s[0])
                 ip = str(client.get("ip") or "").strip()
-                if ip.count(".") == 3:
+                if name and ip.count(".") == 3:
                     agh_ip.setdefault(ip, name)
     except (subprocess.CalledProcessError, json.JSONDecodeError, TypeError):
         pass
@@ -250,9 +263,9 @@ def load_names():
             db_readable = True
         except Exception:
             pass
-    return agh_ip, agh_mac, db_ip, db_mac, netalert_seen, db_readable
+    return agh_ip, agh_mac, agh_v6_to_v4, db_ip, db_mac, netalert_seen, db_readable
 
-agh_ip, agh_mac, db_ip, db_mac, netalert_seen, netalert_db_readable = load_names()
+agh_ip, agh_mac, agh_v6_to_v4, db_ip, db_mac, netalert_seen, netalert_db_readable = load_names()
 
 def host_label(ip):
     mac = mac_for(ip).lower()
@@ -313,7 +326,7 @@ for row in ql.get("data", []):
     if parsed_ip is not None and parsed_ip.version == 6:
         canon6 = str(parsed_ip)
         ipv6_query_clients[canon6] += 1
-        mapped_v4 = ipv4_by_mac.get(ipv6_neigh_macs.get(canon6, ""))
+        mapped_v4 = ipv4_by_mac.get(ipv6_neigh_macs.get(canon6, "")) or agh_v6_to_v4.get(canon6)
         if not mapped_v4:
             continue
         ip = mapped_v4

@@ -25,8 +25,11 @@ dns:
   fallback_dns:
     - tls://1.1.1.2
     - tls://1.0.0.2
-    - h3://security.cloudflare-dns.com/dns-query
+    - https://1.1.1.2/dns-query
+    - https://1.0.0.2/dns-query
+    - h3://1.1.1.2/dns-query
     - tls://9.9.9.9
+    - https://9.9.9.9/dns-query
     - tls://dns.adguard-dns.com
   protection_enabled: true
   filtering_enabled: true
@@ -39,11 +42,11 @@ dns:
   use_http3_upstreams: true
   upstream_timeout: 2s
   blocking_mode: default
-  blocked_response_ttl: 300
+  blocked_response_ttl: 60
   cache_size: 16777216
-  cache_ttl_min: 60
+  cache_ttl_min: 0
   cache_ttl_max: 86400
-  cache_optimistic: true
+  cache_optimistic: false
   # YAML tag; JSON API alanı disable_ipv6 (apply-adguard-dns).
   aaaa_disabled: true
   local_domain_name: ${LAN_DOMAIN}

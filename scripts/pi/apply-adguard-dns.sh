@@ -24,7 +24,7 @@ agh_login "$BASE" "$COOKIE" "$AGH_ADMIN_USER" "$AGH_ADMIN_PASSWORD" || {
   exit 1
 }
 curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/dns_info" > "$DNS_INFO"
-BLOCKED_TTL="${ADGUARD_BLOCKED_TTL:-300}"
+BLOCKED_TTL="${ADGUARD_BLOCKED_TTL:-60}"
 UPSTREAM_TIMEOUT="${ADGUARD_UPSTREAM_TIMEOUT:-2}"
 # 0 = kapali. :53 UFW ile LAN+Tailscale'e kisitli; amplifikasyon riski yok. Sayfa acilisi
 # (30 domain x A/AAAA/HTTPS) 50/s'i asar → sessiz drop → istemci modem DNS2'ye (filtresiz) kacar.
@@ -33,14 +33,15 @@ RATELIMIT="${ADGUARD_RATELIMIT:-0}"
 RATE_V4="${ADGUARD_RATELIMIT_SUBNET_IPV4:-32}"
 RATE_V6="${ADGUARD_RATELIMIT_SUBNET_IPV6:-128}"
 CACHE_SIZE="${ADGUARD_CACHE_SIZE:-16777216}"
-# 0 = upstream TTL (Unbound zaten cache). 300 eski "min 5dk" yanlis IP'yi kilitler.
-CACHE_TTL_MIN="${ADGUARD_CACHE_TTL_MIN:-60}"
+# 0 = upstream TTL (Unbound zaten cache-min-ttl=60 + RFC 8767 serve-expired yonetir; cift clamping yok).
+CACHE_TTL_MIN="${ADGUARD_CACHE_TTL_MIN:-0}"
+CACHE_OPTIMISTIC="${ADGUARD_CACHE_OPTIMISTIC:-false}"
 # IPv6 Happy Eyeballs: yavaş AAAA (WAN) video açılışını bekletir. true = yalnız A.
 AAAA_DISABLED="${ADGUARD_AAAA_DISABLED:-true}"
 # AGH API: gun (integer). YAML template 168h ile uyumlu.
 QUERYLOG_DAYS="${ADGUARD_QUERYLOG_INTERVAL_DAYS:-7}"
 STATS_DAYS="${ADGUARD_STATS_INTERVAL_DAYS:-7}"
-export BLOCKED_TTL UPSTREAM_TIMEOUT RATELIMIT RATE_V4 RATE_V6 CACHE_SIZE CACHE_TTL_MIN AAAA_DISABLED QUERYLOG_DAYS STATS_DAYS BASE COOKIE UNBOUND_PORT DNS_INFO
+export BLOCKED_TTL UPSTREAM_TIMEOUT RATELIMIT RATE_V4 RATE_V6 CACHE_SIZE CACHE_TTL_MIN CACHE_OPTIMISTIC AAAA_DISABLED QUERYLOG_DAYS STATS_DAYS BASE COOKIE UNBOUND_PORT DNS_INFO
 python3 - <<'PY'
 import json, os, subprocess, sys
 
@@ -54,6 +55,11 @@ rate_v4 = int(os.environ["RATE_V4"])
 rate_v6 = int(os.environ["RATE_V6"])
 cache_size = int(os.environ["CACHE_SIZE"])
 cache_ttl_min = int(os.environ["CACHE_TTL_MIN"])
+cache_optimistic = os.environ.get("CACHE_OPTIMISTIC", "false").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 aaaa_disabled = os.environ.get("AAAA_DISABLED", "true").strip().lower() in (
     "1",
     "true",
@@ -81,12 +87,15 @@ desired["upstream_dns"] = [
 # Bootstrap: AdGuard upstream hostnamelerini cozmek icin duz IP resolver ister (DoT URL gereksiz).
 desired["bootstrap_dns"] = [f"127.0.0.1:{unbound_port}", "1.1.1.2", "1.0.0.2", "9.9.9.9"]
 # Unbound olurse AGH SERVFAIL → cihazlar modem DNS2 (.1, filtresiz) → reklam.
-# DoT :853 / DoH3 :443 (WAN dest:53 drop). Cloudflare Security (Istanbul ~5ms, malware) + Quad9 + AdGuard DNS.
+# DoT :853 + IP-literal DoH/DoH3 :443 (bootstrap :53 gerektirmez; :853 kesilse de calisir).
 desired["fallback_dns"] = [
     "tls://1.1.1.2",
     "tls://1.0.0.2",
-    "h3://security.cloudflare-dns.com/dns-query",
+    "https://1.1.1.2/dns-query",
+    "https://1.0.0.2/dns-query",
+    "h3://1.1.1.2/dns-query",
     "tls://9.9.9.9",
+    "https://9.9.9.9/dns-query",
     "tls://dns.adguard-dns.com",
 ]
 if "use_http3_upstreams" in desired:
@@ -101,7 +110,7 @@ desired["ratelimit"] = ratelimit
 desired["ratelimit_subnet_len_ipv4"] = rate_v4
 desired["ratelimit_subnet_len_ipv6"] = rate_v6
 desired["cache_size"] = cache_size
-desired["cache_optimistic"] = True
+desired["cache_optimistic"] = cache_optimistic
 desired["cache_ttl_min"] = cache_ttl_min
 desired["cache_ttl_max"] = 86400
 # AGH JSON disable_ipv6; YAML tag aaaa_disabled. API aaaa_disabled yok — ignore + health false-green.
@@ -227,8 +236,8 @@ if int(final.get("ratelimit_subnet_len_ipv6") or 0) != rate_v6:
 if int(final.get("cache_size") or 0) != cache_size:
     print("[adguard-dns] HATA: cache_size uyusmuyor", final.get("cache_size"), file=sys.stderr)
     sys.exit(1)
-if final.get("cache_optimistic") is not True:
-    print("[adguard-dns] HATA: cache_optimistic kapali", file=sys.stderr)
+if bool(final.get("cache_optimistic")) is not cache_optimistic:
+    print("[adguard-dns] HATA: cache_optimistic uyusmuyor", final.get("cache_optimistic"), file=sys.stderr)
     sys.exit(1)
 if int(final.get("cache_ttl_min") or 0) != cache_ttl_min:
     print("[adguard-dns] HATA: cache_ttl_min uyusmuyor", final.get("cache_ttl_min"), file=sys.stderr)
@@ -237,8 +246,8 @@ if bool(final.get("disable_ipv6")) is not aaaa_disabled:
     print("[adguard-dns] HATA: disable_ipv6 uyusmuyor", final.get("disable_ipv6"), file=sys.stderr)
     sys.exit(1)
 fallback = [str(u) for u in (final.get("fallback_dns") or [])]
-if "tls://dns.adguard-dns.com" not in fallback or "tls://9.9.9.9" not in fallback:
-    print("[adguard-dns] HATA: fallback_dns AdGuard+Quad9 DoT degil", fallback, file=sys.stderr)
+if "https://1.1.1.2/dns-query" not in fallback or "tls://9.9.9.9" not in fallback or "tls://dns.adguard-dns.com" not in fallback:
+    print("[adguard-dns] HATA: fallback_dns DoT+DoH eksik", fallback, file=sys.stderr)
     sys.exit(1)
 if any("1.1.1.1" in str(u) for u in fallback):
     print("[adguard-dns] HATA: fallback_dns hâlâ 1.1.1.1", fallback, file=sys.stderr)

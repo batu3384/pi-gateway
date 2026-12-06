@@ -320,8 +320,28 @@ class NetAlertMaintenanceTest(unittest.TestCase):
         def run_native(path, *, run_name):
             self.assertTrue(path.endswith("/front/plugins/db_cleanup/script.py"))
             self.assertEqual(run_name, "__main__")
-            self.assertEqual(helper.get_setting_value("WORKFLOWS_AppEvents_hist"), 20_000)
+            self.assertEqual(helper.get_setting_value("WORKFLOWS_AppEvents_hist"), 1_000)
             self.assertEqual(helper.get_setting_value("CLEAR_NEW_FLAG"), 168)
 
         with patch.dict(sys.modules, {"helper": helper}), patch("runpy.run_path", side_effect=run_native):
             run_path(str(wrapper), run_name="__main__")
+
+
+class SyncAdGuardClientsCleanupTest(unittest.TestCase):
+    def test_prunes_stale_privacy_mac_suffix_clones_only(self) -> None:
+        mod = load("sync_adguard_clients_test", "sync-adguard-clients.py")
+        existing = [
+            {"name": "Phone", "ids": ["192.0.2.15", "02:00:53:00:00:15"]},
+            {"name": "Phone-107", "ids": ["192.0.2.107", "02:00:53:00:00:6b"]},  # stale privacy MAC
+            {"name": "Phone-108", "ids": ["192.0.2.108", "00:11:22:33:44:55"]},  # hardware MAC: keep
+            {"name": "Other-120", "ids": ["192.0.2.120", "02:00:53:00:00:78"]},  # no base client: keep
+        ]
+        desired = [
+            {"name": "Phone", "ids": ["192.0.2.15", "02:00:53:00:00:15"]},
+        ]
+        to_delete, to_add, _ = mod.plan_sync(existing, desired, fresh=True)
+        self.assertEqual(to_delete, ["Phone-107"])
+        self.assertEqual(to_add, [])
+        # Stale inventory must not delete suffix clones
+        to_delete_stale, _, _ = mod.plan_sync(existing, desired, fresh=False)
+        self.assertEqual(to_delete_stale, [])

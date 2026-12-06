@@ -19,8 +19,15 @@ mkdir -p /run/pi-gateway 2>/dev/null || sudo mkdir -p /run/pi-gateway 2>/dev/nul
 exec 9>"$LOCK_FILE" 2>/dev/null || true
 flock -n 9 2>/dev/null || exit 0
 
-# Fail-closed: cscli hata/timeout verirse mevcut UFW banlarini ASLA silme
-if ! decisions_json="$(timeout 15 docker exec crowdsec cscli decisions list -o json 2>/dev/null)"; then
+# Fail-closed: LAPI/cscli hata/timeout verirse mevcut UFW banlarini ASLA silme.
+# Bouncer API key varsa salt okunur LAPI GET kullan (cscli her turda SQLite watcher login yazar).
+LAPI_URL="${CROWDSEC_LAPI_URL:-http://127.0.0.1:8082}"
+if [[ -n "${CROWDSEC_BOUNCER_KEY:-}" ]]; then
+  if ! decisions_json="$(curl -fsS --max-time 8 -H "X-Api-Key: ${CROWDSEC_BOUNCER_KEY}" "${LAPI_URL%/}/v1/decisions" 2>/dev/null)"; then
+    echo "[sync-crowdsec-ufw] WARN: LAPI /v1/decisions basarisiz — UFW kurallari korundu" >&2
+    exit 0
+  fi
+elif ! decisions_json="$(timeout 15 docker exec crowdsec cscli decisions list -o json 2>/dev/null)"; then
   echo "[sync-crowdsec-ufw] WARN: cscli decisions list basarisiz — UFW kurallari korundu" >&2
   exit 0
 fi

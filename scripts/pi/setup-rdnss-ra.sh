@@ -18,6 +18,8 @@ ULA="${ULA%%/*}"
 # ZTE LAN DNS genelde fe80::1. Baska LL ise MODEM_IPV6_DNS_LL.
 MODEM_LL="${MODEM_IPV6_DNS_LL:-fe80::1}"
 MODEM_LL="${MODEM_LL%%/*}"
+RDNSS_MIN_INTERVAL="${RDNSS_MIN_INTERVAL:-15}"
+RDNSS_MAX_INTERVAL="${RDNSS_MAX_INTERVAL:-30}"
 log() { echo "[rdnss] $*"; }
 
 ULA_PREFIX="$(python3 - "$ULA" <<'PY'
@@ -61,8 +63,8 @@ interface ${PI_IFACE} {
   AdvOtherConfigFlag off;
   AdvDefaultLifetime 0;
   AdvLinkMTU 1500;
-  MinRtrAdvInterval 3;
-  MaxRtrAdvInterval 4;
+  MinRtrAdvInterval ${RDNSS_MIN_INTERVAL};
+  MaxRtrAdvInterval ${RDNSS_MAX_INTERVAL};
   prefix ${ULA_PREFIX} {
     AdvOnLink on;
     AdvAutonomous off;

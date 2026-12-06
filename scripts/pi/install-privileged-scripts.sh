@@ -23,6 +23,8 @@ SCRIPTS=(
   scripts/pi/apply-adguard-rewrites.sh
   scripts/pi/apply-adguard-filters.sh
   scripts/pi/apply-adguard-dns.sh
+  scripts/pi/configure-adguard.sh
+  scripts/pi/diagnose-dns-bypass.sh
   scripts/pi/ensure-adguard-blocking.sh
   scripts/pi/health-check.sh
   scripts/pi/check-sd-health.sh
@@ -101,6 +103,9 @@ SCRIPTS=(
   scripts/pi/restic-repair.sh
   scripts/pi/restic-offsite-copy.sh
   scripts/pi/notify-failure.sh
+  scripts/pi/quake-alert.sh
+  scripts/lib/quake-alert.py
+  scripts/lib/dhcp-dns-offer.sh
   scripts/pi/setup-openbot-zai-jarvis.sh
 )
 
@@ -246,6 +251,7 @@ for unit in \
   pi-ssd-watch.service pi-ssd-watch.path \
   pi-gateway-dns-fallback.service \
   pi-gateway-ts-panel-ports.service \
+  pi-gateway-quake.service pi-gateway-quake.timer \
   pi-ssd-data.service
 do
   install_unit "$unit"

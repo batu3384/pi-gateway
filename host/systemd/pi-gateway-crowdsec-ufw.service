@@ -6,5 +6,6 @@ After=docker.service
 Type=oneshot
 User=PI_USER
 Environment=REMOTE_DIR=/home/PI_USER/pi-gateway
-ExecStart=/home/PI_USER/pi-gateway/scripts/pi/sync-crowdsec-ufw.sh
+ExecStart=/usr/local/lib/pi-gateway/scripts/pi/sync-crowdsec-ufw.sh
 TimeoutStartSec=90
+LogLevelMax=warning

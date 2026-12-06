@@ -10,3 +10,4 @@ ExecStartPre=/bin/sh -c 'mkdir -p /run/pi-gateway && chown PI_USER:PI_USER /run/
 ExecStart=/usr/local/lib/pi-gateway/scripts/pi/ssd-health.sh
 TimeoutStartSec=600
 KillMode=mixed
+LogLevelMax=warning

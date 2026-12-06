@@ -27,24 +27,38 @@ log() { echo "[backup-pull] $*"; }
 
 mkdir -p "$LOCAL_DEST/restic" "$LOCAL_DEST/config-snapshots"
 
-count_snapshots() {
+repo_snapshot_meta() {
   local repo="$1"
-  [[ -d "$repo" ]] || { echo 0; return 0; }
-  local out
+  [[ -d "$repo" ]] || { echo "0  "; return 0; }
+  local out cfg_id=""
   if command -v restic >/dev/null 2>&1; then
     out="$(run_with_timeout 120 env RESTIC_PASSWORD="$RESTIC_PASSWORD" \
-      restic -r "$repo" --no-lock snapshots --json 2>/dev/null)" || { echo 0; return 0; }
+      restic -r "$repo" --no-lock snapshots --json 2>/dev/null)" || { echo "0  "; return 0; }
+    cfg_id="$(run_with_timeout 30 env RESTIC_PASSWORD="$RESTIC_PASSWORD" \
+      restic -r "$repo" --no-lock cat config 2>/dev/null | python3 -c 'import sys,json; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)"
   elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     out="$(run_with_timeout 120 docker run --rm --network none \
       -e RESTIC_PASSWORD \
       -v "${repo}:/repo:ro" \
-      "$RESTIC_IMAGE" -r "local:/repo" --no-lock snapshots --json 2>/dev/null)" || { echo 0; return 0; }
+      "$RESTIC_IMAGE" -r "local:/repo" --no-lock snapshots --json 2>/dev/null)" || { echo "0  "; return 0; }
+    cfg_id="$(run_with_timeout 30 docker run --rm --network none \
+      -e RESTIC_PASSWORD \
+      -v "${repo}:/repo:ro" \
+      "$RESTIC_IMAGE" -r "local:/repo" --no-lock cat config 2>/dev/null | python3 -c 'import sys,json; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)"
   else
-    echo 0
+    echo "0  "
     return 0
   fi
-  python3 -c 'import sys,json; d=json.load(sys.stdin); print(len(d) if isinstance(d,list) else 0)' \
-    <<<"$out" 2>/dev/null || echo 0
+  SNAP_JSON="$out" python3 - "$cfg_id" <<'PY' 2>/dev/null || echo "0  "
+import json, os, sys
+cfg_id = sys.argv[1]
+d = json.loads(os.environ.get("SNAP_JSON") or "[]")
+if not isinstance(d, list) or not d:
+    print(f"0  {cfg_id}")
+else:
+    latest = max((str(s.get("time") or "") for s in d), default="")
+    print(f"{len(d)} {latest} {cfg_id}")
+PY
 }
 
 check_restic_repo() {
@@ -96,14 +110,22 @@ if ! rsync -az --timeout=300 -e "$RSYNC_SSH" \
   "$stage_restic/"; then
   die "Pi restic repo cekilemedi: $RESTIC_REMOTE"
 fi
-remote_n="$(count_snapshots "$stage_restic")"
-local_n="$(count_snapshots "$LOCAL_DEST/restic")"
-log "snapshot remote=$remote_n local=$local_n"
-if [[ "$remote_n" -eq 0 ]]; then
+read -r remote_n remote_latest remote_id <<<"$(repo_snapshot_meta "$stage_restic")"
+read -r local_n local_latest local_id <<<"$(repo_snapshot_meta "$LOCAL_DEST/restic")"
+log "snapshot remote=${remote_n:-0} (${remote_latest:-none}) local=${local_n:-0} (${local_latest:-none})"
+if [[ "${remote_n:-0}" -eq 0 ]]; then
   die "Pi restic repo bos veya okunamadi — offsite ezilmez"
 fi
-if [[ "$local_n" -gt 0 && "$remote_n" -lt "$local_n" && "${ALLOW_SHRINK:-}" != "yes" ]]; then
-  die "remote snapshot ($remote_n) < local ($local_n) — beklenmeyen kuculme; bilincli onay icin ALLOW_SHRINK=yes"
+if [[ "${local_n:-0}" -gt 0 && "${ALLOW_SHRINK:-}" != "yes" ]]; then
+  if [[ -n "$local_id" && -n "$remote_id" && "$remote_id" != "$local_id" ]]; then
+    die "Restic repo ID degisti (reinit?) — bilincli onay icin ALLOW_SHRINK=yes"
+  fi
+  if [[ -n "$local_latest" && -n "$remote_latest" && "$remote_latest" < "$local_latest" ]]; then
+    die "remote en yeni snapshot ($remote_latest) < local ($local_latest) — geri sarma reddedildi; ALLOW_SHRINK=yes"
+  fi
+  if [[ "${remote_n:-0}" -lt "${local_n:-0}" ]]; then
+    log "INFO: remote snapshot sayisi retention budamasi ile azaldi ($local_n -> $remote_n; repo ID ve en yeni snapshot dogrulandi)"
+  fi
 fi
 
 log "Restic repository check"
