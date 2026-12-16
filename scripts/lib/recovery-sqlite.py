@@ -13,6 +13,9 @@ DATABASES = {
     "data/netalertx/db/app.db": ("Devices", "Settings"),
     "data/gatus/gatus.db": (),
     "openbot/openbot.db": ("projection_agents", "projection_agent_routines"),
+    "openbot-fleet/spider/basvurular/spider.db": ("ilan", "basvuru", "manuel_aday"),
+    "openbot-user/Shared/Data/agent-data.db": ("openbot_metadata",),
+    "openbot-hermes/state.db": ("sessions", "messages"),
 }
 
 
@@ -42,22 +45,55 @@ def restored_file(root, relative):
     return current
 
 
+def verify_user_files(root, database):
+    with closing(read(database)) as con:
+        for (path,) in con.execute("SELECT path FROM projection_attachments WHERE path LIKE '/%'"):
+            _, marker, tail = path.partition("/OpenBot/Shared/Transfers/")
+            if not marker or not tail or ".." in Path(tail).parts or tail.startswith("/"):
+                raise ValueError("Unmapped OpenBot attachment path")
+            if not restored_file(root, "openbot-user/Shared/Transfers/" + tail).is_file():
+                raise ValueError("OpenBot attachment missing from restore")
+        for (path,) in con.execute("SELECT json_extract(agent_json,'$.workspacePath') FROM projection_agents"):
+            if not path:
+                continue
+            for prefix, target in (("/OpenBot/Agents/", "openbot-user/Agents"), ("/fleet/", "openbot-fleet")):
+                _, marker, tail = path.partition(prefix)
+                if marker and tail and "/" not in tail and tail not in (".", ".."):
+                    directory = root / target / tail
+                    if any(p.is_symlink() for p in (root / target.split("/")[0], root / target, directory)):
+                        raise ValueError("Unexpected workspace alias in restore")
+                    if not directory.is_dir() or not any(directory.iterdir()):
+                        raise ValueError("Missing or empty OpenBot workspace")
+                    break
+            else:
+                raise ValueError("Unmapped OpenBot workspace")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("stage", "verify"))
     parser.add_argument("root", type=Path)
     parser.add_argument("--stage", type=Path)
     parser.add_argument("--openbot", type=Path)
+    parser.add_argument("--native", type=Path)
+    parser.add_argument("--require", action="append", choices=DATABASES, default=[])
     args = parser.parse_args()
     if args.action == "stage" and not args.stage:
         parser.error("--stage is required")
     os.umask(0o077)
     found = []
+    required = set(args.require)
+    native_roots = {"openbot-fleet": "fleet", "openbot-user": "OpenBot", "openbot-hermes": "hermes"}
     for relative, expected in DATABASES.items():
         if args.action == "verify":
             source = restored_file(args.root, relative)
             for suffix in ("-wal", "-shm", "-journal"):
                 restored_file(args.root, relative + suffix)
+        elif relative.split("/")[0] in native_roots:
+            if not args.native:
+                continue
+            prefix, tail = relative.split("/", 1)
+            source = restored_file(args.native, native_roots[prefix] + "/" + tail)
         else:
             source = ((args.openbot / "openbot.db") if args.openbot and relative.startswith("openbot/")
                       else args.root / relative)
@@ -80,20 +116,24 @@ def main():
         verify(target, expected)
         found.append(relative)
         print(f"[recovery] verified {relative}")
+    if not found or required.difference(found):
+        raise ValueError("No application databases or missing required database")
     if args.action == "stage":
         (args.stage / "sqlite-manifest.txt").write_text("".join(f"{path}\n" for path in found))
     else:
         manifest = restored_file(args.root, "recovery/sqlite-manifest.txt")
-        if not manifest.is_file():
+        if not manifest.is_file() and "openbot-user/Shared/Data/agent-data.db" not in found:
             print("[recovery] legacy snapshot: no SQLite manifest; verified databases present in the snapshot")
             return
         with manifest.open("rb") as source:
             raw = source.read(1025)
         if len(raw) > 1024:
             raise ValueError("SQLite manifest exceeds size limit")
-        missing = set(raw.decode("ascii").splitlines()) - set(found)
-        if missing:
-            raise ValueError(f"Snapshot is missing {len(missing)} required application databases")
+        entries = raw.decode("ascii").splitlines()
+        if sorted(entries) != sorted(found):
+            raise ValueError("SQLite manifest does not match restored application databases")
+        if "openbot-user/Shared/Data/agent-data.db" in found or (args.root / "openbot-user").exists():
+            verify_user_files(args.root, restored_file(args.root, "openbot/openbot.db"))
 
 
 if __name__ == "__main__":

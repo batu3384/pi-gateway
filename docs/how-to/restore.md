@@ -17,12 +17,22 @@ the Mac rehearsal verify the restored file contents with `restic restore
 | `/backup/compose` | `~/pi-gateway/compose` |
 | `/backup/env/.env` | `~/pi-gateway/.env` (contains secrets — protect restored copies) |
 | `/backup/openbot`, `/backup/openbot-fleet`, `/backup/openbot-env` | OpenBot state, fleet workspace, provider env files |
+| `/backup/openbot-user` | Native `OpenBot/Agents` and `OpenBot/Shared`, including transfers and application data |
+| `/backup/openbot-hermes` | Native `hermes/state.db`, configuration and sessions when present, not the installed runtime |
 | `/backup/recovery` | Application database manifest and gateway device aliases |
 
 Repositories:
 
 - Pi: `/mnt/ssd/pi-gateway-data/backups/restic`
 - Mac: `~/Backups/pi-gateway/restic` (`MAC_BACKUP_DEST`)
+
+Mac pulls retain the previous generation as `.restic-previous.<timestamp>`.
+Check free space before pulling. Do not discard a generation until its successor
+passes a restore drill. If `.pull-lock` remains after an interruption, check for
+an active pull and inspect both generations before removing the stale lock.
+Legacy snapshots may lack native workspaces and transfers. Compare restored
+agent IDs, triggers, memory, attachment paths and both shared directories
+against the inventory at capture time. Never follow restored links into production.
 
 The repository password is `RESTIC_PASSWORD` in `.env`. Keep an offline copy of
 it: without it every backup is unreadable.

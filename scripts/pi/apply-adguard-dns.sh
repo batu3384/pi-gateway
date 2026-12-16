@@ -156,19 +156,28 @@ if aaaa_disabled and os.environ.get("AAAA_FLUSH", "") == "1":
     )
     print("[adguard-dns] cache_clear (AAAA_FLUSH)")
 
-# Querylog / stats retention (gun)
-ql = json.loads(
-    subprocess.check_output(
-        ["curl", "-fsS", "--max-time", "15", "-b", cookie, f"{base}/control/querylog_info"],
-        text=True,
-    )
-)
-st = json.loads(
-    subprocess.check_output(
-        ["curl", "-fsS", "--max-time", "15", "-b", cookie, f"{base}/control/stats_info"],
-        text=True,
-    )
-)
+# Querylog / stats retention (gun) — boot sirasinda AGH handler hazir olana kadar kisa retry
+import time
+
+
+def _agh_get_json(url, attempts=6, delay=2.0):
+    last_err = None
+    for idx in range(attempts):
+        try:
+            out = subprocess.check_output(
+                ["curl", "-fsS", "--max-time", "15", "-b", cookie, url],
+                text=True,
+            )
+            return json.loads(out)
+        except (subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+            last_err = exc
+            if idx + 1 < attempts:
+                time.sleep(delay)
+    raise last_err
+
+
+ql = _agh_get_json(f"{base}/control/querylog_info")
+st = _agh_get_json(f"{base}/control/stats_info")
 ql_desired = {
     "enabled": True,
     "interval": querylog_days,

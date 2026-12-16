@@ -185,7 +185,7 @@ grep -q 'def _tcp_busy' "$PROJECT_DIR/scripts/lib/dns-dot-proxy.py" \
   || die "dns-dot-proxy TCP kuyruk SERVFAIL yok"
 grep -Fq 'desired["disable_ipv6"]' "$PROJECT_DIR/scripts/pi/apply-adguard-dns.sh" \
   || die "apply-adguard-dns disable_ipv6 yok"
-grep -q 'cloudflare.com AAAA' "$PROJECT_DIR/scripts/pi/health-check.sh" \
+grep -q 'dns_disabled_aaaa_ok' "$PROJECT_DIR/scripts/pi/health-check.sh" \
   || die "health-check canli AAAA NODATA yok"
 grep -q "disable_ipv6" "$PROJECT_DIR/scripts/pi/health-check.sh" \
   || die "health-check disable_ipv6 fail-closed yok"

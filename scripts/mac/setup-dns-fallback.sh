@@ -6,6 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/common.sh
 source "$SCRIPT_DIR/../lib/common.sh"
 load_env
+source "$SCRIPT_DIR/../lib/unbound-dnssec.sh"
 
 PI_DNS="${PI_STATIC_IP:-}"
 FALLBACK_DNS="${ROUTER_DNS_SECONDARY:-}"
@@ -39,7 +40,7 @@ ula="${PI_IPV6_ULA:-}"
 ula="${ula%%/*}"
 ula_reachable() {
   [[ -n "$ula" ]] || return 1
-  dig +time=2 +tries=1 @"$ula" cloudflare.com A >/dev/null 2>&1
+  dns_positive_a_ok "$ula"
 }
 if [[ -n "$ula" ]]; then
   if ula_reachable; then
@@ -115,8 +116,8 @@ set_svc_dns() {
 }
 
 active=0
-ifconfig en0 2>/dev/null | grep -q 'status: active' && active=$((active + 1))
-ifconfig en1 2>/dev/null | grep -q 'status: active' && active=$((active + 1))
+grep -q 'status: active' < <(ifconfig en0 2>/dev/null) && active=$((active + 1))
+grep -q 'status: active' < <(ifconfig en1 2>/dev/null) && active=$((active + 1))
 fail_dns=0
 applied=0
 for svc in "${SERVICES[@]}"; do
@@ -158,7 +159,7 @@ fi
 log ""
 
 if (( applied > 0 )); then
-  if dig +time=3 +tries=1 @"$PI_DNS" google.com A +short >/dev/null 2>&1; then
+  if dns_positive_a_ok "$PI_DNS" 53 3; then
     log "Test OK: Pi DNS yanit veriyor"
   else
     log "UYARI: Pi DNS su an yanit vermiyor"

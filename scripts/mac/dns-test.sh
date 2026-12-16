@@ -5,6 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/common.sh
 source "$SCRIPT_DIR/../lib/common.sh"
 load_env
+source "$SCRIPT_DIR/../lib/unbound-dnssec.sh"
 
 PI_DNS="${PI_STATIC_IP:-${PI_HOST:-}}"
 LAN_DOMAIN="${LAN_DOMAIN:-home}"
@@ -26,9 +27,9 @@ check() {
   fi
 }
 
-check "resolve-cloudflare" bash -c "test -n \"\$(dig +time=3 +tries=1 @${PI_DNS} cloudflare.com A +short | head -1)\""
-check "block-doubleclick" bash -c "dig +time=3 +tries=1 @${PI_DNS} doubleclick.net A | grep -Eq '0\\.0\\.0\\.0|127\\.0\\.0\\.0|NXDOMAIN'"
-check "block-doubleclick-aaaa" bash -c "aaaa=\$(dig +time=3 +tries=1 +short @${PI_DNS} doubleclick.net AAAA | head -1); [[ -z \"\$aaaa\" || \"\$aaaa\" == \"::\" || \"\$aaaa\" == \"::1\" ]]"
+check "resolve-cloudflare" dns_positive_a_ok "$PI_DNS" 53 3
+check "block-doubleclick" dns_block_a_ok "$PI_DNS"
+check "block-doubleclick-aaaa" dns_block_aaaa_ok "$PI_DNS"
 check "rewrite-gateway.home" bash -c "dig +time=3 +tries=1 @${PI_DNS} gateway.${LAN_DOMAIN} A +short | grep -qx '${PI_DNS}'"
 check "rewrite-logs.home" bash -c "dig +time=3 +tries=1 @${PI_DNS} logs.${LAN_DOMAIN} A +short | grep -qx '${PI_DNS}'"
 check "mac-gateway.home" bash -c "dig +time=3 +tries=1 gateway.${LAN_DOMAIN} +short | grep -qx '${PI_DNS}'"
@@ -63,7 +64,7 @@ if [[ "$(uname)" == "Darwin" ]]; then
   ula="${PI_IPV6_ULA:-}"
   ula="${ula%%/*}"
   if [[ -n "$ula" ]] && grep -Fq "$ula" <<<"$_scoped"; then
-    if dig +time=2 +tries=1 @"$ula" cloudflare.com A >/dev/null 2>&1; then
+    if dns_positive_a_ok "$ula"; then
       echo "PASS mac-ula-dns"
       pass=$((pass + 1))
     else

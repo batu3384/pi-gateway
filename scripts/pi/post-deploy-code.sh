@@ -24,17 +24,19 @@ soft() {
 crit() {
   local name="$1" script="$2"
   log ">> $name"
-  REMOTE_DIR="$REMOTE_DIR" bash "$script" || {
+  shift 2
+  REMOTE_DIR="$REMOTE_DIR" bash "$script" "$@" || {
     log "HATA: $name"
     exit 1
   }
 }
 
 crit "Privileged scripts" "$SCRIPT_DIR/install-privileged-scripts.sh"
-crit "AdGuard wait" "$SCRIPT_DIR/wait-adguard-dns.sh"
+crit "AdGuard API" "$SCRIPT_DIR/wait-adguard-dns.sh" --api-only
 crit "AdGuard DNS" "$SCRIPT_DIR/apply-adguard-dns.sh"
 crit "AdGuard rewrites" "$SCRIPT_DIR/apply-adguard-rewrites.sh"
 crit "AdGuard filters" "$SCRIPT_DIR/apply-adguard-filters.sh"
+crit "AdGuard wait" "$SCRIPT_DIR/wait-adguard-dns.sh"
 # Tek dosya bind mount + rsync rename = eski inode; restart yetmez, recreate sart
 # (yoksa health unbound-stale-conf). Kisa kesinti AGH DoT fallback ile kapanir.
 # shellcheck source=../lib/stack-health.sh
@@ -49,7 +51,7 @@ sudo systemctl reset-failed pi-gateway-adguard-filters.service 2>/dev/null || \
 soft "IPv6 ULA DNS" "$SCRIPT_DIR/ensure-ipv6-ula.sh"
 soft "IPv6 RDNSS RA" "$SCRIPT_DIR/setup-rdnss-ra.sh"
 if [[ "${ENABLE_NETALERTX:-true}" == "true" ]] \
-  && docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx netalertx; then
+  && grep -qx netalertx < <(docker ps -a --format '{{.Names}}' 2>/dev/null); then
   log ">> NetAlertX compose (cpu/mem limit + db)"
   (cd "$REMOTE_DIR/compose" && docker compose --env-file ../.env \
     --profile netalert up -d --no-deps netalertx) \
@@ -67,12 +69,9 @@ elif [[ -n "${PI_STATIC_IP:-}" && -f "${REMOTE_DIR}/config/caddy/Caddyfile" ]]; 
   soft "LAN IP panel yollari" "$SCRIPT_DIR/setup-caddy-lan-ip.sh"
 fi
 
-if [[ -x "$SCRIPT_DIR/setup-openbot-fleet.sh" ]]; then
-  log ">> OpenBot filo prompt + beceri senkronu"
-  REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/setup-openbot-fleet.sh" --files-only \
-    || log "WARN: OpenBot filo dosya senkronu atlandi"
+if [[ "${OPENBOT_JARVIS_AUTOMATION:-false}" == true ]]; then
+  soft "OpenBot read-only check" "$SCRIPT_DIR/verify-openbot-fleet.sh"
 fi
-OPENBOT_HEAL_QUICK=true soft "OpenBot heal" "$SCRIPT_DIR/heal-openbot-fleet.sh"
 
 soft "Home ops timers" "$SCRIPT_DIR/setup-home-ops-timers.sh"
 soft "Notify transition self-check" "$SCRIPT_DIR/test-notify-transitions.sh"

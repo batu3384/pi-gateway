@@ -84,6 +84,10 @@ SCRIPTS=(
   scripts/pi/verify-openbot-fleet.sh
   scripts/pi/heal-openbot-fleet.sh
   scripts/pi/repair-openbot-provider-runtimes.sh
+  scripts/lib/patch-openbot-asar.py
+  scripts/lib/openbot-renderer-guard.py
+  scripts/lib/openbot-metrics.py
+  scripts/pi/apply-openbot-devin-stall.sh
   scripts/lib/reap-dead-docker-scopes.sh
   scripts/lib/adguard-api.sh
   scripts/lib/dns-dot-proxy.py
@@ -274,17 +278,74 @@ run_root ln -sfn "${LIB_DIR}/scripts/pi/pi-gateway-ops" /usr/local/bin/pi-gatewa
 if [[ "$(systemctl show -p LoadState --value openbot.service 2>/dev/null)" == "loaded" ]]; then
   _sandbox_src="${REMOTE_DIR}/host/systemd/openbot.service.d/50-pi-gateway-sandbox.conf"
   _sandbox_dst=/etc/systemd/system/openbot.service.d/50-pi-gateway-sandbox.conf
+  # Never hide an installed gateway owner behind the unmanaged profile's empty mount.
+  _user_units="/home/${_pi_state_user}/.config/systemd"
+  if [[ -L "$_user_units" || -L "$_user_units/user" ]]; then
+    log "Refusing OpenBot sandbox: verify linked user unit tree first"
+    exit 1
+  fi
+  for _unit_dir in "$_user_units/user" /etc/systemd/{system,user} /usr/lib/systemd/{system,user} /run/systemd/system; do
+    [[ -d "$_unit_dir" ]] || continue
+    _owner="$(find "$_unit_dir" -name 'hermes*.service' -print -quit)" || exit 1
+    if [[ -n "$_owner" ]]; then
+      log "Managed Hermes unit found; refusing unmanaged OpenBot sandbox"
+      exit 1
+    fi
+  done
+  unset _user_units _unit_dir _owner
   _sandbox_tmp="$(mktemp)"
   sed -e "s|/home/PI_USER|/home/${_pi_state_user}|g" "$_sandbox_src" >"$_sandbox_tmp"
   if ! run_root cmp -s "$_sandbox_tmp" "$_sandbox_dst" 2>/dev/null; then
     run_root install -o root -g root -m 644 -D "$_sandbox_tmp" "$_sandbox_dst"
     run_root systemctl daemon-reload
-    run_root systemctl try-restart openbot.service || log "WARN: openbot restart failed"
-    log "OK openbot sandbox drop-in (restarted)"
+    log "OpenBot sandbox installed; restart in a maintenance window to activate"
   fi
   rm -f "$_sandbox_tmp"
   unset _sandbox_src _sandbox_dst _sandbox_tmp
+  _stall_src="${REMOTE_DIR}/host/systemd/openbot.service.d/60-pi-gateway-devin-stall.conf"
+  _stall_dst=/etc/systemd/system/openbot.service.d/60-pi-gateway-devin-stall.conf
+  if [[ -f "$_stall_src" ]] && ! run_root cmp -s "$_stall_src" "$_stall_dst" 2>/dev/null; then
+    run_root install -o root -g root -m 644 -D "$_stall_src" "$_stall_dst"
+    run_root systemctl daemon-reload
+    log "OpenBot Devin stall drop-in installed; takes effect on next OpenBot start"
+  fi
+  unset _stall_src _stall_dst
+  _mem_src="${REMOTE_DIR}/host/systemd/openbot.service.d/pi-gateway.conf"
+  _mem_dst=/etc/systemd/system/openbot.service.d/pi-gateway.conf
+  _mem_changed=0
+  if [[ -f "$_mem_src" ]] && ! run_root cmp -s "$_mem_src" "$_mem_dst" 2>/dev/null; then
+    run_root install -o root -g root -m 644 -D "$_mem_src" "$_mem_dst"
+    _mem_changed=1
+  fi
+  # Remove persistent set-property drift under /etc/systemd/system.control so SSOT drop-in wins.
+  for _ctrl_f in /etc/systemd/system.control/openbot.service.d/50-MemoryHigh.conf \
+                 /etc/systemd/system.control/openbot.service.d/50-MemoryMax.conf \
+                 /etc/systemd/system.control/openbot.service.d/50-MemorySwapMax.conf; do
+    if run_root test -e "$_ctrl_f" 2>/dev/null; then
+      run_root rm -f "$_ctrl_f"
+      _mem_changed=1
+    fi
+  done
+  if [[ "$_mem_changed" -eq 1 && -f "$_mem_src" ]]; then
+    run_root systemctl daemon-reload
+    mapfile -t _mem_props < <(grep -E '^(MemoryHigh|MemoryMax|MemorySwapMax)=' "$_mem_src" || true)
+    if [[ "${#_mem_props[@]}" -gt 0 ]]; then
+      run_root systemctl set-property --runtime openbot.service "${_mem_props[@]}" 2>/dev/null || true
+    fi
+    log "OpenBot memory drop-in synced from SSOT and applied runtime (no service restart)"
+  fi
+  unset _mem_src _mem_dst _mem_changed _ctrl_f _mem_props
 fi
+
+# Keep kernel sysctl (zram swappiness + network tuning) synced with repo SSOT on code deploys.
+_sysctl_src="${REMOTE_DIR}/host/sysctl/99-pi-gateway.conf"
+_sysctl_dst=/etc/sysctl.d/99-pi-gateway.conf
+if [[ -f "$_sysctl_src" ]] && ! run_root cmp -s "$_sysctl_src" "$_sysctl_dst" 2>/dev/null; then
+  run_root install -o root -g root -m 644 "$_sysctl_src" "$_sysctl_dst"
+  run_root /usr/sbin/sysctl -p "$_sysctl_dst" >/dev/null 2>&1 || log "WARN: sysctl -p kismi hata"
+  log "OK sysctl 99-pi-gateway.conf synced and applied"
+fi
+unset _sysctl_src _sysctl_dst
 
 if [[ -f "${REMOTE_DIR}/host/udev/99-pi-gateway-jmicron.rules" ]]; then
   run_root install -o root -g root -m 644 \

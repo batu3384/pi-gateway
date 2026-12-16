@@ -29,6 +29,8 @@ Sandbox: `sudo` ve Docker soketi yok; repo ve `.env` görünmez. Tüm tanılama 
 pi-gateway-ops snapshot              # anlık sistem fotoğrafı
 pi-gateway-ops brief                 # anlık + VictoriaMetrics 7g trend + OpenBot 24s filo özeti
 pi-gateway-ops status                # durum kartı
+pi-gateway-ops report adguard       # panel ve DNS; parola içermez
+pi-gateway-ops report turns         # son yedi günlük tur durumları; mesaj içeriği yok
 pi-gateway-ops ps                    # konteyner durumları
 pi-gateway-ops logs adguard 100      # konteyner logu (en fazla 300 satır)
 pi-gateway-ops journal pi-gateway-health.service 50

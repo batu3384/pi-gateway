@@ -9,4 +9,4 @@ description: "A0→B2 kademeli pratik İngilizce koçu + shared/english_log.md �
 
 1. **Aralıklı tekrar:** `shared/english_log.md` tablosunda `Tekrar <= bugün` ve `Durum != mastered` satırı varsa önce onun hızlı tekrarını yaptır (1 → 3 → 7 → 14 gün aralığı).
 2. **Yeni mikro kalıp:** 1 kısa kalıp (chunk) + seçenekli veya şablonlu mini soru + örnek cevap kalıbı + 1 cümle Türkçe ipucu. Hataları **Recasting** ile doğal yanıt içinde düzelt.
-3. **Kayıt:** `shared/english_log.md` tablosuna `| Tarih | Seviye | Kalıp | Takılınan Nokta | Tekrar | Durum |` satırını ekle veya güncelle.
+3. **Kayıt:** Sadece gerçek kullanıcı yanıtından sonra `shared/english_log.md` tablosunu güncelle. Yanıt beklerken yeni alıştırma açma, tekrar tarihini veya seviyeyi değiştirme.

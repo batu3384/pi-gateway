@@ -46,6 +46,19 @@ class UnboundDNSProbeTests(unittest.TestCase):
                 self.assertEqual(self.call(probe, response), 1)
         self.assertEqual(self.call(probe, self.reply(), exit_code=9), 1)
 
+    def test_policy_distinguishes_nodata_from_timeout_and_mixed_answers(self):
+        empty = self.reply(records=())
+        blocked = "doubleclick.net. 60 IN A 0.0.0.0"
+        for probe in ("dns_block_aaaa_ok", "dns_disabled_aaaa_ok"):
+            self.assertEqual(self.call(probe, empty), 0)
+            self.assertEqual(self.call(probe, "", 9), 1)
+            self.assertEqual(self.call(probe, self.reply("SERVFAIL", records=())), 1)
+        self.assertEqual(self.call("dns_block_a_ok", empty), 1)
+        self.assertEqual(self.call("dns_block_a_ok", self.reply(records=(blocked,))), 0)
+        mixed = self.reply(records=(blocked, "doubleclick.net. 60 IN A 203.0.113.5"))
+        for probe in ("dns_block_a_ok", "dns_positive_a_ok"):
+            self.assertEqual(self.call(probe, mixed), 1)
+
     def test_validator_needs_ad_and_a_successful_positive_response(self):
         probe = "unbound_dnssec_ad_ok"
         self.assertEqual(self.call(probe, self.reply(flags="qr ad rd ra")), 0)

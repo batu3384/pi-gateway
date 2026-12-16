@@ -178,6 +178,34 @@ clear_storage_degraded() {
   echo "[stack-health] HATA: degraded flag silinemedi: $STORAGE_DEGRADED_FLAG" >&2
   return 1
 }
+stop_openbot_for_storage() {
+  local marker="${PI_GATEWAY_RUNTIME_DIR}/openbot-resume"
+  systemctl is-active --quiet openbot.service 2>/dev/null || return 0
+  ensure_runtime_dir
+  mkdir "$marker" 2>/dev/null || [[ -d "$marker" ]] || return 1
+  if [[ "${EUID}" -eq 0 ]]; then
+    systemctl stop openbot.service
+  else
+    sudo -n systemctl stop openbot.service
+  fi
+}
+
+resume_openbot_after_storage() {
+  local marker="${PI_GATEWAY_RUNTIME_DIR}/openbot-resume"
+  [[ -d "$marker" ]] || return 0
+  if storage_degraded || ! ssd_mount_healthy; then return 1; fi
+  if ! systemctl is-active --quiet openbot.service; then
+    systemctl is-enabled --quiet openbot.service || return 1
+    if [[ "${EUID}" -eq 0 ]]; then
+      systemctl start openbot.service || return 1
+    else
+      sudo -n systemctl start openbot.service || return 1
+    fi
+  fi
+  systemctl is-active --quiet openbot.service || return 1
+  rmdir "$marker" || [[ ! -d "$marker" ]]
+}
+
 # SSD kopunca optional app + monitoring durdur (hotplug/recover-ro tek kaynak; docker stop profil bagimsiz)
 degraded_stop_optional_apps() {
   local remote_dir="${1:-${REMOTE_DIR:-}}"
@@ -185,13 +213,7 @@ degraded_stop_optional_apps() {
   for svc in gatus crowdsec dozzle docker-socket-proxy netalertx victoriametrics grafana node-exporter openbot; do
     docker stop "$svc" >/dev/null 2>&1 || true
   done
-  if systemctl is-active --quiet openbot.service 2>/dev/null; then
-    if [[ "${EUID}" -eq 0 ]]; then
-      systemctl stop openbot.service >/dev/null 2>&1 || true
-    else
-      sudo -n systemctl stop openbot.service >/dev/null 2>&1 || true
-    fi
-  fi
+  stop_openbot_for_storage || echo "[stack-health] OpenBot stop failed" >&2
   [[ -n "$remote_dir" ]] || true
 }
 mark_stack_recover_cooldown() {

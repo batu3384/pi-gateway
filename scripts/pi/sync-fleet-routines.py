@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""6 ajan filosu rutinleri (sıralı veri akışı, 10 aktif rutin). OpenBot duruyken --apply.
-
-Eski Jarvis bültenlerini ve yeniden adlandırılmış rutinleri temizler.
-"""
+"""Compare optional templates. Only --apply-alert may write the infrastructure routine."""
 from __future__ import annotations
 
 import json
@@ -54,9 +51,9 @@ SPECS = (
         "weekly": None,
         "instruction": VOICE + (
             "Sabah bülteni (07:30). news-radar becerisi. Yerleşik arama kullan, tvly yok. Görsel ve şema yok.\n"
-            "Son 24 saatten 5 ile 8 doğrulanmış gelişme: teknoloji, yapay zeka, ekonomi/piyasalar, siber güvenlik, jeopolitik, stratejik sektörler.\n"
-            "Önceki bültenleri tekrarlama. Her haber ayrı paragraf: ne oldu, somut ayrıntı (kim, nerede, sayı, tarih), arka plan ve doğrudan etki.\n"
-            "Paragraf altında bizzat açtığın sayfanın linki (varsa ikinci kaynak). Açılmayan adresi atla, başlığı kopyalama.\n"
+            "Son 24 saatten en fazla üç doğrulanmış gelişme: teknoloji, yapay zeka, ekonomi/piyasalar, siber güvenlik, jeopolitik, stratejik sektörler.\n"
+            "Önceki bültenleri tekrarlama. Bağlantılar hariç toplam en fazla 900 karakter. Her haber: numaralı başlık, ne oldu, etki, kaynak.\n"
+            "Bizzat açtığın sayfanın linkini ver (varsa ikinci kaynak). Açılmayan adresi atla, başlığı kopyalama.\n"
             "shared/tech_radar.md dosyasına günün tarihli 1-3 maddelik özetini ve linkini ekle."
         ),
     },
@@ -112,8 +109,8 @@ SPECS = (
             "Günlük pratik İngilizce turu (13:00). english-coach becerisi. Kabuk ve tvly yok.\n"
             "1. shared/user_profile.md ve shared/english_log.md dosyalarını oku. Aktif pratik A0'dan başlar ve ilerledikçe A1→A2→B1→B2 yükselir; ağır soyut/felsefi jargon kullanma.\n"
             "2. Aralıklı tekrar (Spaced Repetition): shared/english_log.md tablosunda Tekrar <= bugün ve Durum != mastered olan bir kayıt varsa önce onu 1 mini soruyla tekrar ettir.\n"
-            "3. Ardından 1 yeni günlük veya iş/teknoloji kalıbı (chunk) + kısa seçenekli/şablonlu soru + örnek cevap kalıbı + 1 cümle Türkçe ipucu ver.\n"
-            "4. shared/english_log.md tablosuna bugünün satırını ve bir sonraki tekrar tarihini (1-3-7-14 gün kuralı) ekle veya güncelle."
+            "3. Yanıt bekliyorsan dur. Yeni çalışma istendiğinde 1 yeni günlük veya iş/teknoloji kalıbı (chunk) + kısa seçenekli/şablonlu soru + örnek cevap kalıbı + 1 cümle Türkçe ipucu ver.\n"
+            "4. Sadece gerçek yanıt alındığında shared/english_log.md tablosuna bugünün satırını ve bir sonraki tekrar tarihini (1-3-7-14 gün kuralı) ekle veya güncelle."
         ),
     },
     {
@@ -124,9 +121,9 @@ SPECS = (
         "weekly": None,
         "instruction": VOICE + (
             "Akşam bülteni (19:00). news-radar becerisi. Yerleşik arama kullan, tvly yok. Görsel ve şema yok.\n"
-            "Gün içinde gerçekleşen 5 ile 8 yeni ve doğrulanmış gelişme: teknoloji, yapay zeka, ekonomi/piyasalar, siber güvenlik, jeopolitik, stratejik sektörler.\n"
-            "Sabahki bülteni ve önceki haberleri kesinlikle tekrarlama. Her haber ayrı paragraf: gün içinde ne değişti, somut ayrıntı, akşama kalan etki.\n"
-            "Paragraf altında bizzat açtığın sayfanın linki (varsa ikinci kaynak). Açılmayan adresi atla, başlığı kopyalama.\n"
+            "Gün içinde gerçekleşen en fazla üç yeni ve doğrulanmış gelişme: teknoloji, yapay zeka, ekonomi/piyasalar, siber güvenlik, jeopolitik, stratejik sektörler.\n"
+            "Sabahki bülteni ve önceki haberleri kesinlikle tekrarlama. Bağlantılar hariç toplam en fazla 900 karakter. Her haber: numaralı başlık, ne değişti, etki, kaynak.\n"
+            "Bizzat açtığın sayfanın linkini ver (varsa ikinci kaynak). Açılmayan adresi atla, başlığı kopyalama.\n"
             "shared/tech_radar.md dosyasına yalnızca yeni olan 1-2 satırlık tarihli özeti ekle."
         ),
     },
@@ -137,11 +134,8 @@ SPECS = (
         "time": "20:30",
         "weekly": 2,
         "instruction": (
-            "Haftalık editoryal kültür ve bilim monografı (Salı 20:30). culture-file becerisi.\n"
-            "1. shared/user_profile.md ve shared/culture_library.md dosyalarını oku; önceki konuları tekrarlama.\n"
-            "2. Tek bir güçlü konuyu 5 kademeli zincirle derinleştir: Coğrafya → Tarih → Teknoloji → Bilim → Psikoloji & Felsefe. Kitap adı ve alıntı uydurma.\n"
-            "3. Temiz, offline HTML dosyasını output/<YYYY-MM-DD>-<slug>/monograf.html olarak yaz ve bash ~/pi-gateway/scripts/pi/render-ultron-pdf.sh ile A4 PDF üret.\n"
-            "4. shared/culture_library.md dosyasına tarih, konu, 2 cümlelik ana tez ve PDF yolunu ekle. Sohbette kısa 2-3 cümle tez özeti + PDF dosyasını paylaş."
+            "culture-file becerisiyle beş bağımsız hikâye seç. shared/culture_library.md üzerinden tekrarı ele. "
+            "Kaynakları ve görselleri doğrula, aynı haftanın sayı dizininde taslağı hazırla. PDF gönderme."
         ),
     },
     {
@@ -151,11 +145,9 @@ SPECS = (
         "time": "18:00",
         "weekly": 6,
         "instruction": (
-            "Hafta sonu editoryal kültür ve bilim monografı (Cumartesi 18:00). culture-file becerisi.\n"
-            "1. shared/user_profile.md, shared/tech_radar.md ve shared/culture_library.md dosyalarını oku; önceki konuları tekrarlama.\n"
-            "2. Tek bir güçlü konuyu 5 kademeli zincirle derinleştir: Coğrafya → Tarih → Teknoloji → Bilim → Psikoloji & Felsefe. Kitap adı ve alıntı uydurma.\n"
-            "3. Temiz, offline HTML dosyasını output/<YYYY-MM-DD>-<slug>/monograf.html olarak yaz ve bash ~/pi-gateway/scripts/pi/render-ultron-pdf.sh ile A4 PDF üret.\n"
-            "4. shared/culture_library.md dosyasına tarih, konu, 2 cümlelik ana tez ve PDF yolunu ekle. Sohbette kısa 2-3 cümle tez özeti + PDF dosyasını paylaş."
+            "culture-file becerisiyle haftanın doğrulanmış beş hikâyesini tek A4 sayısında yayımla. "
+            "Taslak eksikse dur. /usr/local/lib/pi-gateway/scripts/pi/render-ultron-pdf.sh kullan. "
+            "PDF kontrolünden sonra kütüphaneye kaydet. Aynı sayıyı ikinci kez gönderme."
         ),
     },
     {
@@ -166,7 +158,7 @@ SPECS = (
         "weekly": None,
         "instruction": (
             "__OWNER_NAME__'a gün sonu debottlenecking ve kapanış brifingi sun (21:45). day-plan becerisi.\n"
-            "1. shared/weekly_plan.md içindeki sabahki [ ] hedeflerden hangilerinin bittiğini değerlendir ve tamamlananları [x] işaretle.\n"
+            "1. shared/weekly_plan.md içindeki sabahki [ ] hedeflerden hangilerinin bittiğini değerlendir ve yalnızca kanıt veya kullanıcı teyidi varsa [x] işaretle.\n"
             "2. Aksayan işler varsa kök nedenini (sürtünme noktası / engel) net adlandır ve aşmak için somut tek hamle öner.\n"
             "3. Yarının planını tek net aksiyonla sadeleştir. Pazar ise haftalık sprint özetini kısaca an."
         ),
@@ -181,7 +173,7 @@ SPECS = (
             "Haftalık stratejik sprint planını oluştur (Pazar 20:00). day-plan becerisi.\n"
             "1. shared/user_profile.md ile tüm filo dosyalarını oku (career_pipeline, english_log, culture_library, tech_radar, system_health).\n"
             "2. Kariyer (Spider), İngilizce (Cipher), Kültür (Ultron) ve Sistem (Jarvis) alanlarında yeni haftanın somut kilometre taşlarını ve geçen haftadan taşan tek engeli belirle.\n"
-            "3. shared/weekly_plan.md dosyasını yeni hafta için yapılandırılmış sprint tablosuyla baştan yaz ve sohbette kısa özet ver."
+            "3. shared/weekly_plan.md dosyasına açık görevleri koruyarak yeni hafta başlığı ekle ve sohbette kısa özet ver."
         ),
     },
 )
@@ -243,7 +235,6 @@ def self_check() -> None:
             assert 0 <= s["weekly"] <= 6
             assert sched["kind"] == "weekly"
             assert next_weekly(s["time"], s["weekly"], now).endswith(".000Z")
-    # In-memory DB migration test: rename existing routine_id in place without UNIQUE collision
     con = sqlite3.connect(":memory:")
     con.executescript("""
         create table orchestration_events (sequence integer);
@@ -263,23 +254,11 @@ def self_check() -> None:
         aid = f"agent-{uuid.uuid5(NS, nm.lower())}"
         con.execute("insert into projection_agents values (?, ?)", (aid, json.dumps({"id": aid, "name": nm})))
     ids = agents(con)
-    spider_rid = str(uuid.uuid5(NS, "spider-scan"))
-    con.execute(
-        """insert into projection_agent_routines values
-           (?, ?, 'İlan taraması', 'old', 1, 'Europe/Istanbul', '2026-11-19T00:00:00.000Z',
-            '2026-11-19T00:00:00.000Z', 1, 'wait', 'run-once', 'chat')""",
-        (spider_rid, ids["Spider"]),
-    )
-    want = desired(now, ids)
-    apply(con, want, now)
-    assert not dirty(con, want), "DB still dirty after apply"
-    assert alert_ready(con, ids["Jarvis"])
     apply_alert(con, ids["Jarvis"], now)
     assert alert_ready(con, ids["Jarvis"])
-    active_n = con.execute("select count(*) from projection_agent_routines where active=1").fetchone()[0]
-    assert active_n == 10, f"expected 10 active routines, got {active_n}"
+    assert len(desired(now, ids)) == 10
     con.close()
-    print("[sync-fleet-routines] self-check OK (10 ordered routines + rename migration)")
+    print("[sync-fleet-routines] self-check OK (templates and isolated alert)")
 
 
 def agents(con: sqlite3.Connection) -> dict[str, str]:
@@ -288,6 +267,8 @@ def agents(con: sqlite3.Connection) -> dict[str, str]:
         agent = json.loads(blob)
         name = agent.get("name")
         if isinstance(name, str) and agent.get("id"):
+            if name == "Jarvis" and name in found:
+                raise SystemExit("Jarvis adı birden fazla ajana ait")
             found[name] = agent["id"]
     return found
 
@@ -385,30 +366,6 @@ def dirty(con: sqlite3.Connection, want: list[dict]) -> bool:
     return False
 
 
-def retire_legacy(con: sqlite3.Connection, stamp: str, seq: int) -> None:
-    qmarks = ",".join("?" * len(LEGACY_NAMES))
-    ids = [
-        row[0]
-        for row in con.execute(
-            f"select routine_id from projection_agent_routines where name in ({qmarks})",
-            LEGACY_NAMES,
-        )
-    ]
-    if not ids:
-        return
-    id_marks = ",".join("?" * len(ids))
-    con.execute(
-        f"""update projection_agent_routines
-            set active=0, updated_at=?, last_event_sequence=?
-            where routine_id in ({id_marks})""",
-        (stamp, seq, *ids),
-    )
-    con.execute(
-        f"delete from projection_routine_triggers where routine_id in ({id_marks})",
-        ids,
-    )
-
-
 def alert_ready(con: sqlite3.Connection, agent_id: str) -> bool:
     rows = con.execute("""
         SELECT r.routine_id, r.active, r.run_in, r.instruction, t.schedule_json
@@ -448,75 +405,13 @@ def apply_alert(con: sqlite3.Connection, agent_id: str, now: datetime) -> None:
               next_daily("00:00", now), stamp, stamp, seq))
 
 
-def apply(con: sqlite3.Connection, want: list[dict], now: datetime) -> None:
-    stamp = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    seq = con.execute("select coalesce(max(sequence),0) from orchestration_events").fetchone()[0]
-    retire_legacy(con, stamp, seq)
-    for item in want:
-        have = con.execute(
-            """select routine_id from projection_agent_routines
-               where (agent_id=? and name=?) or routine_id=?
-               limit 1""",
-            (item["agent_id"], item["name"], item["id"]),
-        ).fetchone()
-        routine_id = have[0] if have else item["id"]
-        if have:
-            con.execute(
-                """update projection_agent_routines
-                   set name=?, instruction=?, active=1, timezone=?, limit_policy='wait',
-                       missed_policy='run-once', run_in='chat', updated_at=?,
-                       last_event_sequence=?
-                   where routine_id=?""",
-                (item["name"], item["instruction"], TZ_NAME, stamp, seq, routine_id),
-            )
-            con.execute(
-                "delete from projection_routine_triggers where routine_id=?",
-                (routine_id,),
-            )
-        else:
-            con.execute(
-                """insert into projection_agent_routines (
-                     routine_id, agent_id, name, instruction, active, timezone,
-                     created_at, updated_at, last_event_sequence, limit_policy,
-                     missed_policy, run_in
-                   ) values (?, ?, ?, ?, 1, ?, ?, ?, ?, 'wait', 'run-once', 'chat')""",
-                (
-                    routine_id,
-                    item["agent_id"],
-                    item["name"],
-                    item["instruction"],
-                    TZ_NAME,
-                    stamp,
-                    stamp,
-                    seq,
-                ),
-            )
-        con.execute(
-            """insert into projection_routine_triggers (
-                 trigger_id, routine_id, schedule_json, next_run_at,
-                 created_at, updated_at, last_event_sequence
-               ) values (?, ?, ?, ?, ?, ?, ?)""",
-            (
-                str(uuid.uuid4()),
-                routine_id,
-                item["schedule_json"],
-                item["next_run_at"],
-                stamp,
-                stamp,
-                seq,
-            ),
-        )
-    apply_alert(con, agents(con)["Jarvis"], now)
-    con.commit()
-
-
 def main() -> None:
     mode = sys.argv[1] if len(sys.argv) > 1 else "--check"
     if mode == "--self-check":
         self_check()
         return
-    if mode not in ("--check", "--apply", "--check-alert", "--apply-alert"):
-        raise SystemExit("Usage: sync-fleet-routines.py --check|--apply|--check-alert|--apply-alert|--self-check")
+    if mode not in ("--check", "--check-alert", "--apply-alert"):
+        raise SystemExit("Usage: sync-fleet-routines.py --check|--check-alert|--apply-alert|--self-check")
     path = db_path()
     if not os.path.isfile(path):
         raise SystemExit(f"openbot db yok: {path}")
@@ -533,16 +428,11 @@ def main() -> None:
             sys.exit(10 if dirty(con, desired(now, ids)) else 0)
         if os.environ.get("OPENBOT_FLEET_SYNC_APPLY") != "1":
             raise SystemExit(
-                "UI rutinleri korunur. İlk kurulum veya bilinçli ezme: OPENBOT_FLEET_SYNC_APPLY=1"
+                "Heimdall kurulumu için: OPENBOT_FLEET_SYNC_APPLY=1"
             )
-        if mode == "--apply-alert":
-            with con:
-                apply_alert(con, ids["Jarvis"], now)
-            print("ok: Heimdall routine is paused and isolated")
-        else:
-            want = desired(now, ids)
-            apply(con, want, now)
-            print("ok", len(want))
+        with con:
+            apply_alert(con, ids["Jarvis"], now)
+        print("ok: Heimdall routine is paused and isolated")
     finally:
         con.close()
 

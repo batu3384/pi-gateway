@@ -122,7 +122,7 @@ class Transport:
             if ":" in line:
                 name, value = line.split(":", 1)
                 self.headers[name.strip()] = value.strip()
-        mode = os.environ.get("OPENBOT_ALERT_MODE", "message")
+        mode = os.environ.get("OPENBOT_ALERT_MODE", "routine")
         if mode not in ("message", "routine"):
             raise RuntimeError("unknown OpenBot alert mode")
         self.routine_id = None

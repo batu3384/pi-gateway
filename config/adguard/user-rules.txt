@@ -69,3 +69,9 @@
 # ColorOS appconf (not blanket heytap.com)
 @@||mdp-appconf-tr.heytapdl.com^
 @@||cloudconf-app-tr.heytapmobile.com^
+# Kariyer.net insan doğrulama kolektörleri (HaGeZi Pro++ tek host; geniş px-* değil)
+@@||collector-pxqzr3quy9.px-cloud.net^
+@@||collector-pxqzr3quy9.px-cdn.net^
+@@||collector-pxqzr3quy9.pxchk.net^
+@@||collector-pxqzr3quy9.px-client.net^
+@@||b.px-cdn.net^

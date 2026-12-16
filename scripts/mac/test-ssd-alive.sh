@@ -126,10 +126,7 @@ grep -q 'ssd_usb_discover_usb2_hub_ports' "$SSD_ALIVE" || die "USB2 hub son-care
 grep -q 'Hatirlanan port her zaman ilk' "$SSD_ALIVE" || die "ogrenilen port oncelik yok"
 grep -q 'ssd_usb_port_fail_record' "$SSD_ALIVE" || die "port fail kayit yok"
 grep -q 'ssd_usb_learn_live_port' "$HOTPLUG" || die "hotplug port ogrenme yok"
-grep -q 'ssd_usb_reset_lock_stale_clear' "$SSD_ALIVE" || die "stale lock clear yok"
-grep -q 'SSD_USB_RESET_LOCK_STALE_SEC' "$SSD_ALIVE" || die "LOCK_STALE_SEC yok"
-grep -q 'stat -c %Y' "$SSD_ALIVE" || die "Linux stat -c mtime yok"
-grep -q 'trap.*EXIT' "$SSD_ALIVE" || die "soft-reset EXIT trap yok"
+declare -F ssd_operation_lock >/dev/null || die "SSD kilidi yok"
 grep -q 'OnUnitInactiveSec=90s' "$PROJECT_DIR/host/systemd/pi-ssd-health.timer" \
   || die "ssd-health timer 90s degil"
 grep -q 'ssd_usb_disable_lpm' "$SSD_ALIVE" || die "LPM disable yok"
@@ -185,6 +182,24 @@ fi
 kill "$_lock_holder" 2>/dev/null || true
 wait "$_lock_holder" 2>/dev/null || true
 rmdir "$SSD_USB_RESET_LOCK_DIR" 2>/dev/null || true
+if command -v flock >/dev/null && [[ "$(uname)" == Linux ]]; then
+  (
+    ssd_fsck_in_progress() { return 1; }
+    ssd_mount_healthy() { return 1; }
+    _ssd_usb_soft_reset_body() { echo reset >>"$_lock_tmp/log"; }
+    _ssd_try_remount_locked() { echo remount >>"$_lock_tmp/log"; }
+    (
+      ssd_operation_lock || exit 1
+      if ssd_usb_soft_reset || ssd_try_remount; then exit 1; fi
+    ) || die "concurrent SSD operation"
+    ssd_usb_soft_reset
+    ssd_mount_healthy() { return 0; }
+    ssd_usb_soft_reset
+    [[ "$(cat "$_lock_tmp/log")" == reset ]] || die "unexpected USB action"
+  )
+  rm "$_lock_tmp/log"
+  rmdir "${SSD_USB_RESET_LOCK_DIR}.operations"
+fi
 unset SSD_USB_RESET_LOCK_DIR SSD_USB_RESET_LOCK_WAIT_SEC
 rmdir "$_lock_tmp"
 ok "soft-reset mkdir lock"
@@ -197,8 +212,8 @@ ok "storage_degraded no auto-clear"
 
 # Hotplug: degraded iken early-exit yok
 grep -q 'STORAGE_DEGRADED_FLAG' "$HOTPLUG" || die "hotplug degraded early-exit guard yok"
-grep -q 'SSD_HOTPLUG_REENTRY' "$HOTPLUG" || die "hotplug reentry korumasi yok"
-grep -q 'umount -l' "$HOTPLUG" || die "hotplug stale umount yok"
+[[ "$(grep -c 'ssd_usb_soft_reset' "$HOTPLUG")" == 1 ]] || die "hotplug repeated USB reset"
+! grep -q 'umount -l' "$HOTPLUG" || die "hotplug kilitsiz umount"
 grep -q 'ssd_ready_for_symlink\|ssd_mount_healthy' "$SYMLINK" || die "symlink stale-mount korumasi yok"
 grep -q 'ssd_under_voltage' "$SSD_HEALTH" || die "ssd-health undervolt helper kullanmiyor"
 if awk '/ssd_under_voltage/,/if storage_degraded/' "$SSD_HEALTH" | grep -q ssd_usb_disable_autosuspend; then
@@ -258,9 +273,13 @@ grep -q 'name: pi-gateway-ops' "$PROJECT_DIR/config/openbot/fleet/skills/pi-gate
   || die "pi-gateway-ops skill yok"
 grep -q 'Forgejo, Syncthing' "$PROJECT_DIR/config/openbot/fleet/skills/pi-gateway-ops/SKILL.md" \
   || die "pi-gateway-ops yok listesi eksik"
-grep -q 'heal-openbot-fleet.sh' "$PROJECT_DIR/scripts/pi/post-deploy-code.sh" \
-  || die "code deploy openbot heal yok"
-ok "openbot heal wired into code deploy"
+for hook in post-deploy-code.sh post-deploy.sh; do
+  if grep -Eq '(setup|heal|repair)-openbot-|sync-fleet-routines' "$PROJECT_DIR/scripts/pi/$hook"; then
+    die "$hook must not provision or heal operator-owned agents"
+  fi
+  grep -q 'verify-openbot-fleet.sh' "$PROJECT_DIR/scripts/pi/$hook" || die "$hook missing read-only verification"
+done
+ok "deploy preserves operator-owned agents"
 PANEL_PROTOCOL='' ENABLE_TLS=true LAN_DOMAIN=home PI_STATIC_IP=192.168.1.50 \
   python3 "$PROJECT_DIR/scripts/lib/panel-links.py" panels_json \
   | grep -q 'https://gateway.home' \
@@ -272,8 +291,6 @@ grep -q 'p/grafana' "$PROJECT_DIR/scripts/pi/setup-caddy-lan-ip.sh" \
   || die "caddy-lan-ip grafana path yok"
 grep -q 'p/grafana' "$PROJECT_DIR/scripts/pi/setup-tailscale-serve.sh" \
   || die "tailscale-serve grafana path yok"
-grep -q 'heal-openbot-fleet.sh' "$PROJECT_DIR/scripts/pi/post-deploy.sh" \
-  || die "post-deploy openbot heal yok"
 # ENV.md: single TELEGRAM_CHAT_ID row
 grep -q 'TELEGRAM_' "$PROJECT_DIR/docs/reference/environment.md" \
   && die "ENV.md still documents retired Telegram settings"

@@ -15,6 +15,7 @@ PG_SCRIPT_NAME="$(basename "$0")"
 source "${_PG_ENV_LIB:?}"
 read_remote_dotenv || { echo "[${PG_SCRIPT_NAME:-script}] HATA: .env dotenv parser hatasi" >&2; exit 1; }
 source "$SCRIPT_DIR/../lib/stack-health.sh"
+[[ ! -e "$SSD_FSCK_HOLD" ]] || { log "SSD bakım işareti var; otomatik işlem ertelendi"; exit 1; }
 ensure_runtime_dir 2>/dev/null || true
 if is_ssd_root_mode || ! needs_ssd_storage; then
   log "SSD data disk yok (ssd-root/native) — atlaniyor"
@@ -36,7 +37,6 @@ run_hotplug() {
 # Gozlem (health-check): USB reset yok — sahip pi-ssd-health.timer
 if [[ "$SSD_HEALTH_AUTO" != "true" ]]; then
   if ssd_mount_healthy; then
-    ssd_usb_reset_clear
     exit 0
   fi
   log "SSD sagliksiz; SSD_HEALTH_AUTO=false — aksiyon yok"
@@ -82,6 +82,10 @@ if ssd_mount_healthy; then
   if declare -F ssd_filesystem_needs_fsck >/dev/null 2>&1 && ssd_filesystem_needs_fsck; then
     log "WARN: ext4 fsck gerekli — ssd-fsck.sh --run (veya SSD_FSCK_AUTO=true)"
     if [[ "${SSD_FSCK_AUTO:-false}" == "true" ]] && [[ -x "$SCRIPT_DIR/ssd-fsck.sh" ]]; then
+      if systemctl is-active --quiet pi-gateway-post-ssd-repair.service pi-gateway-backup.service; then
+        log "Yedek veya kurtarma devam ediyor; fsck ertelendi"
+        exit 0
+      fi
       log "SSD_FSCK_AUTO — fsck baslatiliyor"
       if REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/ssd-fsck.sh" --run; then
         exit 0
@@ -104,19 +108,7 @@ if ssd_block_present && ssd_try_remount; then
   log "HATA: hotplug restore exit $hp_rc"
   exit "$hp_rc"
 fi
-log "SSD sagliksiz — soft-reset"
-if ssd_usb_soft_reset && ssd_mount_healthy; then
-  log "soft-reset OK — hotplug restore"
-  ssd_usb_reset_clear
-  if run_hotplug; then
-    exit 0
-  else
-    hp_rc=$?
-  fi
-  log "HATA: hotplug restore exit $hp_rc"
-  exit "$hp_rc"
-fi
-log "soft-reset yetersiz — hotplug degraded yolu"
+log "SSD sağlıksız — USB kurtarmasını hotplug yönetecek"
 if run_hotplug; then
   hp_rc=0
 else
@@ -124,7 +116,7 @@ else
 fi
 if ssd_mount_healthy; then
   ssd_usb_reset_clear
-  exit 0
+  exit "$hp_rc"
 fi
 if storage_degraded; then
   if ssd_usb_bus_dropout; then

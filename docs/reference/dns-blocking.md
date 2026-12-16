@@ -336,8 +336,12 @@ ssh "$PI_USER@$PI_STATIC_IP" 'REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/
 ssh "$PI_USER@$PI_STATIC_IP" 'REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/apply-adguard-filters.sh'
 ```
 
-`post-deploy` runs `wait-adguard-dns` → `apply-adguard-dns` → `apply-adguard-filters`
-after every deploy.
+`configure-adguard.sh` waits for the configuration API (`--api-only`), applies
+DNS and filters, then checks the A response and the enabled filter count.
+Requiring working filters before the repair would prevent a fresh or degraded
+instance from recovering. The normal wait without flags remains strict.
+Use `make dns-test` from the LAN for separate A and AAAA blocking checks.
+An AAAA timeout is not a successful empty answer.
 
 ## After a reboot
 

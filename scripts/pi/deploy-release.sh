@@ -41,6 +41,11 @@ rollback() {
     src="${RELEASES}/${name}/"
   fi
   [[ -n "$src" && -d "$src" ]] || die "no snapshot to roll back to"
+  local hook="${src}scripts/pi/post-deploy-code.sh"
+  [[ -r "$hook" ]] || die "missing rollback hook"
+  if grep -Eq '(setup|heal|repair)-openbot-|sync-fleet-routines' "$hook"; then
+    die "legacy rollback hook can overwrite operator-managed agents"
+  fi
   log "rolling back to $(basename "$src")"
   # A legacy snapshot must not roll back the tool that enforces the secret boundary.
   rsync -a --delete --exclude=/scripts/pi/deploy-release.sh --exclude=/scripts/lib/deploy-rsync.filter \

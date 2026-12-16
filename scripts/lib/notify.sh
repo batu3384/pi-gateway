@@ -359,15 +359,16 @@ notify_send_with_transition() {
   local peek_rc=0
 
   notify_enabled || return 0
-  notify_send_lock_acquire || return 0
+  notify_send_lock_acquire || return 1
   notify_transition_peek "$key" "$new_state" || peek_rc=$?
   if (( peek_rc == 1 )); then
     notify_send_lock_release
     return 0
   fi
-  if ! notify_global_allow "$key"; then
+  # A previously announced failure needs exactly one closure, even at quota.
+  if [[ "$new_state" != ok ]] && ! notify_global_allow "$key"; then
     notify_send_lock_release
-    return 0
+    return 1
   fi
 
   local text
@@ -384,7 +385,7 @@ notify_send_with_transition() {
   if NOTIFY_KEY="$key" notify_send_message "$text" "$parse_mode"; then
     notify_transition_commit "$key" "$new_state"
     rm -f "${NOTIFY_STATE_DIR}/${key}.pending"
-    notify_global_commit
+    if [[ "$new_state" != ok ]]; then notify_global_commit; fi
   else
     rc=1
   fi

@@ -21,6 +21,7 @@ chmod +x "$SCRIPT_DIR/jarvis-send.sh" \
   "${SCRIPT_DIR}/../lib/openbot-paths.sh"
 
 envf="${REMOTE_DIR}/.env"
+bash "$SCRIPT_DIR/setup-openbot-jarvis-routines.sh"
 touch "$envf"
 for kv in \
   "OPENBOT_JARVIS_AUTOMATION=true" \
@@ -37,8 +38,6 @@ for kv in \
   fi
 done
 
-bash "$SCRIPT_DIR/setup-openbot-jarvis-routines.sh"
-
 if ! grep -q '^JARVIS_AGENT_ID=' "$envf"; then
   aid="$(OPENBOT_STATE_DIR="$OPENBOT_STATE_DIR" python3 - <<PY
 import json, os, sqlite3, sys
@@ -46,7 +45,7 @@ db = os.path.join(os.environ["OPENBOT_STATE_DIR"], "openbot.db")
 con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
 rows = [json.loads(b) for (b,) in con.execute("select agent_json from projection_agents")]
 match = [a for a in rows if a.get("name") == "Jarvis"]
-pick = match[0] if len(match) == 1 else (rows[0] if len(rows) == 1 else None)
+pick = match[0] if len(match) == 1 else None
 if not pick:
     sys.exit(1)
 print(pick["id"])

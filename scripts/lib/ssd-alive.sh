@@ -6,6 +6,7 @@
 SSD_MOUNT="${SSD_MOUNT:-/mnt/ssd}"
 SSD_LABEL="${SSD_LABEL:-pi-data}"
 SSD_FSCK_STATE_PATH="${SSD_FSCK_STATE_PATH:-/var/lib/pi-gateway/ssd-fsck-state.json}"
+SSD_FSCK_HOLD="${SSD_FSCK_STATE_PATH}.hold"
 # .disk-probe dizindir (setup-ssd-data); yazma probe ayri dosya
 SSD_PROBE_FILE="${SSD_PROBE_FILE:-${SSD_MOUNT}/.pi-gateway-io-probe}"
 SSD_PROBE_TIMEOUT_SEC="${SSD_PROBE_TIMEOUT_SEC:-3}"
@@ -43,8 +44,6 @@ SSD_USB_BUS_WIDE_CYCLE="${SSD_USB_BUS_WIDE_CYCLE:-true}"
 # Hatirlanan porttan sonra kac ekstra USB3 port (Pi4: platform usb2-port1..4)
 SSD_USB_PORT_SCAN_MAX="${SSD_USB_PORT_SCAN_MAX:-8}"
 SSD_USB_RESET_LOCK_WAIT_SEC="${SSD_USB_RESET_LOCK_WAIT_SEC:-45}"
-# Orphan lock (SIGTERM mid soft-reset) — must be < timer overlap window
-SSD_USB_RESET_LOCK_STALE_SEC="${SSD_USB_RESET_LOCK_STALE_SEC:-400}"
 # USB hala enumerate ama I/O olu: port cycle
 SSD_USB_CYCLE_ON_HANG="${SSD_USB_CYCLE_ON_HANG:-true}"
 # Port power'dan once usb-storage unbind/bind
@@ -69,23 +68,29 @@ _ssd_alive_root() {
   fi
 }
 
-_ssd_path_mtime() {
-  local p="$1"
-  stat -c %Y "$p" 2>/dev/null || stat -f %m "$p" 2>/dev/null || echo 0
+# Kernel ownership survives long operations and ends with the last open descriptor.
+ssd_operation_lock() {
+  local dir="${SSD_USB_RESET_LOCK_DIR}.operations"
+  [[ ! -e "$SSD_FSCK_HOLD" ]] || { echo "SSD maintenance hold" >&2; return 1; }
+  [[ ! -e "$SSD_USB_RESET_LOCK_DIR" ]] || { echo "Legacy SSD lock present" >&2; return 1; }
+  mkdir -m 755 -- "$dir" 2>/dev/null || [[ -d "$dir" && ! -L "$dir" ]] || return 1
+  exec {SSD_OPERATION_FD}<"$dir" || return 1
+  flock -w "${1:-0}" "$SSD_OPERATION_FD" || {
+    echo "[ssd-alive] SSD operation deferred: lock unavailable" >&2
+    return 1
+  }
+  [[ ! -e "$SSD_FSCK_HOLD" ]]
 }
 
-# SIGTERM mid soft-reset orphan lock — stale clear must run as root
-ssd_usb_reset_lock_stale_clear() {
-  local lockdir="${SSD_USB_RESET_LOCK_DIR:-/run/pi-gateway/ssd-usb-reset.lock}"
-  local stale="${SSD_USB_RESET_LOCK_STALE_SEC:-400}" mtime now
-  [[ -d "$lockdir" ]] || return 0
-  [[ "$stale" =~ ^[0-9]+$ ]] || stale=400
-  mtime="$(_ssd_path_mtime "$lockdir")"
-  now="$(date +%s)"
-  if [[ "$mtime" =~ ^[0-9]+$ ]] && (( now - mtime > stale )); then
-    echo "[ssd-alive] stale reset lock (${stale}s) — siliniyor" >&2
-    _ssd_alive_root rmdir "$lockdir" 2>/dev/null || true
-  fi
+# Backups must exclude offline repair, but never prevent recovery of a lost disk.
+ssd_maintenance_lock() {
+  local dir="${SSD_USB_RESET_LOCK_DIR}.maintenance"
+  mkdir -m 755 -- "$dir" 2>/dev/null || [[ -d "$dir" && ! -L "$dir" ]] || return 1
+  exec {SSD_MAINTENANCE_FD}<"$dir" || return 1
+  flock -n "$SSD_MAINTENANCE_FD" || {
+    echo "[ssd-alive] Backup or filesystem maintenance in progress" >&2
+    return 1
+  }
 }
 
 # PCI BDF: 0000:01:00.0 — bash -c injection engeli
@@ -161,6 +166,7 @@ ssd_block_present() {
 
 # mountpoint + kisa yazma probe — timeout = stale/hung mount
 ssd_mount_healthy() {
+  [[ ! -e "$SSD_FSCK_HOLD" ]] || return 1
   mountpoint -q "$SSD_MOUNT" 2>/dev/null || return 1
   local probe
   # Once user-writable data agaci (sudo zorunlu olmasin)
@@ -868,7 +874,7 @@ _ssd_usb_soft_reset_body() {
 
   if ssd_find_usb_sysfs >/dev/null 2>&1 && ! ssd_mount_healthy; then
     ssd_usb_storage_rebind || true
-    ssd_try_remount || true
+    _ssd_try_remount_locked || true
     ssd_mount_healthy && return 0
   fi
 
@@ -913,7 +919,7 @@ _ssd_usb_soft_reset_body() {
       _ssd_alive_root partprobe "$(echo "$disk" | sed -E 's/p?[0-9]+$//')" 2>/dev/null || true
     fi
   fi
-  ssd_try_remount || true
+  _ssd_try_remount_locked || true
   if ssd_mount_healthy; then
     return 0
   fi
@@ -940,57 +946,20 @@ ssd_usb_soft_reset() {
     return 1
   fi
   (
-    local lockdir="${SSD_USB_RESET_LOCK_DIR:-/run/pi-gateway/ssd-usb-reset.lock}"
-    local lock_owned=0 rc mtime now parent waited=0
-    local max_wait="${SSD_USB_RESET_LOCK_WAIT_SEC:-45}"
-    local stale="${SSD_USB_RESET_LOCK_STALE_SEC:-400}"
-    parent="$(dirname "$lockdir")"
-    if [[ "${EUID}" -eq 0 ]]; then
-      mkdir -p "$parent" 2>/dev/null || true
-    fi
-    [[ "$max_wait" =~ ^[0-9]+$ ]] || max_wait=45
-    [[ "$stale" =~ ^[0-9]+$ ]] || stale=400
-    ssd_usb_reset_lock_stale_clear
-    trap 'if [[ "${lock_owned:-0}" == "1" ]]; then rmdir "$lockdir" 2>/dev/null || _ssd_alive_root rmdir "$lockdir" 2>/dev/null || true; fi' EXIT
-    if [[ -d "$parent" && -w "$parent" ]]; then
-      while true; do
-        ssd_usb_reset_lock_stale_clear
-        if [[ -d "$lockdir" ]]; then
-          mtime="$(_ssd_path_mtime "$lockdir")"
-          now="$(date +%s)"
-          if [[ "$mtime" =~ ^[0-9]+$ ]] && (( now - mtime > stale )); then
-            echo "[ssd-alive] stale reset lock (${stale}s) — siliniyor" >&2
-            _ssd_alive_root rmdir "$lockdir" 2>/dev/null || true
-          fi
-        fi
-        if mkdir "$lockdir" 2>/dev/null; then
-          lock_owned=1
-          break
-        fi
-        if [[ -d "$lockdir" ]]; then
-          # Canli kilit zorla silinmez: iki aktor ayni USB'yi resetler (stale=${stale}s yeter)
-          if (( waited >= max_wait )); then
-            echo "[ssd-alive] soft-reset kilit alinamadi (${max_wait}s) — baska reset suruyor" >&2
-            return 1
-          fi
-          sleep 1
-          waited=$((waited + 1))
-          continue
-        fi
-        break
-      done
-    fi
+    ssd_operation_lock "$SSD_USB_RESET_LOCK_WAIT_SEC" || return 1
+    ssd_fsck_in_progress && return 1
+    ssd_mount_healthy && return 0
     _ssd_usb_soft_reset_body
-    rc=$?
-    if [[ "$lock_owned" == "1" ]]; then
-      rmdir "$lockdir" 2>/dev/null || _ssd_alive_root rmdir "$lockdir" 2>/dev/null || true
-      lock_owned=0
-    fi
-    return "$rc"
   )
 }
 
 ssd_try_remount() {
+  ssd_mount_healthy && return 0
+  ssd_fsck_in_progress && return 1
+  ( ssd_operation_lock && _ssd_try_remount_locked )
+}
+
+_ssd_try_remount_locked() {
   if ssd_mount_healthy; then
     return 0
   fi

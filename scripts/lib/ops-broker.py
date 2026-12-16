@@ -28,7 +28,7 @@ READ_SCRIPTS = {
     "snapshot": ["jarvis-snapshot.sh"],
     "brief": ["jarvis-health-brief.sh"],
 }
-REPORTS = {"dns", "ssd", "backup"}
+REPORTS = {"dns", "ssd", "backup", "adguard", "turns"}
 ACTION_SCRIPTS = {
     "recover-stack": ["recover-stack.sh"],
     "restart-monitoring": ["restart-monitoring-stack.sh"],
@@ -36,7 +36,7 @@ ACTION_SCRIPTS = {
 }
 HELP = """pi-gateway-ops commands:
   status | snapshot | brief          read-only status cards
-  report dns|ssd|backup              read-only reports
+  report dns|ssd|backup|adguard|turns read-only reports
   ps                                 container states
   logs <container> [lines<=300]      container logs
   journal <unit> [lines<=300]        pi-gateway/openbot unit journal
@@ -123,7 +123,7 @@ def main() -> int:
             return respond(HELP, 0)
         argv, is_action = plan(tokens)
     except (UnicodeDecodeError, ValueError, subprocess.SubprocessError) as exc:
-        print(f"pi-gateway-ops: rejected {raw[:80]!r}: {exc}", file=sys.stderr)
+        print(f"pi-gateway-ops: rejected: {exc}", file=sys.stderr)
         return respond(f"rejected: {exc}\n\n{HELP}", 2)
     lock = None
     if is_action:

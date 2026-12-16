@@ -101,6 +101,15 @@ notify_global_commit
 notify_global_commit
 notify_global_allow "health-optional" && fail "saatlik tavan asilmali"
 notify_global_allow "health-dns" || fail "kritik kanal tavan disi"
+sent=""
+notify_send_message() { sent+="$1"; }
+notify_transition_commit "container-restart-queue" fail
+notify_send_with_transition "container-restart-queue" ok "recovered" || fail "quota lost recovery"
+notify_send_with_transition "container-restart-queue" ok "duplicate" || fail "repeated recovery"
+[[ "$sent" == '<b>recovered</b>' ]] || fail "recovery not queued exactly once"
+notify_send_with_transition "other-queue" fail "blocked" && fail "capped failure reported as delivered"
+[[ ! -e "$NOTIFY_STATE_DIR/other-queue.state" ]] || fail "capped state committed"
+unset -f notify_send_message
 NOTIFY_GLOBAL_MAX_HOUR=0
 ok "saatlik tavan"
 

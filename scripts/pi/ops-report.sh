@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Telegram ops — /dns /ssd /backup /recover [/recover onay]
+# OpenBot operational reports and confirmed recovery.
 set -euo pipefail
 REMOTE_DIR="${REMOTE_DIR:-/home/${USER}/pi-gateway}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,9 +22,9 @@ source "$SCRIPT_DIR/../lib/notify.sh"
 log() { echo "[ops-report] $*"; }
 
 if [[ "$STDOUT_MODE" -eq 0 ]]; then
-  notify_enabled || { log "TELEGRAM eksik"; exit 1; }
+  notify_enabled || { log "OpenBot bildirimi kapalı"; exit 1; }
 fi
-[[ -n "$CMD" ]] || { log "Kullanim: $0 [--stdout] dns|ssd|backup|recover [onay]"; exit 1; }
+[[ -n "$CMD" ]] || { log "Kullanim: $0 [--stdout] dns|ssd|backup|adguard|turns|recover [onay]"; exit 1; }
 
 _send() {
   local text="$1"
@@ -38,6 +38,39 @@ PY
     return 0
   fi
   notify_send_message "$text" "HTML"
+}
+
+_cmd_adguard() {
+  source "$SCRIPT_DIR/../lib/unbound-dnssec.sh"
+  local dns="doğrulanamadı" config="bilinmiyor" panel
+  panel="$(notify_panel_url dns)" || return 1
+  if dns_positive_a_ok "${PI_STATIC_IP:-127.0.0.1}" 53 2; then dns="A yanıtı doğrulandı"; fi
+  if systemctl is-failed --quiet pi-gateway-adguard-config.service; then
+    config="başarısız"
+  elif systemctl is-active --quiet pi-gateway-adguard-config.service; then
+    config="aktif"
+  fi
+  printf 'AdGuard: %s\nDNS: %s\nYapılandırma görevi: %s\n' "$panel" "$dns" "$config"
+  echo "Parola sohbetten okunmaz. Kayıtlı giriş için cihazındaki parola yöneticisini kullan."
+}
+
+_cmd_turns() {
+  source "$SCRIPT_DIR/../lib/openbot-paths.sh"
+  python3 -B - "$(openbot_db_path)" <<'PY'
+import sqlite3, sys
+from pathlib import Path
+
+db = sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True, timeout=3)
+rows = db.execute("""
+    SELECT status, count(*) FROM projection_turns
+    WHERE datetime(started_at) >= datetime('now','-7 days')
+    GROUP BY status
+""")
+counts = dict(rows)
+db.close()
+print("Son 7 günde başlayan turlar: " + ", ".join(
+    f"{key}={counts.get(key, 0)}" for key in ("completed", "failed", "interrupted", "running")))
+PY
 }
 
 _cmd_dns() {
@@ -213,7 +246,7 @@ _cmd_recover() {
     fi
     _send "<b>🛠️ SSD Kurtarma</b>
 
-Docker geçici olarak durdurulur, dosya sistemi / restic onarımı ve yedek doğrulaması çalıştırılır.
+Depolama ve Docker kurtarması servisleri kesintiye uğratabilir. Restic etkinse budama yapılmadan yedek alınır. Bu işlem geri yükleme testi değildir.
 
 Onay için <b>60 sn</b> içinde gönderin: <code>/recover onay</code>"
     return 0
@@ -260,7 +293,7 @@ Kurtarma şu an çalışıyor."
       bash "${REMOTE_DIR}/scripts/pi/recover-stack.sh" >/dev/null 2>&1 || rc=1
     fi
   fi
-  if REPAIR_DEFER_OPENBOT_RESTART=true bash "$repair" >/dev/null 2>&1 && [[ "$rc" -eq 0 ]]; then
+  if [[ "$rc" -eq 0 ]] && bash "$repair" >/dev/null 2>&1; then
     _send $'<b>SSD kurtarma</b>\n\n✅ Tamamlandı.'
     _recover_unlock
     return 0
@@ -271,6 +304,9 @@ Kurtarma şu an çalışıyor."
 }
 
 case "$CMD" in
+  adguard|turns)
+    report="$("_cmd_$CMD")" || { log "Rapor alınamadı: $CMD"; exit 1; }
+    _send "$report" ;;
   dns) _send "$(_cmd_dns)" ;;
   ssd) _send "$(_cmd_ssd)" ;;
   backup) _send "$(_cmd_backup)" ;;

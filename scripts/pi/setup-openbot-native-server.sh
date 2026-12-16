@@ -21,7 +21,7 @@ if ! command -v openbot >/dev/null 2>&1; then
   # Download completely before running: a truncated pipe must never execute half a script.
   _installer="$(mktemp)"
   curl -fsSL --retry 3 --max-time 120 -o "$_installer" "$INSTALL_URL"
-  head -1 "$_installer" | grep -q '^#!' || { log "HATA: OpenBot installer is not a script"; rm -f "$_installer"; exit 1; }
+  [[ "$(head -1 "$_installer")" == '#!'* ]] || { log "HATA: OpenBot installer is not a script"; rm -f "$_installer"; exit 1; }
   log "OpenBot installer sha256 $(sha256sum "$_installer" | cut -c1-16)…"
   sudo bash "$_installer" --user "$OPENBOT_USER" --display-size "$OPENBOT_DISPLAY_SIZE"
   rm -f "$_installer"
@@ -31,14 +31,20 @@ fi
 
 sudo mkdir -p "/etc/systemd/system/openbot.service.d"
 # 4GB Pi: DNS yığını her zaman öncelikli (OOMScoreAdjust=300; upstream -500'ü ez).
-# MemoryMax=2200M OpenBot'un kendi host_memory_low (~1 GiB boşluk) eşiğini geçer, MemoryHigh=1800M yumuşak sınırlar.
-sudo tee /etc/systemd/system/openbot.service.d/pi-gateway.conf >/dev/null <<EOF
+# Tek kaynak: host/systemd/openbot.service.d/pi-gateway.conf
+_mem_src="${REMOTE_DIR}/host/systemd/openbot.service.d/pi-gateway.conf"
+if [[ -f "$_mem_src" ]]; then
+  sudo install -o root -g root -m 644 "$_mem_src" /etc/systemd/system/openbot.service.d/pi-gateway.conf
+else
+  sudo tee /etc/systemd/system/openbot.service.d/pi-gateway.conf >/dev/null <<EOF
 [Service]
-MemoryHigh=1800M
-MemoryMax=2200M
-MemorySwapMax=1024M
+MemoryHigh=2300M
+MemoryMax=2600M
+MemorySwapMax=768M
 OOMScoreAdjust=300
 EOF
+fi
+unset _mem_src
 # Saatlik otomatik güncelleme provider-runtimes sürüm uyumsuzluğu yaratabilir — kontrollü güncelleme kullan.
 sudo systemctl disable --now openbot-update.timer 2>/dev/null || true
 sudo systemctl daemon-reload
@@ -91,16 +97,10 @@ sudo systemctl enable --now openbot.service
 sleep 8
 sudo openbot status 2>/dev/null | head -20 || true
 
-if [[ -f "${OPENBOT_ZAI_ENV:-/mnt/ssd/openbot/zai.env}" ]]; then
-  REMOTE_DIR="$REMOTE_DIR" bash "${SCRIPT_DIR}/setup-openbot-zai-jarvis.sh" \
-    || log "WARN: Jarvis model setup skipped (run after openbot login + setup-openbot-fleet.sh)"
-fi
 REMOTE_DIR="$REMOTE_DIR" bash "${SCRIPT_DIR}/setup-openbot-jarvis-automation.sh" \
   || log "WARN: jarvis automation atlandı (setup-openbot-fleet.sh sonrası tekrarlayın)"
-REMOTE_DIR="$REMOTE_DIR" bash "${SCRIPT_DIR}/repair-openbot-provider-runtimes.sh" \
-  || log "WARN: provider-runtimes onarımı atlandı"
 
-if command -v openbot >/dev/null && sudo openbot status 2>/dev/null | grep -q '^Account:.*@'; then
+if command -v openbot >/dev/null && grep -q '^Account:.*@' < <(sudo openbot status 2>/dev/null); then
   sudo openbot name "$OPENBOT_SERVER_NAME" 2>/dev/null || true
 fi
 log "Giriş yoksa: sudo openbot login  (veya uygulamadan claim ile yeniden kur)"

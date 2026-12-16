@@ -81,6 +81,7 @@ _fsck_try_restore_stack() {
   run_root systemctl start containerd docker 2>/dev/null || true
   sleep 4
   if SKIP_RECOVER_LOCK=true REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/recover-readonly-root.sh"; then
+    resume_openbot_after_storage || return 1
     return 0
   fi
   if [[ "${EUID}" -eq 0 && -x "$SCRIPT_DIR/repair-post-ssd-recovery.sh" ]]; then
@@ -91,6 +92,7 @@ _fsck_try_restore_stack() {
   fi
   REMOTE_DIR="$REMOTE_DIR" bash "$post_repair" || true
   if SKIP_RECOVER_LOCK=true REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/recover-readonly-root.sh"; then
+    resume_openbot_after_storage || return 1
     return 0
   fi
   return 1
@@ -167,8 +169,7 @@ fi
 dev="$(ssd_block_dev)"
 dev="${dev//$'\n'/}"
 dev="${dev%%$'\r'*}"
-[[ -n "$dev" ]] || _fsck_abort "/mnt/ssd block device bulunamadi"
-[[ -b "$dev" ]] || _fsck_abort "gecersiz device $dev"
+[[ -b "$dev" ]] || { log "HATA: geçerli SSD bulunamadı"; exit 1; }
 
 if ! recover_lock_acquire; then
   log "HATA: kurtarma kilidi alinamadi"
@@ -177,6 +178,11 @@ fi
 trap '_fsck_release' EXIT
 
 ensure_runtime_dir
+ssd_maintenance_lock || exit 1
+ssd_operation_lock || exit 1
+[[ "$(ssd_block_dev)" == "$dev" ]] || { log "SSD değişti; işlem iptal"; exit 1; }
+uuid="$(findmnt -n -o UUID --target "${SSD_MOUNT:-/mnt/ssd}")"
+[[ -n "$uuid" ]] || { log "SSD UUID okunamadı"; exit 1; }
 run_root mkdir -p "$(dirname "$LOCK")"
 run_root touch "$LOCK"
 if [[ "${EUID}" -ne 0 ]]; then
@@ -193,23 +199,31 @@ fi
 FSCK_LOCK_HELD=true
 
 log "fsck basliyor: $dev"
+stop_openbot_for_storage || { log "OpenBot stop failed"; exit 1; }
 set_storage_degraded
 if [[ -d "${REMOTE_DIR}/compose" ]]; then
-  (cd "${REMOTE_DIR}/compose" && docker compose --env-file ../.env stop) 2>/dev/null \
+  (cd "${REMOTE_DIR}/compose" && docker compose --env-file ../.env --profile monitoring --profile netalert stop) 2>/dev/null \
     || log "WARN: compose stop"
 fi
+_running_ids="$(docker ps -q 2>/dev/null || true)"
+if [[ -n "$_running_ids" ]]; then
+  # shellcheck disable=SC2086
+  docker stop $_running_ids >/dev/null 2>&1 || log "WARN: docker stop remaining containers"
+fi
+unset _running_ids
 run_root systemctl stop docker docker.socket containerd 2>/dev/null || true
 for _ in $(seq 1 20); do
-  systemctl is-active docker containerd 2>/dev/null | grep -qE '^(active|activating)$' || break
+  grep -qE '^(active|activating)$' < <(systemctl is-active docker containerd 2>/dev/null) || break
   sleep 1
 done
-if systemctl is-active docker containerd 2>/dev/null | grep -qE '^(active|activating)$'; then
+if grep -qE '^(active|activating)$' < <(systemctl is-active docker containerd 2>/dev/null); then
   _fsck_abort "docker/containerd durmadi"
 fi
 sleep 2
 if mountpoint -q "${SSD_MOUNT:-/mnt/ssd}" 2>/dev/null; then
-  run_root fuser -km "${SSD_MOUNT:-/mnt/ssd}" 2>/dev/null || true
-  sleep 2
+  if run_root fuser -m "${SSD_MOUNT:-/mnt/ssd}" >/dev/null 2>&1; then
+    _fsck_abort "SSD hâlâ kullanımda; süreçler sonlandırılmadı"
+  fi
   run_root systemctl stop mnt-ssd.mount 2>/dev/null || true
   run_root umount "${SSD_MOUNT:-/mnt/ssd}" 2>/dev/null || true
   for _ in $(seq 1 30); do
@@ -222,15 +236,23 @@ if mountpoint -q "${SSD_MOUNT:-/mnt/ssd}" 2>/dev/null \
   || grep -qE "^${dev}[[:space:]]" /proc/mounts 2>/dev/null; then
   _fsck_abort "/mnt/ssd veya $dev hala mount (umount -l olmadan guvenli iptal)"
 fi
+mkdir -- "$SSD_FSCK_HOLD" || { log "SSD bakım işareti oluşturulamadı"; exit 1; }
+if [[ "$(run_root blkid -p -s UUID -o value "$dev")" != "$uuid" ]]; then
+  log "SSD UUID değişti; onarım ve otomatik başlatma iptal"
+  exit 1
+fi
 rc=0
 run_root e2fsck -f -y "$dev" || rc=$?
-if (( (rc & ~3) != 0 )); then
-  run_root mount "${SSD_MOUNT:-/mnt/ssd}" 2>/dev/null || run_root systemctl start mnt-ssd.mount 2>/dev/null || true
-  _fsck_abort "e2fsck exit $rc"
+if (( rc != 0 && rc != 1 )); then
+  log "HATA: e2fsck exit $rc; otomatik mount ve servis başlatma iptal, operatör kontrolü gerekli"
+  exit 1
 fi
 run_root mount "${SSD_MOUNT:-/mnt/ssd}" 2>/dev/null \
   || run_root systemctl start mnt-ssd.mount 2>/dev/null \
-  || _fsck_abort "mount basarisiz"
+  || { log "Mount başarısız; bakım işareti korundu"; exit 1; }
+[[ "$(findmnt -n -o UUID --mountpoint "${SSD_MOUNT:-/mnt/ssd}")" == "$uuid" ]] \
+  || { log "Mount sonrası UUID uyuşmuyor"; exit 1; }
+rmdir -- "$SSD_FSCK_HOLD"
 if ! ssd_mount_healthy; then
   _fsck_abort "mount sonrasi yazma probe fail"
 fi

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # z.ai Coding Plan (Hermes Agent ACP) + Jarvis model zai:glm-5.3 — native OpenBot.
 set -euo pipefail
+[[ "${1:-}" == "--configure-jarvis-zai" ]] || {
+  echo "Explicit provider migration required: --configure-jarvis-zai" >&2
+  exit 2
+}
 REMOTE_DIR="${REMOTE_DIR:-/home/${USER}/pi-gateway}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/env-file.sh

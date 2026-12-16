@@ -9,6 +9,7 @@ PG_SCRIPT_NAME="$(basename "$0")"
 source "${_PG_ENV_LIB:?}"
 read_remote_dotenv || { echo "[${PG_SCRIPT_NAME:-script}] HATA: .env dotenv parser hatasi" >&2; exit 1; }
 source "$SCRIPT_DIR/../lib/adguard-api.sh"
+source "$SCRIPT_DIR/../lib/unbound-dnssec.sh"
 AGH_ADMIN_USER="${AGH_ADMIN_USER:-admin}"
 AGH_ADMIN_PASSWORD="${AGH_ADMIN_PASSWORD:-}"
 ADGUARD_WEB_PORT="${ADGUARD_WEB_PORT:-8080}"
@@ -19,32 +20,40 @@ BASE="http://127.0.0.1:${ADGUARD_WEB_PORT}"
 COOKIE="$(mktemp)"
 trap 'rm -f "$COOKIE"' EXIT
 log() { echo "[wait-adguard] $*"; }
-api_rules() {
-  curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/filtering/status" 2>/dev/null | python3 -c "
-import json,sys
-d=json.load(sys.stdin)
-print(sum((f.get('rules_count') or 0) for f in d.get('filters',[])))
-" 2>/dev/null || echo 0
-}
-if [[ -n "$AGH_ADMIN_PASSWORD" ]]; then
-  agh_login "$BASE" "$COOKIE" "$AGH_ADMIN_USER" "$AGH_ADMIN_PASSWORD" 5 || {
-    log "HATA: AdGuard API login basarisiz (filtre durumu okunamaz)"
-    exit 1
-  }
-fi
+[[ $# == 0 || ( $# == 1 && "$1" == --api-only ) ]] || exit 2
+[[ "$MAX_WAIT_SEC" =~ ^[1-9][0-9]*$ && "$MIN_FILTER_RULES" =~ ^[0-9]+$ ]] || exit 2
+authenticated=false
 deadline=$((SECONDS + MAX_WAIT_SEC))
 while (( SECONDS < deadline )); do
-  if dig +time=1 +tries=1 @"${PI_STATIC_IP}" cloudflare.com A >/dev/null 2>&1; then
-    rules="$(api_rules)"
-    if [[ "${rules:-0}" -ge "${MIN_FILTER_RULES}" ]]; then
-      log "DNS hazir (kurallar=${rules})"
+  if ! curl -fsS --max-time 2 -o /dev/null "${BASE}/"; then
+    log "AdGuard API bekleniyor..."
+  elif [[ "$authenticated" == false && -n "$AGH_ADMIN_PASSWORD" ]]; then
+    if ! agh_login "$BASE" "$COOKIE" "$AGH_ADMIN_USER" "$AGH_ADMIN_PASSWORD" 1; then
+      log "HATA: AdGuard API login basarisiz"
+      exit 1
+    fi
+    authenticated=true
+    continue
+  elif [[ "${1:-}" == --api-only ]]; then
+    if agh_dns_info "$BASE" "$COOKIE" 2>/dev/null | python3 -c 'import json,sys; sys.exit(not isinstance(json.load(sys.stdin), dict))' 2>/dev/null; then
+      log "Yapılandırma API hazır; DNS ve filtreler henüz doğrulanmadı"
       exit 0
     fi
-    log "DNS acik; filtre=${rules:-0}/${MIN_FILTER_RULES} bekleniyor..."
+  elif dns_positive_a_ok "$PI_STATIC_IP" 53 1; then
+    if ! rules="$(agh_enabled_rules "$BASE" "$COOKIE")"; then
+      log "Filtre durumu okunamadı veya filtreleme kapalı"
+    elif [[ "$rules" -ge "$MIN_FILTER_RULES" ]]; then
+      log "DNS hazir (kurallar=${rules})"
+      exit 0
+    else
+      log "DNS acik; filtre=${rules}/${MIN_FILTER_RULES} bekleniyor..."
+    fi
   else
     log "DNS port 53 bekleniyor..."
   fi
-  sleep 3
+  remaining=$((deadline - SECONDS))
+  if (( remaining <= 0 )); then break; fi
+  sleep "$((remaining < 3 ? remaining : 3))"
 done
 log "HATA: AdGuard DNS ${MAX_WAIT_SEC}s icinde hazir olmadi"
 exit 1

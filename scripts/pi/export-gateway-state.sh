@@ -53,6 +53,13 @@ if declare -F ssd_mount_healthy >/dev/null 2>&1; then
 elif mountpoint -q /mnt/ssd 2>/dev/null; then
   ssd_ok=1
 fi
+ssd_fs_errors=0
+_ssd_dev_base="$(findmnt -n -o SOURCE /mnt/ssd 2>/dev/null | head -n1 | sed 's|^/dev/||' || true)"
+if [[ -n "$_ssd_dev_base" && -r "/sys/fs/ext4/${_ssd_dev_base}/errors_count" ]]; then
+  _raw_fs_err="$(tr -d '[:space:]' <"/sys/fs/ext4/${_ssd_dev_base}/errors_count" 2>/dev/null || echo 0)"
+  [[ "$_raw_fs_err" =~ ^[0-9]+$ ]] && ssd_fs_errors="$_raw_fs_err"
+fi
+unset _ssd_dev_base _raw_fs_err
 docker_ssd=0
 if [[ "${ENABLE_DOCKER_SSD:-false}" == "true" ]] && docker_ssd_root_ok; then
   docker_ssd=1
@@ -84,6 +91,9 @@ pi_gateway_storage_degraded ${degraded}
 # HELP pi_gateway_ssd_mount_healthy 1 when SSD mount passes write probe
 # TYPE pi_gateway_ssd_mount_healthy gauge
 pi_gateway_ssd_mount_healthy ${ssd_ok}
+# HELP pi_gateway_ssd_ext4_errors Superblock ext4 error count on SSD mount
+# TYPE pi_gateway_ssd_ext4_errors gauge
+pi_gateway_ssd_ext4_errors ${ssd_fs_errors}
 # HELP pi_gateway_docker_root_on_ssd 1 when Docker data-root matches DOCKER_SSD_ROOT
 # TYPE pi_gateway_docker_root_on_ssd gauge
 pi_gateway_docker_root_on_ssd ${docker_ssd}
@@ -236,7 +246,7 @@ fi
 json_tmp="$(mktemp)"
 python3 - "$json_tmp" "$STATE_JSON" "$ts" "$degraded" "$ssd_ok" "$docker_ssd" "${root_pct:-}" "${ssd_pct:-}" \
   "$offsite_age" "$drill_age" "$offsite_copy_age" "$probe_json" "$COVERAGE_STATE_PATH" "$COVERAGE_MAX_AGE_SEC" \
-  "$rdnss_configured" "$drill_failed" "$containerd_ssd" "$METRICS_DIR" <<'PY'
+  "$rdnss_configured" "$drill_failed" "$containerd_ssd" "$METRICS_DIR" "$ssd_fs_errors" <<'PY'
 import json, sys
 import time
 from datetime import datetime
@@ -277,6 +287,7 @@ data = {
     "ts": sys.argv[3],
     "storage_degraded": int(sys.argv[4]),
     "ssd_mount_healthy": int(sys.argv[5]),
+    "ssd_fs_errors": int(sys.argv[19]) if len(sys.argv) > 19 else 0,
     "docker_root_on_ssd": int(sys.argv[6]),
     "containerd_on_ssd": int(sys.argv[17]),
     "root_usage_pct": int(sys.argv[7] or 0),

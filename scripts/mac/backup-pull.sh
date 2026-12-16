@@ -25,39 +25,48 @@ log() { echo "[backup-pull] $*"; }
 [[ "${ENABLE_RESTIC:-true}" == "true" ]] || { log "atlandi (ENABLE_RESTIC=false)"; exit 0; }
 [[ -n "${RESTIC_PASSWORD:-}" ]] || die "RESTIC_PASSWORD .env icinde bos"
 
-mkdir -p "$LOCAL_DEST/restic" "$LOCAL_DEST/config-snapshots"
+umask 077
+mkdir -p "$LOCAL_DEST/config-snapshots"
+lock="$LOCAL_DEST/.pull-lock"
+mkdir "$lock" || die "Backup pull already running or interrupted; inspect .pull-lock"
+trap 'rmdir "$lock"' EXIT
 
 repo_snapshot_meta() {
   local repo="$1"
-  [[ -d "$repo" ]] || { echo "0  "; return 0; }
+  if [[ ! -e "$repo" && ! -L "$repo" ]]; then echo 0; return 0; fi
+  [[ -d "$repo" && ! -L "$repo" ]] || return 1
+  local first_entry
+  first_entry="$(find "$repo" -mindepth 1 -print -quit)" || return 1
+  if [[ -z "$first_entry" ]]; then echo 0; return 0; fi
   local out cfg_id=""
   if command -v restic >/dev/null 2>&1; then
     out="$(run_with_timeout 120 env RESTIC_PASSWORD="$RESTIC_PASSWORD" \
-      restic -r "$repo" --no-lock snapshots --json 2>/dev/null)" || { echo "0  "; return 0; }
+      restic -r "$repo" --no-lock snapshots --json 2>/dev/null)" || return 1
     cfg_id="$(run_with_timeout 30 env RESTIC_PASSWORD="$RESTIC_PASSWORD" \
       restic -r "$repo" --no-lock cat config 2>/dev/null | python3 -c 'import sys,json; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)"
   elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     out="$(run_with_timeout 120 docker run --rm --network none \
       -e RESTIC_PASSWORD \
       -v "${repo}:/repo:ro" \
-      "$RESTIC_IMAGE" -r "local:/repo" --no-lock snapshots --json 2>/dev/null)" || { echo "0  "; return 0; }
+      "$RESTIC_IMAGE" -r "local:/repo" --no-lock snapshots --json 2>/dev/null)" || return 1
     cfg_id="$(run_with_timeout 30 docker run --rm --network none \
       -e RESTIC_PASSWORD \
       -v "${repo}:/repo:ro" \
       "$RESTIC_IMAGE" -r "local:/repo" --no-lock cat config 2>/dev/null | python3 -c 'import sys,json; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)"
   else
-    echo "0  "
-    return 0
+    return 1
   fi
-  SNAP_JSON="$out" python3 - "$cfg_id" <<'PY' 2>/dev/null || echo "0  "
+  SNAP_JSON="$out" python3 - "$cfg_id" <<'PY'
+from datetime import datetime, timezone
 import json, os, sys
 cfg_id = sys.argv[1]
-d = json.loads(os.environ.get("SNAP_JSON") or "[]")
-if not isinstance(d, list) or not d:
-    print(f"0  {cfg_id}")
-else:
-    latest = max((str(s.get("time") or "") for s in d), default="")
-    print(f"{len(d)} {latest} {cfg_id}")
+d = json.loads(os.environ["SNAP_JSON"])
+if not cfg_id or not isinstance(d, list) or not d:
+    sys.exit("Missing repository identity or snapshots")
+times = [datetime.fromisoformat(s["time"].replace("Z", "+00:00")) for s in d]
+if any(t.tzinfo is None for t in times):
+    sys.exit("Snapshot has no UTC offset")
+print(len(d), max(times).astimezone(timezone.utc).isoformat(timespec="microseconds"), cfg_id)
 PY
 }
 
@@ -96,10 +105,10 @@ if ssh "${SSH_OPTS[@]}" "$PI_USER@$PI_HOST" \
 fi
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
-stage_root="$LOCAL_DEST/.restic-stage.$$"
+stage_root="$(mktemp -d "$LOCAL_DEST/.restic-stage.XXXXXXXX")"
 stage_restic="$stage_root/restic"
-stage_config="$LOCAL_DEST/config-snapshots/.stage-$STAMP"
-trap 'rm -rf "$stage_root" "$stage_config"' EXIT
+stage_config="$stage_root/config"
+trap 'rm -rf "$stage_root"; rmdir "$lock"' EXIT
 mkdir -p "$stage_restic" "$stage_config"
 log "Restic repo cekiliyor (incremental --link-dest): $PI_USER@$PI_HOST:$RESTIC_REMOTE"
 rsync_link_args=()
@@ -110,8 +119,10 @@ if ! rsync -az --timeout=300 -e "$RSYNC_SSH" \
   "$stage_restic/"; then
   die "Pi restic repo cekilemedi: $RESTIC_REMOTE"
 fi
-read -r remote_n remote_latest remote_id <<<"$(repo_snapshot_meta "$stage_restic")"
-read -r local_n local_latest local_id <<<"$(repo_snapshot_meta "$LOCAL_DEST/restic")"
+remote_meta="$(repo_snapshot_meta "$stage_restic")" || die "Pi repository metadata unreadable"
+local_meta="$(repo_snapshot_meta "$LOCAL_DEST/restic")" || die "Existing backup unreadable; refusing replacement"
+read -r remote_n remote_latest remote_id <<<"$remote_meta"
+read -r local_n local_latest local_id <<<"$local_meta"
 log "snapshot remote=${remote_n:-0} (${remote_latest:-none}) local=${local_n:-0} (${local_latest:-none})"
 if [[ "${remote_n:-0}" -eq 0 ]]; then
   die "Pi restic repo bos veya okunamadi — offsite ezilmez"
@@ -132,17 +143,6 @@ log "Restic repository check"
 check_restic_repo "$stage_restic" \
   || die "Restic repository check basarisiz — .last-success yazilmiyor"
 
-previous_restic="$LOCAL_DEST/.restic-previous.$$"
-if [[ -d "$LOCAL_DEST/restic" ]]; then
-  mv "$LOCAL_DEST/restic" "$previous_restic" \
-    || die "mevcut offsite repo staging gecisi basarisiz"
-fi
-if ! mv "$stage_restic" "$LOCAL_DEST/restic"; then
-  [[ -d "$previous_restic" ]] && mv "$previous_restic" "$LOCAL_DEST/restic" || true
-  die "offsite repo atomic gecisi basarisiz"
-fi
-rm -rf "$previous_restic"
-
 log "Config snapshot (secrets haric)"
 if ! rsync -avz --timeout=120 -e "$RSYNC_SSH" \
   --exclude '.env' \
@@ -159,8 +159,17 @@ if ! rsync -avz --timeout=120 -e "$RSYNC_SSH" \
   "$stage_config/"; then
   die "config snapshot basarisiz — .last-success yazilmiyor"
 fi
+previous_restic="$LOCAL_DEST/.restic-previous.$STAMP"
+[[ ! -e "$previous_restic" && ! -e "$LOCAL_DEST/config-snapshots/$STAMP" ]] || die "Backup generation already exists"
 mv "$stage_config" "$LOCAL_DEST/config-snapshots/$STAMP" \
   || die "config snapshot atomic gecisi basarisiz"
+if [[ -d "$LOCAL_DEST/restic" ]]; then
+  mv "$LOCAL_DEST/restic" "$previous_restic" || die "Cannot preserve previous generation"
+fi
+if ! mv "$stage_restic" "$LOCAL_DEST/restic"; then
+  [[ ! -d "$previous_restic" ]] || mv "$previous_restic" "$LOCAL_DEST/restic"
+  die "Cannot publish verified repository"
+fi
 
 date -Iseconds >"$LOCAL_DEST/.last-success"
 log "Stamp: $LOCAL_DEST/.last-success"

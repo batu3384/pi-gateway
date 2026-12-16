@@ -271,34 +271,68 @@ confirm that a handset showed a banner.
 Earthquakes are reported after publication (source delay + ≤ 60 s poll); the first run
 only records history. Thresholds and location: `QUAKE_*` in `.env.example`.
 
-### OpenBot fleet (Jarvis + five Gemini agents)
+### OpenBot fleet
 
-All system chat and alerts go through the native `openbot.service`.
+The operator owns every model, fallback, workspace and routine. The gateway
+only depends on the Jarvis automation integration and a dedicated paused
+Heimdall routine. A provider error is not permission to change agent settings.
+See the [optional templates](../../config/openbot/ROUTINES.md).
 
-- **Jarvis** (`hermes`, `zai:glm-5.3`; fallbacks `hermes/zai:glm-5-turbo` →
-  `antigravity/gemini-4-hydrogen`): receives every host alert; diagnoses and repairs through
-  `pi-gateway-ops` (`status`, `snapshot`, `brief`, `report dns|ssd|backup`, `logs`,
-  `journal`, `restart`, `recover-stack`, `recover confirm`, `health-check`).
-- **Fleet agents** (`hermes` z.ai Coding Plan + `antigravity` `gemini-4-hydrogen`, cross-provider fallback): Falcon (news,
-  07:30 / 19:00), Spider (career, 07:45), Ultron (culture monographs as PDF, Tue 20:30 /
-  Sat 18:00, `render-ultron-pdf.sh`), Cipher (English practice, 13:00), Iron (chief of
-  staff, 08:15 / 21:45 / Sunday 20:00). Jarvis's own routine: 08:00 system summary.
+`pi-gateway-ops report adguard` returns the panel link, a DNS answer check and
+the systemd configuration status, never the login secret. `pi-gateway-ops report turns`
+counts turns by state over seven days without reading message contents.
+The watchdog writes its heartbeat under `/var/lib/pi-gateway`, not to agent workspaces.
+
+The [optional OpenBot v0.89.0 source patch](../../config/openbot/devin-stall-v0.89.0.patch)
+changes only the Devin ACP silence limit from five to fifteen minutes. This is
+not a total task deadline. It can extend a genuine stall by ten minutes.
+Gateway deploy does not build or install OpenBot. Validate the patch against
+the exact upstream tag, test a quiet six-minute turn, cancellation, a genuine
+stall and queue release in a separate build before considering a server change.
+Do not edit the installed binary. Re-evaluate on every upstream update.
+
 - **Sandbox:** `openbot.service.d/50-pi-gateway-sandbox.conf` — no new privileges, no
   Docker socket, repository and `.env` hidden, gateway state read-only.
-- **Resources:** `openbot.service.d/pi-gateway.conf` (`MemoryHigh=1800M`,
-  `MemoryMax=2200M`, `MemorySwapMax=1024M`, `OOMScoreAdjust=300`) so DNS always wins.
-- **Shared memory:** `fleet/shared/user_profile.md` (Pi only) + `fleet-shared-rotate.sh`.
-- **Secrets:** z.ai and Tavily keys in `/mnt/ssd/openbot/{zai,tavily}.env` (0600,
-  included encrypted in Restic, never in the repo).
-- **Prompts and skills:** `make deploy-code` runs `setup-openbot-fleet.sh --files-only`
-  (renders `__REMOTE_DIR__` and `__OWNER_NAME__`); routines are kept in sync by
-  `sync-fleet-routines.py`.
+  This profile is for **unmanaged** Hermes only. The service sees an empty,
+  read-only user systemd tree, not the host's unit files or user bus. Before
+  installing a separate Hermes service, stop and review ownership and profile
+  binding first. The installer refuses known unit files, not future or transient
+  registrations. It does not restart OpenBot. In a planned window, verify that
+  no work is active, activate the drop-in, check the automation API and separately
+  verify ACP `initialize`. If activation fails, restore the saved drop-in,
+  reload systemd and restart only OpenBot; never roll back the user database.
+- **Resources:** `openbot.service.d/pi-gateway.conf` (`MemoryHigh=2300M`,
+  `MemoryMax=2600M`, `MemorySwapMax=768M`, `OOMScoreAdjust=300`) so DNS always wins while utilizing compressed `zram0` swap without thrashing.
+- **Hermes low-RAM profile:** `scripts/pi/tune-hermes-memory.sh` (`--check` for
+  drift verification) pins unmanaged Hermes on 4 GiB Pi to
+  `runtime.malloc_arena_max=2`, `max_concurrent_sessions=2`,
+  `max_live_sessions=3`, `gateway.unmanaged_idle_exit_seconds=180`,
+  `kanban.max_in_progress=1`, `kanban.review_dispatch=false`,
+  `code_execution.max_session_kernels=2`,
+  `code_execution.kernel_idle_timeout=300`, `lsp.idle_timeout=180.0`,
+  `terminal.container_memory=1024`, `browser.inactivity_timeout=60`, and
+  `updates.check=false`.
+- **Shared memory:** compare `fleet/shared` with `OpenBot/Shared` and restore both
+  in isolation. Do not merge by modification time or truncate open tasks.
+  For documents present in both directories, `verify-openbot-fleet.sh` requires
+  both names to resolve to the same file inside one of the two directories.
+  Archive stale copies before linking them to the current writer's file. Restore
+  `openbot-fleet` as `fleet` and `openbot-user` as `OpenBot` under the same native
+  root before checking relative links. Do not follow absolute links into the live
+  system during an offline drill. If an editor replaces a link, compare both
+  documents again; never repair the split by overwriting a newer version.
+- **Deploy:** both deploy hooks verify the integration without writing agent
+  files. Rollback refuses legacy hooks that would reinstall templates. Use
+  `setup-openbot-fleet.sh --export NEW_DIRECTORY` to preview templates only.
+- **Recovery:** only services stopped by storage recovery are eligible for
+  automatic start. A running service is not restarted. Inspect the post-recovery
+  unit and backup result if `/run/pi-gateway/openbot-resume` persists.
 
 | Command | Description |
 |---------|-------------|
 | `sudo openbot status` | Server, memory and connection state |
-| `REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/verify-openbot-fleet.sh` | Six agents, ten routines, backup models, runtimes, skills |
-| `REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/heal-openbot-fleet.sh` | Runtime and fleet repair (`OPENBOT_HEAL_PROBE_AGENTS=true` adds a Falcon smoke test) |
+| `REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/verify-openbot-fleet.sh` | Read-only Jarvis and Heimdall checks, not a model call |
+| `REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/heal-openbot-fleet.sh` | Compatibility alias for the read-only check |
 | `pi-gateway-ops snapshot` / `pi-gateway-ops brief` | Read-only system snapshot / snapshot + 7-day trend + fleet summary |
 | `make notify-test` | Live alert through the outbox to Jarvis |
 

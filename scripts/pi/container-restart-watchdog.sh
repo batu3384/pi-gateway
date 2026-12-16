@@ -22,6 +22,36 @@ WATCH="${CONTAINER_WATCH_LIST:-docker-socket-proxy victoriametrics grafana adgua
 
 log() { echo "[container-watch] $*"; }
 
+check_panels() {
+  local name
+  # Docker can report "running" while bind mounts still point to a detached SSD.
+  for name in gateway-state glance caddy; do
+    timeout 6 docker exec "$name" cat /etc/resolv.conf /etc/hosts /etc/hostname >/dev/null 2>&1 \
+      || { log "$name: Docker ağ dosyaları okunamadı"; return 1; }
+  done
+  for name in glance caddy; do
+    if ! timeout 7 docker exec "$name" wget -T 4 -q -O- http://gateway-state/state.json 2>/dev/null |
+      python3 -c 'import json, sys
+raw = sys.stdin.buffer.read(65537)
+if len(raw) > 65536:
+    sys.exit(1)
+try:
+    data = json.loads(raw)
+except (ValueError, RecursionError):
+    sys.exit(1)
+flag = data.get("storage_degraded") if isinstance(data, dict) else None
+sys.exit(type(flag) is not int or flag not in (0, 1))'; then
+      log "$name: gateway-state HTTP yanıtı doğrulanamadı"
+      return 1
+    fi
+  done
+}
+
+if [[ "${1:-}" == "--check-panels" ]]; then
+  check_panels
+  exit 0
+fi
+
 if [[ "${1:-}" == "--self-check" ]]; then
   [[ "$THRESHOLD" =~ ^[0-9]+$ ]] || exit 1
   [[ "$WINDOW_SEC" =~ ^[0-9]+$ ]] || exit 1
@@ -53,7 +83,7 @@ if declare -F recover_service_running >/dev/null 2>&1 && recover_service_running
   exit 0
 fi
 
-mapfile -t _lines < <(python3 - "$STATE" "$THRESHOLD" "$REPEAT_SEC" "$WINDOW_SEC" "$STABLE_SEC" "$WATCH" <<'PY'
+_result="$(python3 - "$STATE" "$THRESHOLD" "$REPEAT_SEC" "$WINDOW_SEC" "$STABLE_SEC" "$WATCH" "$NOTIFY_STATE_DIR" <<'PY'
 import json
 import os
 import subprocess
@@ -237,7 +267,10 @@ try:
         window_total = sum(e["delta"] for e in events)
         restarting = status == "restarting"
         bad = restarting or window_total >= threshold
-        was_alerting = bool(entry.get("alerting"))
+        # Reconcile with the durable outbox transition, including older missed closures.
+        marker = Path(sys.argv[7]) / f"container-restart-{name}.state"
+        announced = marker.is_file() and marker.read_text().strip() == "fail"
+        was_alerting = bool(entry.get("alerting")) or announced
         last_alert = float(entry.get("last_alert_at") or 0)
 
         # Eski kümülatif alarm state — pencere sifirsa temizle
@@ -247,7 +280,7 @@ try:
 
         if bad:
             should_alert = False
-            if not was_alerting:
+            if not announced:
                 should_alert = True
             elif now - last_alert >= repeat_sec:
                 should_alert = True
@@ -266,7 +299,6 @@ try:
                 entry["alerting"] = False
                 entry.pop("last_alert_at", None)
                 entry.pop("last_alert_window_total", None)
-                entry.pop("stable_since", None)
         else:
             entry.pop("stable_since", None)
 
@@ -298,7 +330,8 @@ for name, window_total, status, lifetime in alerts:
 for name in recovered:
     print(f"OK\t{name}")
 PY
-)
+)"
+mapfile -t _lines <<<"$_result"
 
 for line in "${_lines[@]:-}"; do
   IFS=$'\t' read -r kind arg1 arg2 arg3 arg4 <<<"$line"
@@ -312,10 +345,21 @@ for line in "${_lines[@]:-}"; do
       ;;
     OK)
       log "normale dondu: ${arg1}"
-      notify_container_restart_ok "$arg1" || true
+      notify_container_restart_ok "$arg1" || log "WARN: recovery pending: $arg1"
       ;;
     WARN)
       log "WARN: ${arg1} ${arg2:-} ${arg3:-}"
       ;;
   esac
 done
+
+if [[ "${ENABLE_CADDY:-true}" == true && ! -e "${STORAGE_DEGRADED_FLAG:-/run/pi-gateway/storage-degraded}" ]]; then
+  if detail="$(check_panels)"; then
+    notify_send_with_transition panel-io ok "Panel bağlantısı düzeldi" \
+      "Docker ağ dosyaları ve iki panelin durum sorgusu doğrulandı." HTML || log "Panel bildirimi bekliyor"
+  else
+    log "$detail"
+    notify_send_with_transition panel-io fail "Panel bağlantısı doğrulanamadı" \
+      "$detail" HTML || log "Panel bildirimi bekliyor"
+  fi
+fi

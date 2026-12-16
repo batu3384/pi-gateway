@@ -79,7 +79,8 @@ def split_header_body(lines: list[str]) -> tuple[list[str], list[str]]:
 rotated = 0
 for name in targets:
     p = shared / name
-    if not p.is_file():
+    # Replacing an alias would silently create a second writer's copy.
+    if p.is_symlink() or not p.is_file() or p.stat().st_nlink != 1:
         continue
     lines = p.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
     header, body = split_header_body(lines)

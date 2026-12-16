@@ -31,8 +31,11 @@ mkdir -p "$(dirname "$OUT_PDF")"
 
 IN_HTML="$IN_HTML" OUT_PDF="$OUT_PDF" DOC_TITLE="$DOC_TITLE" python3 - <<'PY'
 import html
+import logging
 import os
+import subprocess
 import sys
+import tempfile
 import urllib.parse
 from pathlib import Path
 
@@ -43,7 +46,9 @@ except ImportError as exc:
     sys.exit(1)
 
 in_path = Path(os.environ["IN_HTML"]).resolve()
-out_path = Path(os.environ["OUT_PDF"]).resolve()
+out_path = Path(os.environ["OUT_PDF"]).absolute()
+if out_path.is_symlink() or out_path.resolve() == in_path or out_path.suffix.lower() != ".pdf":
+    sys.exit("Invalid PDF destination")
 title = os.environ.get("DOC_TITLE", "Ultron Monograf").strip() or "Ultron Monograf"
 raw = in_path.read_text(encoding="utf-8")
 
@@ -203,15 +208,30 @@ else:
         return weasyprint.default_url_fetcher(url, *args, **kwargs)
 
 
-weasyprint.HTML(
-    string=doc_html,
-    base_url=str(in_path.parent),
-    url_fetcher=url_fetcher,
-).write_pdf(str(out_path), stylesheets=extra_css)
+class RenderErrors(logging.Handler):
+    failed = False
 
-size = out_path.stat().st_size if out_path.is_file() else 0
-if size < 1024:
-    print(f"[render-ultron-pdf] HATA: geçersiz PDF boyutu ({size} byte)", file=sys.stderr)
-    sys.exit(1)
-print(f"[render-ultron-pdf] OK {out_path} ({size} bytes)")
+    def emit(self, record):
+        self.failed = True
+
+
+errors = RenderErrors(logging.ERROR)
+logging.getLogger("weasyprint").addHandler(errors)
+document = weasyprint.HTML(
+    string=doc_html, base_url=in_path.parent.as_uri() + "/", url_fetcher=url_fetcher,
+).render(stylesheets=extra_css)
+if not document.pages or any(abs(p.width - 210 * 96 / 25.4) > 1 or
+                             abs(p.height - 297 * 96 / 25.4) > 1 for p in document.pages):
+    sys.exit("Expected portrait A4 pages")
+with tempfile.TemporaryDirectory(dir=out_path.parent) as work:
+    candidate = Path(work) / "issue.pdf"
+    document.write_pdf(str(candidate))
+    if errors.failed or candidate.stat().st_size < 1024:
+        sys.exit("PDF generation or resource loading failed")
+    text = subprocess.check_output(["pdftotext", "-enc", "UTF-8", str(candidate), "-"], timeout=30)
+    pages = text.decode("utf-8").removesuffix("\f").split("\f")
+    if len(pages) != len(document.pages) or any(not p.strip() or "\ufffd" in p for p in pages):
+        sys.exit("Missing or invalid page text")
+    os.replace(candidate, out_path)
+print(f"[render-ultron-pdf] OK {out_path} ({len(pages)} pages, {out_path.stat().st_size} bytes)")
 PY

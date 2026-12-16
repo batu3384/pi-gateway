@@ -42,6 +42,8 @@ fix_repo_ownership() {
 }
 [[ "$ENABLE_RESTIC" == "true" ]] || { log "atlandi (ENABLE_RESTIC=false)"; exit 0; }
 [[ -n "$RESTIC_PASSWORD" ]] || { log "HATA: RESTIC_PASSWORD .env icinde bos"; exit 1; }
+ensure_runtime_dir
+ssd_maintenance_lock || exit 1
 if is_ssd_root_mode; then
   if ! root_on_ssd; then
     log "HATA: ssd-root modunda root SSD degil — yedek atlandi"
@@ -50,7 +52,7 @@ if is_ssd_root_mode; then
 elif [[ -f /run/pi-gateway/storage-degraded ]] || ! mountpoint -q /mnt/ssd 2>/dev/null \
   || { declare -F ssd_mount_healthy >/dev/null 2>&1 && ! ssd_mount_healthy; }; then
   log "SSD mount yok veya degraded — yedek atlandi"
-  exit 0
+  exit 1
 fi
 DATA_ROOT="${REMOTE_DIR}/data"
 if [[ -L "$DATA_ROOT" ]]; then
@@ -62,16 +64,38 @@ if [[ -e "$REPO_HOST_PATH" && ! -d "$REPO_HOST_PATH" ]]; then
   exit 1
 fi
 REPO_WAS_PRESENT=0
-if [[ -d "$REPO_HOST_PATH" ]] && find "$REPO_HOST_PATH" -mindepth 1 -print -quit 2>/dev/null | grep -q .; then
-  REPO_WAS_PRESENT=1
+if [[ -d "$REPO_HOST_PATH" ]]; then
+  first_entry="$(find "$REPO_HOST_PATH" -mindepth 1 -print -quit)" || exit 1
+  if [[ -n "$first_entry" ]]; then REPO_WAS_PRESENT=1; fi
 fi
 mkdir -p "$REPO_HOST_PATH"
 RECOVERY_STAGE="$(mktemp -d "${DATA_ROOT}/.recovery-stage.XXXXXX")"
 trap 'rm -rf -- "$RECOVERY_STAGE"' EXIT
-OPENBOT_BACKUP_DIR=/mnt/ssd/openbot-native/config/OpenBot
+native="${OPENBOT_DATA_ROOT:-/mnt/ssd/openbot-native}"
+OPENBOT_BACKUP_DIR="${OPENBOT_STATE_DIR:-$native/config/OpenBot}"
 [[ -d "$OPENBOT_BACKUP_DIR" ]] || OPENBOT_BACKUP_DIR=/mnt/ssd/openbot/data/.config/OpenBot
+db_args=()
+[[ "${ENABLE_NETALERTX:-true}" != true ]] || db_args+=(--require data/netalertx/db/app.db)
+[[ "${ENABLE_GATUS:-true}" != true ]] || db_args+=(--require data/gatus/gatus.db)
+if [[ "${OPENBOT_JARVIS_AUTOMATION:-false}" == true || -d "$OPENBOT_BACKUP_DIR" ]]; then
+  db_args+=(--require openbot/openbot.db)
+fi
+if [[ -d "$native" ]]; then
+  db_args+=(--native "$native")
+  for part in OpenBot OpenBot/Agents OpenBot/Shared fleet hermes; do
+    [[ ! -L "$native/$part" ]] || { log "Unexpected symlink: $part"; exit 1; }
+  done
+  if [[ "${OPENBOT_JARVIS_AUTOMATION:-false}" == true ]]; then
+    [[ -d "$native/OpenBot/Agents" && -d "$native/OpenBot/Shared" ]] || {
+      log "Native OpenBot agent or shared directory missing"
+      exit 1
+    }
+  fi
+  [[ ! -d "$native/fleet/spider/basvurular" ]] || db_args+=(--require openbot-fleet/spider/basvurular/spider.db)
+  [[ ! -d "$native/OpenBot/Shared/Data" ]] || db_args+=(--require openbot-user/Shared/Data/agent-data.db)
+fi
 if ! timeout 300 python3 "$SCRIPT_DIR/../lib/recovery-sqlite.py" stage "$REMOTE_DIR" \
-  --stage "$RECOVERY_STAGE" --openbot "$OPENBOT_BACKUP_DIR"; then
+  --stage "$RECOVERY_STAGE" --openbot "$OPENBOT_BACKUP_DIR" "${db_args[@]}"; then
   # shellcheck source=../lib/notify.sh
   source "$SCRIPT_DIR/../lib/notify.sh"
   notify_backup_fail "$(date -Iseconds)" "Application database staging failed" || true
@@ -83,6 +107,7 @@ if [[ -r "$aliases" ]]; then
 fi
 run_restic() {
   local -a extra_mounts=()
+  local part relative
   local cname="pi-gateway-restic-$$-${RANDOM}"
   local rc=0
   if [[ "${1:-}" == backup ]]; then
@@ -94,14 +119,22 @@ run_restic() {
   if [[ -f "${REMOTE_DIR}/.env" ]]; then
     extra_mounts+=(-v "${REMOTE_DIR}/.env:/backup/env/.env:ro")
   fi
-  if [[ -d /mnt/ssd/openbot-native/config/OpenBot ]]; then
-    extra_mounts+=(-v "/mnt/ssd/openbot-native/config/OpenBot:/backup/openbot:ro")
-  elif [[ -d /mnt/ssd/openbot/data/.config/OpenBot ]]; then
-    extra_mounts+=(-v "/mnt/ssd/openbot/data/.config/OpenBot:/backup/openbot:ro")
+  if [[ -d "$OPENBOT_BACKUP_DIR" ]]; then
+    extra_mounts+=(-v "$OPENBOT_BACKUP_DIR:/backup/openbot:ro")
   fi
-  if [[ -d /mnt/ssd/openbot-native/fleet ]]; then
-    extra_mounts+=(-v "/mnt/ssd/openbot-native/fleet:/backup/openbot-fleet:ro")
+  if [[ -d "$native/fleet" ]]; then
+    extra_mounts+=(-v "$native/fleet:/backup/openbot-fleet:ro")
   fi
+  for part in Agents Shared; do
+    if [[ -d "$native/OpenBot/$part" && ! -L "$native/OpenBot/$part" ]]; then
+      extra_mounts+=(-v "$native/OpenBot/$part:/backup/openbot-user/$part:ro")
+    fi
+  done
+  for part in config.yaml sessions; do
+    if [[ -e "$native/hermes/$part" && ! -L "$native/hermes/$part" ]]; then
+      extra_mounts+=(-v "$native/hermes/$part:/backup/openbot-hermes/$part:ro")
+    fi
+  done
   if [[ -f /mnt/ssd/openbot/zai.env ]]; then
     extra_mounts+=(-v "/mnt/ssd/openbot/zai.env:/backup/openbot-env/zai.env:ro")
   fi
@@ -157,7 +190,7 @@ do_backup() {
   if [[ -f "${REMOTE_DIR}/.env" ]]; then
     extra_paths+=(/backup/env/.env)
   fi
-  if [[ -d /mnt/ssd/openbot-native/config/OpenBot || -d /mnt/ssd/openbot/data/.config/OpenBot ]]; then
+  if [[ -d "$OPENBOT_BACKUP_DIR" ]]; then
     extra_paths+=(/backup/openbot)
     extra_excludes+=(
       --exclude '/backup/openbot/Partitions/**'
@@ -173,8 +206,14 @@ do_backup() {
       --exclude '/backup/openbot/provider-runtimes/**'
     )
   fi
-  if [[ -d /mnt/ssd/openbot-native/fleet ]]; then
+  if [[ -d "$native/fleet" ]]; then
     extra_paths+=(/backup/openbot-fleet)
+  fi
+  if [[ -d "$native/OpenBot/Agents" || -d "$native/OpenBot/Shared" ]]; then
+    extra_paths+=(/backup/openbot-user)
+  fi
+  if [[ -f "$RECOVERY_STAGE/openbot-hermes/state.db" || -e "$native/hermes/config.yaml" || -d "$native/hermes/sessions" ]]; then
+    extra_paths+=(/backup/openbot-hermes)
   fi
   if [[ -f /mnt/ssd/openbot/zai.env || -f /mnt/ssd/openbot/tavily.env ]]; then
     extra_paths+=(/backup/openbot-env)

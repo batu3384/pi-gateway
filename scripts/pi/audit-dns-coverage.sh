@@ -376,8 +376,8 @@ report_ips = observed_ips | modem_ips | query_ips | recent_netalert_ips
 total = len(report_ips)
 using = len(using_ips)
 strict_total = len(active_ips)
-strict_cov = round(100 * using / strict_total) if strict_total else 100
-cov = strict_cov
+strict_cov = round(100 * using / strict_total) if strict_total else -1
+cov = f"%{strict_cov}" if strict_total else "bilinmiyor"
 
 if modem["fresh"]:
     inventory_state = f"fresh ({modem['age']}s)"
@@ -400,7 +400,7 @@ if lan.get("dns1"):
 print(f"LAN cihaz (ARP, gateway haric): {total} (REACHABLE/DELAY: {len(online_ips)}, idle STALE: {len(idle_ips)})")
 if report_ips:
     print("  " + ", ".join(f"{ip}{host_label(ip)}" for ip in sorted(report_ips)))
-print(f"Pi DNS dogrulanan (>={min_queries} sorgu, stale haric): {using}/{strict_total} (%{cov}) | rapor: {using}/{total}")
+print(f"Pi DNS dogrulanan (>={min_queries} sorgu, stale haric): {using}/{strict_total} ({cov}) | rapor: {using}/{total}")
 for ip in sorted(using_ips):
     proto = ",".join(sorted(protocols[ip])) or "api-unknown"
     print(f"  [USING_PI_DNS] {ip}{host_label(ip)} ({seen_label(ip)}): {clients[ip]} sorgu, {blocked.get(ip, 0)} engel, protokol={proto}")
@@ -438,7 +438,7 @@ print("  8. DoT (853) — modem filtre veya Android Ozel DNS kapali")
 print("  9. Tarayici Secure DNS — Mac/PC make mac-dns; canary use-application-dns.net engelli olmali")
 print("")
 if unverified:
-    print("=== Bypass cihazlar (hemen) ===")
+    print("=== DNS kullanımı henüz doğrulanamayan cihazlar ===")
     for ip in unverified:
         print(f"  * {ip}{host_label(ip)}: Wi-Fi kapat/ac veya reboot; DNS elle {pi_ip}")
     print("  * Android: Ayarlar → Ag → Ozel DNS → Kapali")
@@ -497,6 +497,9 @@ def finish(status, exit_code):
 if bypass_check == "off":
     print("COVERAGE_OK")
     finish("off", 0)
+if not strict_total:
+    print("COVERAGE_UNKNOWN: no active devices")
+    finish("unknown", 12)
 inventory_unknown = modem_required and not modem["fresh"]
 if inventory_unknown:
     print("COVERAGE_UNKNOWN: modem snapshot missing or stale")

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Restore a Restic snapshot into a staging directory — never in place.
 # Usage: restic-restore.sh [--list] [--snapshot latest|ID] [--include /backup/data/<path>]... [--target DIR]
-# Snapshot layout: /backup/{config,compose,data,env,openbot,openbot-fleet,openbot-env}
+# Snapshot layout: /backup/{config,compose,data,env,openbot,openbot-fleet,openbot-env,openbot-user,openbot-hermes,recovery}
 set -euo pipefail
 export LC_ALL=C.UTF-8
 REMOTE_DIR="${REMOTE_DIR:-/home/${USER}/pi-gateway}"
@@ -50,5 +50,9 @@ mkdir -p -- "$(dirname -- "$target")"
 mkdir -- "$target" || die "target must be a new staging directory: $target"
 restic_ro -v "${target}:/restore" "$image" -r local:/repo --no-lock \
   restore "$snapshot" --target /restore --verify ${includes[@]+"${includes[@]}"}
-echo "[restic-restore] restored snapshot ${snapshot} into ${target}/backup"
-echo "[restic-restore] promote one service: stop it, rsync -a --delete ${target}/backup/data/<service>/ /mnt/ssd/pi-gateway-data/<service>/, start it"
+if [[ "${#includes[@]}" -eq 0 && -d "$target/backup" ]]; then
+  python3 "$SCRIPT_DIR/../lib/recovery-sqlite.py" verify "$target/backup"
+else
+  echo "[restic-restore] partial or non-gateway snapshot: files verified, application checks not performed"
+fi
+echo "[restic-restore] restored snapshot ${snapshot} into ${target}"

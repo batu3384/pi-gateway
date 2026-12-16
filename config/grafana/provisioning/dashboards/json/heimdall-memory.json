@@ -1,0 +1,152 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }
+          ],
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "id": 1,
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": [ "lastNotNull" ] } },
+      "targets": [ { "expr": "pi_openbot_active", "refId": "A" } ],
+      "title": "OpenBot Service",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 2100000000 }, { "color": "red", "value": 2411724800 } ] }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 5, "x": 4, "y": 0 },
+      "id": 2,
+      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": [ "lastNotNull" ] } },
+      "targets": [ { "expr": "pi_openbot_memory_bytes{kind=\"current\"}", "refId": "A" } ],
+      "title": "OpenBot RAM",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 536870912 }, { "color": "red", "value": 734003200 } ] }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 5, "x": 9, "y": 0 },
+      "id": 3,
+      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": [ "lastNotNull" ] } },
+      "targets": [ { "expr": "pi_openbot_swap_bytes{kind=\"current\"}", "refId": "A" } ],
+      "title": "OpenBot Swap (zram)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 2,
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "orange", "value": null }, { "color": "green", "value": 2.5 } ] }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 5, "x": 14, "y": 0 },
+      "id": 4,
+      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": [ "lastNotNull" ] } },
+      "targets": [ { "expr": "pi_zram_compression_ratio", "refId": "A" } ],
+      "title": "zram0 Ratio (x)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 3,
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 0.5 }, { "color": "red", "value": 2 } ] }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 5, "x": 19, "y": 0 },
+      "id": 5,
+      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": [ "lastNotNull" ] } },
+      "targets": [ { "expr": "pi_openbot_api_latency_seconds", "refId": "A" } ],
+      "title": "OpenBot API Latency",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "id": 6,
+      "targets": [
+        { "expr": "pi_openbot_memory_bytes{kind=\"current\"}", "legendFormat": "RAM current", "refId": "A" },
+        { "expr": "pi_openbot_memory_bytes{kind=\"high\"}", "legendFormat": "RAM high", "refId": "B" },
+        { "expr": "pi_openbot_memory_bytes{kind=\"max\"}", "legendFormat": "RAM max", "refId": "C" },
+        { "expr": "pi_openbot_swap_bytes{kind=\"current\"}", "legendFormat": "Swap current", "refId": "D" },
+        { "expr": "pi_openbot_swap_bytes{kind=\"max\"}", "legendFormat": "Swap max", "refId": "E" }
+      ],
+      "title": "OpenBot Cgroup Memory & Swap",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "id": 7,
+      "targets": [
+        { "expr": "pi_openbot_proc_pss_bytes", "legendFormat": "PSS {{role}}", "refId": "A" },
+        { "expr": "pi_openbot_renderer_max_pss_bytes", "legendFormat": "Max single renderer", "refId": "B" }
+      ],
+      "title": "OpenBot Process PSS by Role",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 12 },
+      "id": 8,
+      "targets": [
+        { "expr": "increase(pi_openbot_cgroup_events_total[15m])", "legendFormat": "{{event}} (15m)", "refId": "A" }
+      ],
+      "title": "Cgroup Pressure Events (15m delta)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 12 },
+      "id": 9,
+      "targets": [
+        { "expr": "pi_openbot_turns_24h", "legendFormat": "turns {{status}}", "refId": "A" },
+        { "expr": "pi_openbot_proc_count", "legendFormat": "procs {{role}}", "refId": "B" }
+      ],
+      "title": "Agent Turns (24h) & Process Counts",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": [ "pi-gateway", "heimdall", "openbot" ],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timezone": "browser",
+  "title": "Heimdall — Agent & Memory Health",
+  "uid": "heimdall-memory"
+}

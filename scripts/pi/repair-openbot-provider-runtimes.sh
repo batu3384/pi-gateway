@@ -8,7 +8,6 @@ source "${SCRIPT_DIR}/../lib/openbot-paths.sh"
 STATE_DIR="$(openbot_state_dir)"
 PR="${STATE_DIR}/provider-runtimes"
 ENV_FILE="/opt/OpenBot/hosted/openbot.env"
-ZAI_ENV="${OPENBOT_ZAI_ENV:-/mnt/ssd/openbot/zai.env}"
 
 log() { echo "[repair-provider-runtimes] $*"; }
 
@@ -135,15 +134,6 @@ Environment=OPENBOT_ANTIGRAVITY_PATH=${dest_agy}/bin/antigravity
 EOF
 sudo systemctl disable --now openbot-update.timer 2>/dev/null || true
 sudo systemctl daemon-reload
-
-if [[ -f "$ZAI_ENV" ]] && ! grep -q 'source.*zai.env' "${HOME}/.profile" 2>/dev/null; then
-  echo "set -a; source ${ZAI_ENV}; set +a" >>"${HOME}/.profile"
-fi
-
-if [[ -x "${SCRIPT_DIR}/setup-openbot-zai-jarvis.sh" ]]; then
-  REMOTE_DIR="${REMOTE_DIR:-/home/${USER:-batu}/pi-gateway}" \
-    bash "${SCRIPT_DIR}/setup-openbot-zai-jarvis.sh" || log "WARN: z.ai/Jarvis senkron atlandı"
-fi
 
 log "openbot başlatılıyor"
 sudo systemctl restart openbot.service

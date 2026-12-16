@@ -78,6 +78,20 @@ sha256sum ~/pi-gateway/scripts/pi/ssd-fsck.sh /usr/local/lib/pi-gateway/scripts/
 messages after that time so old boot entries do not trigger again. fsck holds a `flock`;
 a stale lock file without a running fsck does not block.
 
+The USB reset and remount helpers share an operations lock with fsck.
+Backups use a separate maintenance lock shared with fsck so a stuck backup
+cannot prevent USB recovery. The `.operations` and `.maintenance` directories
+are persistent lock targets, not signs of a running process. Never remove
+them while the system is running. Check that the old `ssd-usb-reset.lock`
+directory is absent before switching versions. Do not mix old and new workers.
+
+`/var/lib/pi-gateway/ssd-fsck-state.json.hold` means the offline check has
+not completed with a verified remount. The health and hotplug workers defer
+automatic recovery. Inspect the fsck exit code, kernel logs, expected UUID,
+mounted filesystems and backup before any intervention. A reboot-required
+result is not a successful recovery. Only clear the empty hold directory
+after independent operator verification. This marker does not override fstab.
+
 If consecutive passes keep finding new inode/directory checksum errors or USB/I/O
 errors, stop running `-y` passes. Take the SSD out of write traffic, verify the backup,
 and replace power, cable, bridge or port and run SMART / media tests before repairing

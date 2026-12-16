@@ -20,11 +20,14 @@ REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/repair-docker-network-store.sh" \
 REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/fix-config-perms.sh" 2>/dev/null \
   || log "WARN: config perms"
 
+backup_status=disabled
 if [[ "${ENABLE_RESTIC:-true}" == "true" ]]; then
-  if REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/restic-backup.sh"; then
+  if REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/restic-backup.sh" --no-retention; then
+    backup_status=ok
     log "restic backup OK"
   else
-    log "WARN: restic backup"
+    log "HATA: snapshot doğrulanamadı; OpenBot otomatik başlatılmadı"
+    exit 1
   fi
 fi
 
@@ -32,24 +35,18 @@ if [[ -d "$REMOTE_DIR/compose" && "${ENABLE_CROWDSEC:-true}" == "true" ]]; then
   (cd "$REMOTE_DIR/compose" && docker compose --env-file ../.env --profile crowdsec up -d crowdsec) 2>/dev/null \
     || log "WARN: crowdsec up"
 fi
-if systemctl is-enabled openbot.service >/dev/null 2>&1; then
-  if [[ "${REPAIR_DEFER_OPENBOT_RESTART:-false}" == "true" ]] && command -v systemd-run >/dev/null 2>&1; then
-    # Jarvis /recover onay komutu icinden cagrildiginda yanit gonderilmeden kendi surecini oldurme
-    sudo systemd-run --quiet --on-active=3s --unit="pi-gateway-openbot-restart-$$" \
-      systemctl restart openbot.service 2>/dev/null \
-      || log "WARN: deferred openbot restart"
-  else
-    sudo systemctl restart openbot.service 2>/dev/null \
-      || log "WARN: openbot restart"
-  fi
+if [[ "${1:-0}" == 1 && "${SSD_FSCK_AUTO:-false}" == true ]]; then
+  [[ "$backup_status" == ok ]] || { log "HATA: fsck için snapshot gerekli"; exit 1; }
+  REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/ssd-fsck.sh" --run
 fi
+resume_openbot_after_storage || { log "HATA: OpenBot geri dönüşü bekliyor"; exit 1; }
 # shellcheck source=../lib/reset-gateway-units.sh
 source "$SCRIPT_DIR/../lib/reset-gateway-units.sh"
 reset_pi_gateway_failed_units 2>/dev/null || true
 # shellcheck source=../lib/notify.sh
 source "$SCRIPT_DIR/../lib/notify.sh"
-_incident="$(python3 - <<'PY' 2>/dev/null || true
-import json
+_incident="$(python3 - "$backup_status" <<'PY' 2>/dev/null || true
+import json, sys
 from pathlib import Path
 st = {}
 p = Path("/var/lib/pi-gateway/ssd-usb-metrics-state.json")
@@ -62,7 +59,7 @@ parts = []
 if st:
     parts.append(f"CRC {st.get('crc', '?')} (Δ{st.get('crc_delta', 0)})")
     parts.append(f"reset24h={st.get('usb_resets_24h', 0)} io24h={st.get('io_errors_24h', 0)}")
-parts.append("docker net + restic repair + backup")
+parts.append(f"restic backup={sys.argv[1]}")
 print("; ".join(parts) if parts else "post-ssd repair OK")
 PY
 )"

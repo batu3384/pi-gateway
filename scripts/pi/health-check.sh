@@ -40,8 +40,7 @@ ADGUARD_WEB_PORT="${ADGUARD_WEB_PORT:-8080}"
 UNBOUND_PORT="${UNBOUND_PORT:-5335}"
 STACK_AUTO_RECOVER="${STACK_AUTO_RECOVER:-true}"
 agh_rewrite_ok() {
-  timeout 2 dig +tcp +time=1 +tries=1 +short @"${PI_STATIC_IP}" "gateway.${LAN_DOMAIN}" A 2>/dev/null \
-    | grep -qx "${PI_STATIC_IP}"
+  grep -qx "${PI_STATIC_IP}" < <(timeout 2 dig +tcp +time=1 +tries=1 +short @"${PI_STATIC_IP}" "gateway.${LAN_DOMAIN}" A 2>/dev/null)
 }
 fail=0
 FAILURES=()
@@ -243,18 +242,11 @@ if grep -qx adguard <<<"$_DOCKER_ALL"; then
   unset _agh_logs _agh_health _agh_started _bbolt _bbolt_rc
 fi
 adguard_dns_ok() {
-  local cf_out blk_out aaaa
-  cf_out="$(dig +time=2 +tries=1 @"${PI_STATIC_IP}" cloudflare.com A 2>/dev/null || true)"
-  grep -q 'status: NOERROR' <<<"$cf_out" || return 1
-  blk_out="$(dig +time=2 +tries=1 @"${PI_STATIC_IP}" doubleclick.net A 2>/dev/null || true)"
-  grep -Eq '0\.0\.0\.0|127\.0\.0\.1|NXDOMAIN' <<<"$blk_out" || return 1
-  aaaa="$(dig +time=2 +tries=1 +short @"${PI_STATIC_IP}" doubleclick.net AAAA 2>/dev/null || true)"
-  aaaa="${aaaa%%$'\n'*}"
-  [[ -z "$aaaa" || "$aaaa" == "::" || "$aaaa" == "::1" ]] || return 1
+  dns_positive_a_ok "$PI_STATIC_IP" 53 2 || return 1
+  dns_block_a_ok "$PI_STATIC_IP" || return 1
+  dns_block_aaaa_ok "$PI_STATIC_IP" || return 1
   if [[ "${ADGUARD_AAAA_DISABLED:-true}" =~ ^(true|1|yes)$ ]]; then
-    aaaa="$(dig +time=2 +tries=1 +short @"${PI_STATIC_IP}" cloudflare.com AAAA 2>/dev/null || true)"
-    aaaa="${aaaa%%$'\n'*}"
-    [[ -z "$aaaa" ]]
+    dns_disabled_aaaa_ok "$PI_STATIC_IP"
   fi
 }
 agh_dns_config_ok() {
@@ -339,16 +331,16 @@ PY
     fi
     [[ -n "$_filter_last_success" ]] || filter_governance_ok=false
     unset _filter_state _filter_last_success
-    rules="$(curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/filtering/status" | python3 -c "
-import json,sys
-d=json.load(sys.stdin)
-print(sum((f.get('rules_count') or 0) for f in d.get('filters',[])))
-print('1' if d.get('enabled') is True else '0')
-" 2>/dev/null || printf '0\n0\n')"
-    _filt_on="${rules##*$'\n'}"
-    rules="${rules%%$'\n'*}"
-    [[ "${_filt_on:-0}" == "1" ]] || note_fail "adguard-filtering-off"
-    unset _filt_on
+    if rules="$(agh_enabled_rules "$BASE" "$COOKIE")"; then
+      :
+    else
+      case "$?" in
+        2) note_fail "adguard-filtering-off" ;;
+        *) note_fail "adguard-filter-status-unknown" ;;
+      esac
+      rules=0
+      filter_governance_ok=false
+    fi
     rewrites="$(curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/rewrite/list" | python3 -c "
 import json,sys
 print(len(json.load(sys.stdin)))
@@ -399,11 +391,7 @@ print(len(json.load(sys.stdin)))
             python3 "$_filters_py" --governance-check 2>/dev/null; then
             filter_governance_ok=true
           fi
-          rules="$(curl -fsS --max-time 15 -b "$COOKIE" "${BASE}/control/filtering/status" | python3 -c "
-import json,sys
-d=json.load(sys.stdin)
-print(sum((f.get('rules_count') or 0) for f in d.get('filters',[])))
-" 2>/dev/null || echo 0)"
+          rules="$(agh_enabled_rules "$BASE" "$COOKIE")" || filter_governance_ok=false
           [[ "${rules:-0}" -ge "${ADGUARD_MIN_FILTER_RULES:-100000}" ]] || filter_governance_ok=false
         fi
         [[ "$filter_governance_ok" == "true" ]] \

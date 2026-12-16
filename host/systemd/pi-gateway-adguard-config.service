@@ -10,7 +10,8 @@ RemainAfterExit=yes
 User=PI_USER
 Environment=REMOTE_DIR=/home/PI_USER/pi-gateway
 ExecStart=/home/PI_USER/pi-gateway/scripts/pi/configure-adguard.sh
-TimeoutStartSec=300
+# Two bounded startup waits plus filter download, validation and lock contention.
+TimeoutStartSec=900
 Nice=5
 
 [Install]

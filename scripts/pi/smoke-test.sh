@@ -251,8 +251,9 @@ if [[ "$DEGRADED" -eq 0 ]]; then
   run_check "gateway-state-json" test -f /var/lib/pi-gateway/state.json
   run_check "gateway-metrics-prom" test -f /var/lib/pi-gateway/metrics/pi_gateway.prom
   run_check "gateway-state-container" bash -c 'docker ps --format "{{.Names}}" | grep -qx gateway-state'
-  run_check "gateway-state-http" bash -c \
-    'docker exec caddy wget -q -O- http://gateway-state/state.json | grep -q storage_degraded'
+  if [[ "${ENABLE_CADDY:-true}" == true ]]; then
+    run_check "gateway-state-http" bash "$SCRIPT_DIR/container-restart-watchdog.sh" --check-panels
+  fi
 fi
 if [[ "${ENABLE_MONITORING:-true}" == "true" ]]; then
   run_check "victoriametrics-container" bash -c 'docker ps --format "{{.Names}}" | grep -qx victoriametrics'

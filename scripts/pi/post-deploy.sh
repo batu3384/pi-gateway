@@ -115,7 +115,7 @@ elif [[ "$STORAGE_TYPE" == "ssd-root" || "$STORAGE_TYPE" == "ssd" ]]; then
     exit 1
   }
   ROOT_SRC="$(findmnt -n -o SOURCE / 2>/dev/null || true)"
-  if echo "$ROOT_SRC" | grep -q mmcblk; then
+  if [[ "$ROOT_SRC" == *mmcblk* ]]; then
     log "HATA: ssd-root bekleniyor ama root SD ($ROOT_SRC)"
     exit 1
   fi
@@ -148,7 +148,7 @@ if [[ "${ENABLE_RESTIC:-true}" == "true" ]]; then
       "/mnt/ssd/pi-gateway-data/backups/restic" \
       "${REMOTE_DIR}/data/backups/restic"; do
       [[ -n "$r" && -d "$r/snapshots" ]] || continue
-      if find "$r/snapshots" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null | grep -q .; then
+      if [[ -n "$(find "$r/snapshots" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
         return 0
       fi
     done
@@ -182,15 +182,9 @@ elif [[ -n "${PI_STATIC_IP:-}" && -f "${REMOTE_DIR}/config/caddy/Caddyfile" ]]; 
   # LAN IP panel yollari (Tailscale yoksa)
   run_step_optional "LAN IP panel yollari" "$SCRIPT_DIR/setup-caddy-lan-ip.sh"
 fi
-if [[ -x "$SCRIPT_DIR/setup-openbot-fleet.sh" ]]; then
-  REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/setup-openbot-fleet.sh" --files-only \
-    || log "WARN: OpenBot filo dosya senkronu atlandi"
+if [[ "${OPENBOT_JARVIS_AUTOMATION:-false}" == true ]]; then
+  run_step_soft "OpenBot read-only check" "$SCRIPT_DIR/verify-openbot-fleet.sh"
 fi
-if [[ -f "${OPENBOT_ZAI_ENV:-/mnt/ssd/openbot/zai.env}" ]]; then
-  run_step_soft "OpenBot Jarvis model" "$SCRIPT_DIR/setup-openbot-zai-jarvis.sh"
-fi
-run_step_soft "OpenBot Jarvis automation" "$SCRIPT_DIR/setup-openbot-jarvis-automation.sh"
-OPENBOT_HEAL_QUICK=true run_step_soft "OpenBot filo heal" "$SCRIPT_DIR/heal-openbot-fleet.sh"
 run_step_soft "Compose orphan cleanup" "$SCRIPT_DIR/cleanup-compose-orphans.sh"
 run_step_soft "Gateway systemd cleanup" "$SCRIPT_DIR/../lib/reset-gateway-units.sh"
 if [[ "${ENABLE_CROWDSEC:-true}" == "true" ]]; then

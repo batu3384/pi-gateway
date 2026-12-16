@@ -44,6 +44,7 @@ if needs_ssd_storage && [[ "${ENABLE_DOCKER_SSD:-false}" == "true" ]] \
   log "SSD sagliksiz — host DNS fallback"
   _dns_keep_alive
 fi
+[[ ! -e "$SSD_FSCK_HOLD" ]] || { log "SSD bakım işareti var; otomatik işlem ertelendi"; exit 1; }
 if ssd_find_usb_sysfs >/dev/null 2>&1; then
   if ssd_usb_learn_live_port 2>/dev/null; then
     log "USB enumerate — port kaydi guncellendi"
@@ -53,19 +54,9 @@ if is_ssd_root_mode; then
   log "ssd-root: hotplug handler atlandi"
   exit 0
 fi
-# Stale mount: mountpoint var ama I/O olu — lazy umount + soft-reset
-if mountpoint -q /mnt/ssd 2>/dev/null && ! ssd_mount_healthy; then
-  log "Stale/hung SSD mount — umount + soft-reset"
-  run_root umount -l /mnt/ssd 2>/dev/null || true
-  ssd_usb_soft_reset || log "WARN: soft-reset basarisiz"
-fi
-# Henuz mount degil ama block var — remount dene
-if ! ssd_mount_healthy && ssd_block_present; then
-  log "SSD block var, mount yok — remount"
-  if ! ssd_try_remount; then
-    log "remount fail — soft-reset"
-    ssd_usb_soft_reset || true
-  fi
+# Only the locked helpers may unmount or reset. One attempt per event.
+if ! ssd_mount_healthy && ! ssd_try_remount; then
+  ssd_usb_soft_reset || log "WARN: soft-reset başarısız veya ertelendi"
 fi
 if ssd_mount_healthy; then
   # Degraded bayrak varken asla early-exit — tam stack restore zorunlu
@@ -155,42 +146,22 @@ if ssd_mount_healthy; then
     fi
   fi
   recover_lock_release
-  # Uzun suren Restic repair (<=2h) / e2fsck 420s hotplug birimi icinde kilit tutmasin
+  # A filesystem check must never unmount a disk while its snapshot is running.
   if command -v systemd-run >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
     run_root systemd-run --no-block --unit=pi-gateway-post-ssd-repair \
-      --property=TimeoutStartSec=7200 \
+      --property=TimeoutStartSec=9600 \
       --setenv="REMOTE_DIR=${REMOTE_DIR}" \
-      /usr/bin/bash "$SCRIPT_DIR/repair-post-ssd-recovery.sh" >/dev/null 2>&1 \
-      || log "WARN: post-ssd repair dispatch basarisiz"
-    if [[ "$_need_fsck" -eq 1 ]]; then
-      run_root systemd-run --no-block --unit=pi-gateway-ssd-fsck-auto \
-        --property=TimeoutStartSec=1800 \
-        --setenv="REMOTE_DIR=${REMOTE_DIR}" \
-        /usr/bin/bash "$SCRIPT_DIR/ssd-fsck.sh" --run >/dev/null 2>&1 \
-        || log "WARN: otomatik fsck dispatch basarisiz"
-    fi
+      /usr/bin/bash "$SCRIPT_DIR/repair-post-ssd-recovery.sh" "$_need_fsck" >/dev/null 2>&1 \
+      || { log "HATA: post-ssd repair dispatch basarisiz"; exit 1; }
   else
-    REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/repair-post-ssd-recovery.sh" \
-      || log "WARN: post-ssd repair"
-    if [[ "$_need_fsck" -eq 1 ]]; then
-      REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/ssd-fsck.sh" --run \
-        || log "WARN: otomatik fsck basarisiz"
-    fi
+    REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/repair-post-ssd-recovery.sh" "$_need_fsck"
   fi
   exit 0
 fi
 log "SSD mount yok / sagliksiz"
 _dns_keep_alive
 run_root rm -f "$SSD_HOTPLUG_STATE_FILE" 2>/dev/null || true
-# Soft-reset bir kez daha (cihaz yarim enumerate) — reentry korumasi
-if [[ "${SSD_HOTPLUG_REENTRY:-0}" != "1" ]] && ssd_usb_soft_reset && ssd_mount_healthy; then
-  log "soft-reset sonrasi SSD saglikli — restore'a don"
-  exec env SSD_HOTPLUG_REENTRY=1 REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/ssd-hotplug-handler.sh"
-fi
-# Degraded oncesi stale mount kalintisini temizle (symlink clear bug onleme)
-if mountpoint -q /mnt/ssd 2>/dev/null && ! ssd_mount_healthy; then
-  run_root umount -l /mnt/ssd 2>/dev/null || true
-fi
+ssd_fsck_in_progress && exit 1
 if ! dns_degraded_on_ssd_loss; then
   log "HATA: DNS_DEGRADED_ON_SSD_LOSS=false — degraded moda gecilmiyor (fail-closed)"
   # shellcheck source=../lib/notify.sh
@@ -214,6 +185,11 @@ if ! REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/setup-docker-fallback.sh"; then
   log "HATA: Docker SD fallback basarisiz"
   recover_lock_release
   exit 1
+fi
+if ssd_mount_healthy && docker_ssd_root_ok 2>/dev/null; then
+  log "SSD fallback esnasinda geri dondu — degraded bayrak temizlenip OpenBot devam ettiriliyor"
+  clear_storage_degraded || true
+  resume_openbot_after_storage || log "WARN: OpenBot resume basarisiz"
 fi
 # shellcheck source=../lib/notify.sh
 source "$SCRIPT_DIR/../lib/notify.sh"

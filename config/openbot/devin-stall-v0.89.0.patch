@@ -1,0 +1,12 @@
+diff --git a/src/backend/acp-flavor.ts b/src/backend/acp-flavor.ts
+--- a/src/backend/acp-flavor.ts
++++ b/src/backend/acp-flavor.ts
+@@ -846,7 +846,7 @@
+     messagePerId: true,
+   },
+   copilot: { ...CUSTOM_ACP_FLAVOR, openToolStallMs: 30 * 60_000 },
+-  devin: { ...CUSTOM_ACP_FLAVOR, compactsItself: true },
++  devin: { ...CUSTOM_ACP_FLAVOR, compactsItself: true, turnStallMs: 15 * 60_000 },
+   "kiro-cli": { ...CUSTOM_ACP_FLAVOR, mcpToolCallLimitMs: 120_000, modelConfigId: "model" },
+   opencode: { ...CUSTOM_ACP_FLAVOR, openCodeExecute: true },
+ };
