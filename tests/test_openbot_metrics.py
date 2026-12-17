@@ -108,7 +108,6 @@ class OpenBotMetricsTests(unittest.TestCase):
             self.assertEqual(po["pending_handoffs"], 1)
             self.assertEqual(po["pending_raw_triage"], 1)
             self.assertEqual(po["gmail_ok"], 1)
-            self.assertEqual(po["calendar_ok"], 0)
             prom_po = metrics.render_prometheus(cg, zr, procs, turns, 1, 0.042, personal_ops=po)
             self.assertIn("pi_personal_ops_available 1", prom_po)
             self.assertIn("pi_personal_ops_pending_handoffs 1", prom_po)

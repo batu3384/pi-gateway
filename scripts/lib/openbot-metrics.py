@@ -211,7 +211,6 @@ def collect_personal_ops(db_path: Path) -> dict[str, int]:
         "pending_handoffs": 0,
         "pending_raw_triage": 0,
         "gmail_ok": 0,
-        "calendar_ok": 0,
     }
     if not db_path.exists():
         return out
@@ -233,7 +232,6 @@ def collect_personal_ops(db_path: Path) -> dict[str, int]:
             )
             state = dict(con.execute("SELECT key, value FROM sync_state").fetchall())
             out["gmail_ok"] = int(bool(state.get("gmail_last_ok_at")) and not state.get("gmail_last_error"))
-            out["calendar_ok"] = int(bool(state.get("calendar_last_ok_at")) and not state.get("calendar_api_error"))
             out["available"] = 1
         finally:
             con.close()
@@ -378,9 +376,6 @@ def render_prometheus(
                     "# HELP pi_personal_ops_gmail_ok Whether Gmail sync has a healthy last run (1=yes, 0=no)",
                     "# TYPE pi_personal_ops_gmail_ok gauge",
                     f"pi_personal_ops_gmail_ok {personal_ops['gmail_ok']}",
-                    "# HELP pi_personal_ops_calendar_ok Whether Calendar sync has a healthy last run (1=yes, 0=no)",
-                    "# TYPE pi_personal_ops_calendar_ok gauge",
-                    f"pi_personal_ops_calendar_ok {personal_ops['calendar_ok']}",
                 ]
             )
     return "\n".join(lines) + "\n"

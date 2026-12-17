@@ -17,9 +17,8 @@ backed up online by `recovery-sqlite.py` / Restic).
 
 | Time | Agent / Service | Task |
 |------|-----------------|------|
-| every minute | `pi-personal-reminders.timer` | Queue due slots and check Iron receipts; no Google dependency or agent call when idle |
+| every minute | `pi-personal-reminders.timer` | Queue due reminders to Iron and urgent career handoffs to Spider with receipt checks; zero agent calls when idle |
 | every 2 min | watchdog (no LLM) | Containers, memory, temperature, throttling, OpenBot metrics and recent routine errors |
-| every 10 min | `pi-personal-ops-sync.timer` (no LLM, optional OAuth) | Lightweight read-only Gmail (`history.list`) & Calendar REST sync when standalone OAuth JSON is configured |
 | 07:00 | Falcon | Selective opportunity & tech radar (certs, scholarships, Pi/OpenBot/AI → `shared/tech_radar.md`, silent if none) |
 | 07:30 | Spider | Career, conversion & training scan (`profile.md` + `tech_radar.md` + `personal-ops.py` → `shared/career_pipeline.md`) |
 | 08:00 | Jarvis | Quiet morning system & Gmail-sync health check (`pi-gateway-ops brief` → `shared/system_health.md`, silent when healthy) |

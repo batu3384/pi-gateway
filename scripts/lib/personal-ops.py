@@ -1130,8 +1130,10 @@ def sync_health(con: sqlite3.Connection, max_age_min: int | None = None, now_str
         last = get_state(con, name + "_success")
         attempt = get_state(con, name + "_attempt")
         error = get_state(con, name + "_error")
+        if name != "gmail_mcp" and not (last or attempt or error):
+            continue
         threshold = max_age_min or (MCP_SYNC_MAX_AGE_MIN if name.endswith("_mcp") else API_SYNC_MAX_AGE_MIN)
-        state = "uninitialized" if name == "gmail_mcp" else "not_configured"
+        state = "uninitialized"
         if error:
             state = "error"
         elif last or attempt:
@@ -1139,9 +1141,9 @@ def sync_health(con: sqlite3.Connection, max_age_min: int | None = None, now_str
             age = (now_dt - parse_dt(last or since or attempt)).total_seconds() / 60
             state = "stale" if age > threshold else ("pending" if since or not last else "ok")
         channels[name] = dict(status=state, last_success=last or None, last_attempt=attempt or None)
-    if any(channels[k]["status"] == "error" for k in ("gmail_api", "gmail_mcp")):
+    if any(channels.get(k, {}).get("status") == "error" for k in ("gmail_api", "gmail_mcp")):
         gmail_status = "error"
-    elif any(channels[k]["status"] == "stale" for k in ("gmail_api", "gmail_mcp")):
+    elif any(channels.get(k, {}).get("status") == "stale" for k in ("gmail_api", "gmail_mcp")):
         gmail_status = "stale"
 
     du_at = get_state(con, "obs_dijitaluni_at", "")
