@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import sqlite3
 from pathlib import Path
 import tempfile
 import unittest
@@ -383,6 +384,95 @@ class PersonalOpsTests(unittest.TestCase):
         rc, out = run_cli("task-upsert", "--title", "Bad date", "--due-at", "yarın akşam")
         self.assertEqual(rc, 1)
         self.assertIn("ValueError", out["error"])
+
+    def test_event_driven_spider_handoff_receipt_and_cancel(self):
+        stamp = "2026-12-17T10:00:00Z"
+        sent: list[tuple[str, str]] = []
+        states = ["pending", "completed"]
+
+        class FakeSpider:
+            def send(self, text, client_id):
+                sent.append((text, client_id))
+                return "del-spider-1"
+
+            def status(self, delivery_id):
+                self.last = delivery_id
+                return states.pop(0)
+
+        with contextlib.closing(MOD.connect(self.db)) as con:
+            # Low priority or non-gmail spider task must NOT trigger immediate handoff
+            MOD.upsert_task(con, title="Rutin tarama", source="user", source_ref="m1",
+                            owner_agent="spider", priority="high", category="career", now_str=stamp)
+            self.assertEqual(MOD.dispatch_handoffs(con, FakeSpider, now_str=stamp)["status"], "idle")
+            # Critical gmail spider task triggers handoff
+            MOD.ingest_mail(con, message_id="m-int-1", thread_id="th-1", sender="hr@acme.com",
+                            subject="Teknik Mülakat Daveti", received_at=stamp, category="interview",
+                            priority="critical", routed_to="spider", due_at="2026-12-18T11:00:00+03:00",
+                            now_str=stamp)
+            first = MOD.dispatch_handoffs(con, FakeSpider, now_str=stamp)
+            self.assertEqual(first["status"], "pending")
+            self.assertEqual(len(sent), 1)
+            # Retry after backoff checks receipt without re-sending
+            second = MOD.dispatch_handoffs(con, FakeSpider, now_str="2026-12-17T10:05:00Z")
+            self.assertEqual(second["status"], "completed")
+            self.assertEqual(len(sent), 1)
+            # Already completed -> idle forever
+            self.assertEqual(MOD.dispatch_handoffs(con, FakeSpider, now_str="2026-12-17T10:10:00Z")["status"], "idle")
+
+            # Closing task obsoletes pending handoff
+            res2 = MOD.ingest_mail(con, message_id="m-int-2", thread_id="th-2", sender="hr@beta.com",
+                                   subject="Mülakat 2", received_at=stamp, category="interview",
+                                   priority="high", routed_to="spider", now_str=stamp)
+            MOD.set_task_status(con, res2["task"]["task_id"], "done", "tamamlandi", now_str=stamp)
+            self.assertEqual(MOD.dispatch_handoffs(con, FakeSpider, now_str=stamp)["status"], "idle")
+
+    def test_observation_shared_digest_and_fleet_report(self):
+        stamp = "2026-12-17T14:00:00Z"
+        with contextlib.closing(MOD.connect(self.db)) as con:
+            obs = MOD.record_observation(con, "dijitaluni", "watching", "canli oda acik", now_str=stamp)
+            self.assertEqual(obs["status"], "watching")
+            h = MOD.sync_health(con, now_str=stamp)
+            self.assertEqual(h["dijitaluni_observation"]["status"], "watching")
+            self.assertEqual(h["dijitaluni_observation"]["observed_at"], stamp)
+
+            shared = Path(self.tmp.name) / "shared"
+            real_dir = Path(self.tmp.name) / "real"
+            shared.mkdir()
+            real_dir.mkdir()
+            real_tech = real_dir / "tech_radar.md"
+            real_tech.write_text("# Radar\n\n## 2026-12-10\nold\n\n## 2026-12-17\nnew item\n", encoding="utf-8")
+            (shared / "tech_radar.md").symlink_to(real_tech)
+            (shared / "career_pipeline.md").write_text("# Career\n\n## 2026-12-17\n1412 basvuru\n", encoding="utf-8")
+            dig = MOD.shared_digest(shared_dir=shared, now_str=stamp)
+            self.assertIn("new item", dig["files"]["tech_radar.md"]["excerpt"])
+            self.assertNotIn("old", dig["files"]["tech_radar.md"]["excerpt"])
+            self.assertEqual(dig["files"]["system_health.md"]["status"], "missing")
+            # Symlink preserved untouched
+            self.assertTrue((shared / "tech_radar.md").is_symlink())
+
+            ob_db = Path(self.tmp.name) / "openbot.db"
+            with contextlib.closing(sqlite3.connect(ob_db)) as ob, ob:
+                ob.executescript("""
+                    CREATE TABLE projection_agents(agent_id TEXT, agent_json TEXT);
+                    CREATE TABLE projection_routine_runs(agent_id TEXT, status TEXT, started_at TEXT, completed_at TEXT, scheduled_for TEXT);
+                    INSERT INTO projection_agents VALUES ('a1', '{"name":"Iron"}');
+                    INSERT INTO projection_routine_runs VALUES ('a1','succeeded','2026-12-17T08:30:00Z','2026-12-17T08:31:00Z','2026-12-17T08:30:00Z');
+                    INSERT INTO projection_routine_runs VALUES ('a1','failed','2026-12-16T08:30:00Z','2026-12-16T08:30:30Z','2026-12-16T08:30:00Z');
+                """)
+            sp_db = Path(self.tmp.name) / "spider.db"
+            with contextlib.closing(sqlite3.connect(sp_db)) as sp, sp:
+                sp.executescript("""
+                    CREATE TABLE basvuru(ilan_id TEXT, platform TEXT, durum TEXT);
+                    CREATE TABLE ilan(ilan_id TEXT, platform TEXT, sirket TEXT, konum_acik TEXT);
+                    CREATE TABLE firma(ad TEXT, adres_guven TEXT);
+                    INSERT INTO basvuru VALUES ('1','kariyer','basvuruldu');
+                    INSERT INTO ilan VALUES ('1','kariyer','Acme','');
+                """)
+            rep = MOD.fleet_report(con, openbot_db=ob_db, spider_db=sp_db, days=14, now_str=stamp)
+            self.assertEqual(rep["agents"]["Iron"]["success_rate"], 0.5)
+            self.assertEqual(rep["agents"]["Iron"]["p95_duration_sec"], 60.0)
+            self.assertEqual(rep["spider"]["total_applications"], 1)
+            self.assertEqual(rep["spider"]["missing_applied_addresses"], 1)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 [Unit]
-Description=Deliver due personal reminders through Iron
+Description=Deliver due personal reminders (Iron) and critical career handoffs (Spider)
 After=openbot.service
 ConditionPathExists=/mnt/ssd/openbot-native/OpenBot/Shared/Data/personal-ops.db
 
@@ -8,7 +8,7 @@ Type=oneshot
 User=PI_USER
 Group=PI_USER
 Environment=OPENBOT_STATE_DIR=/mnt/ssd/openbot-native/config/OpenBot
-ExecStart=/usr/bin/python3 /usr/local/lib/pi-gateway/scripts/lib/personal-ops.py dispatch-reminders
+ExecStart=/usr/bin/python3 /usr/local/lib/pi-gateway/scripts/lib/personal-ops.py dispatch-events
 TimeoutStartSec=90
 MemoryMax=96M
 Nice=10

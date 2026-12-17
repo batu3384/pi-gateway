@@ -203,6 +203,45 @@ def collect_turns(db_path: Path) -> dict[str, int]:
     return counts
 
 
+def collect_personal_ops(db_path: Path) -> dict[str, int]:
+    out = {
+        "available": 0,
+        "open_tasks": 0,
+        "pending_deliveries": 0,
+        "pending_handoffs": 0,
+        "pending_raw_triage": 0,
+        "gmail_ok": 0,
+        "calendar_ok": 0,
+    }
+    if not db_path.exists():
+        return out
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
+        try:
+            out["open_tasks"] = int(
+                con.execute("SELECT count(*) FROM tasks WHERE status NOT IN ('done','cancelled')").fetchone()[0]
+            )
+            out["pending_deliveries"] = int(
+                con.execute("SELECT count(*) FROM reminder_outbox WHERE state='pending'").fetchone()[0]
+            )
+            if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_handoffs'").fetchone():
+                out["pending_handoffs"] = int(
+                    con.execute("SELECT count(*) FROM task_handoffs WHERE state='pending'").fetchone()[0]
+                )
+            out["pending_raw_triage"] = int(
+                con.execute("SELECT count(*) FROM mail_ledger WHERE state='raw_synced'").fetchone()[0]
+            )
+            state = dict(con.execute("SELECT key, value FROM sync_state").fetchall())
+            out["gmail_ok"] = int(bool(state.get("gmail_last_ok_at")) and not state.get("gmail_last_error"))
+            out["calendar_ok"] = int(bool(state.get("calendar_last_ok_at")) and not state.get("calendar_api_error"))
+            out["available"] = 1
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError):
+        pass
+    return out
+
+
 def probe_api(url_file: Path) -> tuple[int, float]:
     if not url_file.exists():
         return 0, 0.0
@@ -229,6 +268,7 @@ def render_prometheus(
     turns: dict[str, int],
     api_up: int,
     api_latency: float,
+    personal_ops: dict[str, int] | None = None,
 ) -> str:
     lines = [
         "# HELP pi_openbot_active Whether openbot.service is active (1=yes, 0=no)",
@@ -312,6 +352,37 @@ def render_prometheus(
             f"pi_openbot_api_latency_seconds {api_latency:.6f}",
         ]
     )
+    if personal_ops is not None:
+        lines.extend(
+            [
+                "# HELP pi_personal_ops_available Whether personal-ops.db was readable (1=yes, 0=no)",
+                "# TYPE pi_personal_ops_available gauge",
+                f"pi_personal_ops_available {personal_ops['available']}",
+            ]
+        )
+        if personal_ops["available"]:
+            lines.extend(
+                [
+                    "# HELP pi_personal_ops_open_tasks Open Personal Ops tasks",
+                    "# TYPE pi_personal_ops_open_tasks gauge",
+                    f"pi_personal_ops_open_tasks {personal_ops['open_tasks']}",
+                    "# HELP pi_personal_ops_pending_deliveries Pending Personal Ops reminder deliveries",
+                    "# TYPE pi_personal_ops_pending_deliveries gauge",
+                    f"pi_personal_ops_pending_deliveries {personal_ops['pending_deliveries']}",
+                    "# HELP pi_personal_ops_pending_handoffs Pending event-driven career handoffs",
+                    "# TYPE pi_personal_ops_pending_handoffs gauge",
+                    f"pi_personal_ops_pending_handoffs {personal_ops['pending_handoffs']}",
+                    "# HELP pi_personal_ops_pending_raw_triage Raw synced emails awaiting Iron triage",
+                    "# TYPE pi_personal_ops_pending_raw_triage gauge",
+                    f"pi_personal_ops_pending_raw_triage {personal_ops['pending_raw_triage']}",
+                    "# HELP pi_personal_ops_gmail_ok Whether Gmail sync has a healthy last run (1=yes, 0=no)",
+                    "# TYPE pi_personal_ops_gmail_ok gauge",
+                    f"pi_personal_ops_gmail_ok {personal_ops['gmail_ok']}",
+                    "# HELP pi_personal_ops_calendar_ok Whether Calendar sync has a healthy last run (1=yes, 0=no)",
+                    "# TYPE pi_personal_ops_calendar_ok gauge",
+                    f"pi_personal_ops_calendar_ok {personal_ops['calendar_ok']}",
+                ]
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -328,6 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default="/var/lib/pi-gateway/metrics/pi_gateway_openbot.prom")
     ap.add_argument("--unit", default="openbot.service")
     ap.add_argument("--db", default="/mnt/ssd/openbot-native/config/OpenBot/openbot.db")
+    ap.add_argument("--personal-ops-db", default="/mnt/ssd/openbot-native/OpenBot/Shared/Data/personal-ops.db")
     ap.add_argument("--url-file", default="/mnt/ssd/openbot-native/config/OpenBot/automation/url")
     ap.add_argument("--stdout", action="store_true")
     args = ap.parse_args(argv)
@@ -336,8 +408,9 @@ def main(argv: list[str] | None = None) -> int:
     zram = collect_zram()
     procs = collect_processes(args.unit)
     turns = collect_turns(Path(args.db))
+    personal_ops = collect_personal_ops(Path(args.personal_ops_db))
     api_up, api_latency = probe_api(Path(args.url_file))
-    text = render_prometheus(cg, zram, procs, turns, api_up, api_latency)
+    text = render_prometheus(cg, zram, procs, turns, api_up, api_latency, personal_ops=personal_ops)
 
     if args.stdout:
         sys.stdout.write(text)

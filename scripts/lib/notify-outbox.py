@@ -109,8 +109,8 @@ def enqueue(key: str, text: str) -> str:
 class Transport:
     """OpenBot local automation API (loopback only, token header file)."""
 
-    def __init__(self, *, personal: bool = False) -> None:
-        self.personal = personal
+    def __init__(self, *, personal: bool = False, agent_name: str | None = None) -> None:
+        self.personal = bool(personal or agent_name)
         state = os.environ.get("OPENBOT_STATE_DIR") or str(Path.home() / ".config/OpenBot")
         self.db_path = Path(state) / "openbot.db"
         auto = Path(state) / "automation"
@@ -123,11 +123,12 @@ class Transport:
             if ":" in line:
                 name, value = line.split(":", 1)
                 self.headers[name.strip()] = value.strip()
-        mode = "message" if personal else os.environ.get("OPENBOT_ALERT_MODE", "routine")
+        mode = "message" if self.personal else os.environ.get("OPENBOT_ALERT_MODE", "routine")
         if mode not in ("message", "routine"):
             raise RuntimeError("unknown OpenBot alert mode")
         self.routine_id = None
-        configured = self._agent(None, "Iron")["id"] if personal else os.environ.get("JARVIS_AGENT_ID")
+        target_agent = agent_name or ("Iron" if personal else None)
+        configured = self._agent(None, target_agent)["id"] if target_agent else os.environ.get("JARVIS_AGENT_ID")
         if mode == "routine" or not configured:
             agent = self._agent(configured, os.environ.get("JARVIS_AGENT_NAME", "Jarvis"))
             configured = agent["id"]

@@ -162,6 +162,9 @@ if [[ -f "$PERSONAL_OPS_PY" && -f "$PERSONAL_OPS_DB" ]]; then
   echo ""
   echo "=== Personal Ops (Gmail & Tasks) ==="
   python3 "$PERSONAL_OPS_PY" --db "$PERSONAL_OPS_DB" sync-health 2>/dev/null || echo "Personal Ops: kontrol gerekli"
+  echo ""
+  echo "=== Fleet Telemetry (14d) ==="
+  python3 "$PERSONAL_OPS_PY" --db "$PERSONAL_OPS_DB" fleet-report --days 14 2>/dev/null || echo "Fleet telemetry: okunamadi"
 else
   echo "Personal Ops: veritabanı veya program bulunamadı"
 fi

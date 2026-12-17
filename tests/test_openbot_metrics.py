@@ -1,3 +1,4 @@
+import contextlib
 import importlib.util
 import json
 import sqlite3
@@ -85,6 +86,33 @@ class OpenBotMetricsTests(unittest.TestCase):
             self.assertIn("pi_zram_compression_ratio 4.302", prom)
             self.assertNotIn("firecrawl", prom)
             self.assertNotIn("t1", prom)
+
+            po_db = root / "personal-ops.db"
+            with contextlib.closing(sqlite3.connect(po_db)) as pcon, pcon:
+                pcon.executescript("""
+                    CREATE TABLE tasks(task_id TEXT, status TEXT);
+                    CREATE TABLE reminder_outbox(id TEXT, state TEXT);
+                    CREATE TABLE task_handoffs(id TEXT, state TEXT);
+                    CREATE TABLE mail_ledger(message_id TEXT, state TEXT);
+                    CREATE TABLE sync_state(key TEXT PRIMARY KEY, value TEXT);
+                    INSERT INTO tasks VALUES ('t1','open'),('t2','done');
+                    INSERT INTO reminder_outbox VALUES ('r1','pending');
+                    INSERT INTO task_handoffs VALUES ('h1','pending');
+                    INSERT INTO mail_ledger VALUES ('m1','raw_synced');
+                    INSERT INTO sync_state VALUES ('gmail_last_ok_at','2026-12-17T10:00:00Z');
+                """)
+            po = metrics.collect_personal_ops(po_db)
+            self.assertEqual(po["available"], 1)
+            self.assertEqual(po["open_tasks"], 1)
+            self.assertEqual(po["pending_deliveries"], 1)
+            self.assertEqual(po["pending_handoffs"], 1)
+            self.assertEqual(po["pending_raw_triage"], 1)
+            self.assertEqual(po["gmail_ok"], 1)
+            self.assertEqual(po["calendar_ok"], 0)
+            prom_po = metrics.render_prometheus(cg, zr, procs, turns, 1, 0.042, personal_ops=po)
+            self.assertIn("pi_personal_ops_available 1", prom_po)
+            self.assertIn("pi_personal_ops_pending_handoffs 1", prom_po)
+            self.assertIn("pi_personal_ops_gmail_ok 1", prom_po)
 
     def test_grafana_heimdall_dashboard_is_valid_json(self):
         dash_path = ROOT / "config/grafana/provisioning/dashboards/json/heimdall-memory.json"
