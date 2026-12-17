@@ -1595,18 +1595,36 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    readonly = args.cmd in ("task-list", "calendar-conflicts", "brief", "sync-health", "due-reminders", "career-stats")
+    readonly = args.cmd in (
+        "task-list", "calendar-conflicts", "brief", "sync-health",
+        "due-reminders", "career-stats", "shared-digest", "fleet-report",
+    )
     if args.cmd != "init" and not args.db.is_file():
         print(json.dumps({"error": "database missing; restore or initialize first"}))
         return 1
     try:
-        if args.cmd == "dispatch-reminders":
+        if args.cmd in ("dispatch-reminders", "dispatch-events", "dispatch-handoffs"):
             with closing(connect(args.db, readonly=True)) as snapshot:
-                if not get_due_reminders(snapshot):
+                stamp = now_iso()
+                rem_work = args.cmd != "dispatch-handoffs" and (
+                    bool(get_due_reminders(snapshot, stamp))
+                    or bool(snapshot.execute("SELECT 1 FROM reminder_outbox WHERE state='pending' AND retry_at<=? LIMIT 1", (stamp,)).fetchone())
+                )
+                ho_work = args.cmd != "dispatch-reminders" and bool(snapshot.execute(
+                    """SELECT EXISTS(SELECT 1 FROM task_handoffs WHERE state='pending' AND retry_at<=?)
+                           OR EXISTS(SELECT 1 FROM tasks t
+                                     WHERE t.owner_agent='spider' AND t.source='gmail'
+                                       AND t.priority IN ('critical','high')
+                                       AND t.status NOT IN ('done','cancelled')
+                                       AND NOT EXISTS (SELECT 1 FROM task_handoffs h
+                                                       WHERE h.task_id=t.task_id AND h.target_agent='Spider'))""",
+                    (stamp,),
+                ).fetchone()[0])
+                if not rem_work and not ho_work:
                     print('{"status":"idle"}')
                     return 0
         with closing(connect(args.db, readonly=readonly)) as con:
-            if not readonly and args.cmd not in ("google-sync", "dispatch-reminders"):
+            if not readonly and args.cmd not in ("google-sync", "dispatch-reminders", "dispatch-handoffs", "dispatch-events"):
                 con.execute("BEGIN IMMEDIATE")
             if args.cmd == "init":
                 out = {"status": "ok", "db": str(args.db), "shadow_mode": get_state(con, "shadow_mode", "1")}

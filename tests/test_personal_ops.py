@@ -385,6 +385,23 @@ class PersonalOpsTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("ValueError", out["error"])
 
+        # CLI dispatch-events, record-observation, shared-digest, fleet-report succeed cleanly
+        rc, out = run_cli("dispatch-events")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out["status"], "idle")
+
+        rc, out = run_cli("record-observation", "--source", "dijitaluni", "--status", "watching", "--detail", "ok")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out["status"], "watching")
+
+        rc, out = run_cli("shared-digest")
+        self.assertEqual(rc, 0)
+        self.assertIn("files", out)
+
+        rc, out = run_cli("fleet-report", "--days", "7")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out["window_days"], 7)
+
     def test_event_driven_spider_handoff_receipt_and_cancel(self):
         stamp = "2026-12-17T10:00:00Z"
         sent: list[tuple[str, str]] = []
