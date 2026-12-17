@@ -177,7 +177,7 @@ def collect_processes(unit: str = "openbot.service", proc_root: Path = Path("/pr
 
 
 def collect_turns(db_path: Path) -> dict[str, int]:
-    counts = {"running": 0, "completed": 0, "failed": 0, "interrupted": 0}
+    counts = {"running": 0, "completed": 0, "failed": 0, "interrupted": 0, "available": 0}
     if not db_path.exists():
         return counts
     try:
@@ -189,12 +189,13 @@ def collect_turns(db_path: Path) -> dict[str, int]:
                 """
                 select status, count(*)
                 from projection_turns
-                where started_at >= datetime('now', '-24 hours')
+                where julianday(started_at) between julianday('now', '-24 hours') and julianday('now')
                   and status in ('completed', 'failed', 'interrupted')
                 group by status
                 """
             ):
                 counts[status] = int(cnt)
+            counts["available"] = 1
         finally:
             con.close()
     except (sqlite3.Error, OSError):
@@ -297,8 +298,10 @@ def render_prometheus(
             "# TYPE pi_openbot_turns_24h gauge",
         ]
     )
-    for status in ("running", "completed", "failed", "interrupted"):
-        lines.append(f'pi_openbot_turns_24h{{status="{status}"}} {turns[status]}')
+    lines.append(f'pi_openbot_turns_available {turns["available"]}')
+    if turns["available"]:
+        for status in ("running", "completed", "failed", "interrupted"):
+            lines.append(f'pi_openbot_turns_24h{{status="{status}"}} {turns[status]}')
     lines.extend(
         [
             "# HELP pi_openbot_api_up Whether local OpenBot HTTP automation endpoint responds (<500)",

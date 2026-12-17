@@ -109,7 +109,8 @@ def enqueue(key: str, text: str) -> str:
 class Transport:
     """OpenBot local automation API (loopback only, token header file)."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, personal: bool = False) -> None:
+        self.personal = personal
         state = os.environ.get("OPENBOT_STATE_DIR") or str(Path.home() / ".config/OpenBot")
         self.db_path = Path(state) / "openbot.db"
         auto = Path(state) / "automation"
@@ -122,11 +123,11 @@ class Transport:
             if ":" in line:
                 name, value = line.split(":", 1)
                 self.headers[name.strip()] = value.strip()
-        mode = os.environ.get("OPENBOT_ALERT_MODE", "routine")
+        mode = "message" if personal else os.environ.get("OPENBOT_ALERT_MODE", "routine")
         if mode not in ("message", "routine"):
             raise RuntimeError("unknown OpenBot alert mode")
         self.routine_id = None
-        configured = os.environ.get("JARVIS_AGENT_ID")
+        configured = self._agent(None, "Iron")["id"] if personal else os.environ.get("JARVIS_AGENT_ID")
         if mode == "routine" or not configured:
             agent = self._agent(configured, os.environ.get("JARVIS_AGENT_NAME", "Jarvis"))
             configured = agent["id"]
@@ -210,7 +211,7 @@ class Transport:
             if not delivery_id:
                 return ""
         result = self._request("GET", f"/v1/agents/{self.agent_id}/deliveries/{urllib.parse.quote(delivery_id, safe='')}")
-        if row is not None and result.get("status") == "completed":
+        if (row is not None or self.personal) and result.get("status") == "completed":
             answer = str(result.get("answer") or "").strip()
             if not answer or answer.casefold() in {"[[no-update]]", "[silent]"}:
                 return "failed"

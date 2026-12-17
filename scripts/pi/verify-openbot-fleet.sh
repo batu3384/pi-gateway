@@ -88,6 +88,18 @@ if [[ "${OPENBOT_ALERT_MODE:-routine}" == routine ]]; then
     bad "Heimdall alert routine missing or changed"
   fi
 fi
+if OPENBOT_STATE_DIR="$(openbot_state_dir)" python3 "${SCRIPT_DIR}/sync-fleet-routines.py" --check-runtime; then
+  ok "Rutin olayları ve tetikler"
+else
+  bad "Rutin olayı eksik, tetik gecikmiş veya aynı isimde aktif rutin var"
+fi
+if [[ -f "$(openbot_data_root)/OpenBot/Shared/Data/personal-ops.db" ]]; then
+  systemctl is-active --quiet pi-personal-reminders.timer && ok "Personal Ops timer" \
+    || bad "pi-personal-reminders.timer etkin değil"
+  if systemctl is-failed --quiet pi-personal-reminders.service; then
+    bad "Personal Ops bildirim servisi başarısız"
+  fi
+fi
 if [[ -s "$auto_dir/url" && -s "$auto_dir/headers" ]]; then
   if OPENBOT_STATE_DIR="$(openbot_state_dir)" python3 -B - "$SCRIPT_DIR/../lib/notify-outbox.py" <<'PY'
 import runpy, sys

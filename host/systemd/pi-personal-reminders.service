@@ -1,0 +1,16 @@
+[Unit]
+Description=Deliver due personal reminders through Iron
+After=openbot.service
+ConditionPathExists=/mnt/ssd/openbot-native/OpenBot/Shared/Data/personal-ops.db
+
+[Service]
+Type=oneshot
+User=PI_USER
+Group=PI_USER
+Environment=OPENBOT_STATE_DIR=/mnt/ssd/openbot-native/config/OpenBot
+ExecStart=/usr/bin/python3 /usr/local/lib/pi-gateway/scripts/lib/personal-ops.py dispatch-reminders
+TimeoutStartSec=90
+MemoryMax=96M
+Nice=10
+UMask=0077
+NoNewPrivileges=yes

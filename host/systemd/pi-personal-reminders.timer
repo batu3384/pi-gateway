@@ -1,0 +1,10 @@
+[Unit]
+Description=Check due personal reminders independently of Google sync
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=2s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

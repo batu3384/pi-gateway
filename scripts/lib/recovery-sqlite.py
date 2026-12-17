@@ -31,6 +31,10 @@ def verify(path, expected):
         tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not tables or not set(expected) <= tables:
             raise ValueError(f"SQLite schema check failed: {path.name}")
+        if path.name == "personal-ops.db" and con.execute(
+            "SELECT 1 FROM sync_state WHERE key='task_history_v1'"
+        ).fetchone() and not {"task_events", "gmail_queue", "reminder_outbox"} <= tables:
+            raise ValueError("Missing personal operations history or queue")
 
 
 def restored_file(root, relative):

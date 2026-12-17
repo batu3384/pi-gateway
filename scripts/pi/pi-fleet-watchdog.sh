@@ -66,34 +66,38 @@ check openbot "OpenBot servisi durdu" "$(systemctl is-active --quiet openbot.ser
 
 # Observe bloated Chromium renderer tabs without auto-killing active agent work;
 # export OpenBot/zram/PSS/turns metrics for VictoriaMetrics + Grafana.
-if [[ -f "${SCRIPT_DIR}/../lib/openbot-renderer-guard.py" ]]; then
-  python3 "${SCRIPT_DIR}/../lib/openbot-renderer-guard.py" --db "$OB_DB" || true
-fi
-if [[ -f "${SCRIPT_DIR}/../lib/openbot-metrics.py" ]]; then
-  python3 "${SCRIPT_DIR}/../lib/openbot-metrics.py" \
-    --db "$OB_DB" \
-    --url-file "$(dirname "$OB_DB")/automation/url" \
-    --out "/var/lib/pi-gateway/metrics/pi_gateway_openbot.prom" || true
-fi
+observer=""
+python3 "${SCRIPT_DIR}/../lib/openbot-renderer-guard.py" --db "$OB_DB" || observer="renderer"
+python3 "${SCRIPT_DIR}/../lib/openbot-metrics.py" \
+  --db "$OB_DB" \
+  --url-file "$(dirname "$OB_DB")/automation/url" \
+  --out "/var/lib/pi-gateway/metrics/pi_gateway_openbot.prom" || observer="${observer} metrics"
+check telemetry "OpenBot ölçümleri eksik" "$observer"
 
 oom_recent="$(journalctl -k --since '10 minutes ago' --no-pager 2>/dev/null | grep -ciE 'out of memory|oom-killer|killed process' || true)"
 check oom "Bellek yetersizliği (OOM)" "$( [[ "${oom_recent:-0}" -gt 0 ]] && echo "Son 10 dakikada ${oom_recent} OOM olayı")"
 
-# Failed OpenBot routines in the last 20 minutes (silent routine failures).
+# Keep a failed schedule visible until a later scheduled success, not just for 20 minutes.
 failed_routines=""
 if [[ -f "$OB_DB" ]] && failed_routines="$(python3 - "$OB_DB" <<'PY' 2>/dev/null
 import sqlite3, sys
 con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
 rows = con.execute("""
     select distinct ar.name, case
+      when datetime(t.next_run_at)<datetime('now','-10 minutes') then 'overdue'
       when rr.error like '%service_manager_unavailable%' then 'gateway unavailable'
       when rr.status='cancelled' then 'missed schedule'
       else rr.status end
-    from projection_routine_runs rr
-    join projection_agent_routines ar on ar.routine_id = rr.routine_id
-    where (rr.status in ('failed','interrupted') or (rr.status='cancelled' and rr.missed_count>0))
-      and ar.name <> 'Heimdall olayları'
-      and datetime(coalesce(rr.updated_at,rr.created_at)) >= datetime('now', '-20 minutes')
+    from projection_agent_routines ar
+    left join projection_routine_triggers t using(routine_id)
+    left join projection_routine_runs rr on rr.run_id=(
+      select r.run_id from projection_routine_runs r
+      where r.routine_id=ar.routine_id and r.run_kind='scheduled'
+        and r.status in ('succeeded','failed','interrupted','cancelled')
+      order by r.created_at desc limit 1)
+    where ar.active=1 and ar.name <> 'Heimdall olayları' and (
+      datetime(t.next_run_at)<datetime('now','-10 minutes')
+      or rr.status in ('failed','interrupted') or (rr.status='cancelled' and rr.missed_count>0))
     limit 5
 """).fetchall()
 con.close()
@@ -105,7 +109,9 @@ then
   check routines-observer "OpenBot rutin durumu bilinmiyor"
 else
   check routines-observer "OpenBot rutin durumu bilinmiyor" "Rutin veritabanı okunamadı"
+  exit 1
 fi
 
+[[ -z "$observer" ]] || exit 1
 printf '%s\n' "$(date -Is)" >"$HB"
 exit 0

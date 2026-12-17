@@ -75,6 +75,9 @@ native="${OPENBOT_DATA_ROOT:-/mnt/ssd/openbot-native}"
 OPENBOT_BACKUP_DIR="${OPENBOT_STATE_DIR:-$native/config/OpenBot}"
 [[ -d "$OPENBOT_BACKUP_DIR" ]] || OPENBOT_BACKUP_DIR=/mnt/ssd/openbot/data/.config/OpenBot
 db_args=()
+if systemctl is-enabled --quiet pi-personal-reminders.timer 2>/dev/null; then
+  db_args+=(--require openbot-user/Shared/Data/personal-ops.db)
+fi
 [[ "${ENABLE_NETALERTX:-true}" != true ]] || db_args+=(--require data/netalertx/db/app.db)
 [[ "${ENABLE_GATUS:-true}" != true ]] || db_args+=(--require data/gatus/gatus.db)
 if [[ "${OPENBOT_JARVIS_AUTOMATION:-false}" == true || -d "$OPENBOT_BACKUP_DIR" ]]; then

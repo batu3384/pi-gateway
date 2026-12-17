@@ -58,7 +58,7 @@ class PersonalOpsTests(unittest.TestCase):
             self.assertIsNotNone(res1["task"])
             self.assertEqual(res1["task"]["owner_agent"], "spider")
 
-            # Same message_id deduplicates cleanly AND refreshes gmail_last_ok_at
+            # Individual writes cannot certify a complete scan.
             res2 = MOD.ingest_mail(
                 con,
                 message_id="msg-1",
@@ -73,9 +73,9 @@ class PersonalOpsTests(unittest.TestCase):
                 now_str="2026-12-18T09:10:00+03:00",
             )
             self.assertTrue(res2["deduplicated"])
-            self.assertEqual(MOD.get_state(con, "gmail_last_ok_at"), "2026-12-18T06:10:00Z")
+            self.assertFalse(MOD.get_state(con, "gmail_last_ok_at"))
 
-            # DijitalUni mail is shadow-suppressed while shadow_mode=1
+            # A matching sender is not proof of prior delivery.
             res3 = MOD.ingest_mail(
                 con,
                 message_id="msg-du-1",
@@ -88,10 +88,10 @@ class PersonalOpsTests(unittest.TestCase):
                 routed_to="iron",
                 now_str="2026-12-18T09:05:00+03:00",
             )
-            self.assertTrue(res3["shadow_suppressed"])
+            self.assertFalse(res3["shadow_suppressed"])
             self.assertEqual(res3["mail"]["routed_to"], "dijitaluni")
-            self.assertEqual(res3["mail"]["state"], "shadow_logged")
-            self.assertIsNone(res3["task"])
+            self.assertEqual(res3["mail"]["state"], "task_created")
+            self.assertIsNotNone(res3["task"])
 
     def test_raw_synced_mail_upgrades_on_iron_classification(self):
         with contextlib.closing(MOD.connect(self.db)) as con:
@@ -237,7 +237,7 @@ class PersonalOpsTests(unittest.TestCase):
             self.assertEqual(h_api["gmail_status"], "stale")
             self.assertEqual(h_api["max_age_min"], MOD.API_SYNC_MAX_AGE_MIN)
 
-    def test_gmail_api_sync_404_fallback_promo_filter_and_calendar_sync(self):
+    def test_gmail_api_sync_404_fallback_promo_triage_and_calendar_sync(self):
         oauth = Path(self.tmp.name) / "oauth.json"
         oauth.write_text(json.dumps({"client_id": "c", "client_secret": "s", "refresh_token": "r"}), encoding="utf-8")
 
@@ -275,8 +275,8 @@ class PersonalOpsTests(unittest.TestCase):
                 c_res = MOD.calendar_api_sync(con, oauth)
             self.assertEqual(g_res["status"], "ok")
             self.assertEqual(g_res["mode"], "full_fallback_404")
-            self.assertEqual(g_res["ingested"], 1)
-            self.assertEqual(g_res["skipped_promo"], 1)
+            self.assertEqual(g_res["ingested"], 2)
+            self.assertEqual(g_res["skipped"], 0)
             self.assertEqual(MOD.get_state(con, "gmail_history_id"), "9001")
             self.assertEqual(MOD.get_state(con, "gmail_sync_mode"), "api")
             self.assertEqual(c_res["synced"], 2)
@@ -284,6 +284,81 @@ class PersonalOpsTests(unittest.TestCase):
             std = con.execute("SELECT is_all_day FROM calendar_events WHERE event_id='c2'").fetchone()
             self.assertEqual(hol["is_all_day"], 1)
             self.assertEqual(std["is_all_day"], 0)
+
+    def test_partial_page_and_timeout_resume_after_restart(self):
+        oauth = Path(self.tmp.name) / "mock"
+        oauth.touch()
+        with contextlib.closing(MOD.connect(self.db)) as con:
+            MOD.set_state(con, "gmail_history_id", "1")
+            con.commit()
+            first = {"historyId": "10", "nextPageToken": "b",
+                     "history": [{"messagesAdded": [{"message": {"id": "m"}}]}]}
+            with mock.patch.object(MOD, "_google_get", side_effect=[first, TimeoutError()]):
+                self.assertEqual(MOD.gmail_api_sync(con, oauth, token="mock")["status"], "error")
+        with contextlib.closing(MOD.connect(self.db)) as con:
+            self.assertEqual(MOD.get_state(con, "gmail_history_id"), "1")
+            with mock.patch.object(MOD, "_google_get", side_effect=[{"id": "m"}, {"historyId": "12"}]) as get:
+                self.assertEqual(MOD.gmail_api_sync(con, oauth, token="mock")["status"], "pending")
+                self.assertEqual(MOD.gmail_api_sync(con, oauth, token="mock")["status"], "ok")
+                self.assertIn("pageToken=b", get.call_args_list[1].args[0])
+            self.assertEqual(MOD.get_state(con, "gmail_history_id"), "12")
+            self.assertEqual(con.execute("SELECT count(*) FROM mail_ledger").fetchone()[0], 1)
+
+    def test_reminder_retries_and_only_advances_after_receipt(self):
+        with contextlib.closing(MOD.connect(self.db)) as con:
+            args = dict(title="test", source="gmail", source_ref="thread", category="interview",
+                        now_str="2026-12-01T10:00Z")
+            due = "2026-12-02T12:00:00Z"
+            MOD.upsert_task(con, **args, due_at=due)
+            task = MOD.upsert_task(con, **args)["task"]
+            self.assertEqual(task["due_at"], due)
+            con.commit()
+            factory = mock.Mock()
+            client = factory.return_value
+            client.send.side_effect = [TimeoutError(), "delivery"]
+            client.status.side_effect = ["running", "completed"]
+            with self.assertRaises(TimeoutError):
+                MOD.dispatch_reminders(con, factory, "2026-12-01T12:00Z")
+            MOD.dispatch_reminders(con, factory, "2026-12-01T12:01Z")
+            self.assertEqual(client.send.call_args_list[0], client.send.call_args_list[1])
+            self.assertEqual(len(MOD.get_due_reminders(con, "2026-12-01T12:02Z")), 1)
+            MOD.dispatch_reminders(con, factory, "2026-12-01T12:04Z")
+            self.assertEqual(client.send.call_count, 2)
+            self.assertEqual(con.execute("SELECT next_remind_at FROM tasks").fetchone()[0], "2026-12-02T10:00:00Z")
+            MOD.set_task_status(con, task["task_id"], "done", "proof")
+            self.assertEqual(MOD.upsert_task(con, **args, evidence="new")["task"]["evidence"], "proof")
+            with self.assertRaises(ValueError):
+                MOD.set_task_status(con, task["task_id"], "action_needed")
+
+    def test_calendar_cancel_and_cli_failure(self):
+        oauth = Path(self.tmp.name) / "mock"
+        oauth.touch()
+        with contextlib.closing(MOD.connect(self.db)) as con:
+            event = {"id": "c", "start": {"date": "2026-12-20"}, "end": {"date": "2026-12-21"}}
+            pages = [{"items": [], "nextPageToken": "b"}, {"items": [event]},
+                     {"items": [{"id": "c", "status": "cancelled"}]}]
+            with mock.patch.object(MOD, "_google_get", side_effect=pages):
+                self.assertEqual(MOD.calendar_api_sync(con, oauth, token="mock")["synced"], 1)
+                MOD.calendar_api_sync(con, oauth, token="mock")
+            self.assertEqual(con.execute("SELECT status FROM calendar_events").fetchone()[0], "cancelled")
+        with mock.patch.object(MOD, "_refresh_google_token", side_effect=TimeoutError()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertNotEqual(MOD.main(["--db", str(self.db), "google-sync", "--oauth", str(oauth)]), 0)
+
+    def test_plan_alerts_and_academic_actions(self):
+        with contextlib.closing(MOD.connect(self.db)) as con:
+            stamp = "2026-12-01T12:00Z"
+            for plan in ("storage", "compute"):
+                MOD.upsert_subscription(con, vendor="Example", plan=plan, amount=10,
+                                        trial_ends_at="2024-01-01")
+            self.assertFalse(MOD.build_brief(con, now_str=stamp)["subscription_alerts"])
+            MOD.upsert_subscription(con, vendor="Example", plan="compute", amount=12)
+            self.assertEqual(len(MOD.build_brief(con, now_str=stamp)["subscription_alerts"]), 1)
+            for action in ("quiz", "essay", "quiz"):
+                result = MOD.ingest_mail(con, message_id="m", thread_id="t", sender="a@example.edu",
+                                         subject="class", received_at=stamp, category="exam", priority="critical",
+                                         routed_to="dijitaluni", action_ref=action)
+                self.assertFalse(result["shadow_suppressed"])
+            self.assertEqual(con.execute("SELECT count(*) FROM tasks").fetchone()[0], 2)
 
     def test_cli_main_validation_mark_notified_and_record_sync(self):
         def run_cli(*argv):

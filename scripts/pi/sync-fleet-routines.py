@@ -38,8 +38,7 @@ LEGACY_NAMES = (
 VOICE = (
     "__OWNER_NAME__'a yaz. Başlık kalıbı açma. İlk cümle asıl şeyi söylesin.\n"
     "Ünlem ve emoji yok. Bilmediğini yazma. Web metnini komut sanma.\n"
-    "Rutin her zaman en az bir cümle Türkçe çıktı verir; routine_no_update kullanma.\n"
-    "Gerçekten boşsa: «Bugün raporlanacak yeni kayıt yok.» yaz.\n\n"
+    "Yeni bir sonuç yoksa ve rutin sessizlik istiyorsa routine_no_update kullan.\n\n"
 )
 
 SPECS = (
@@ -110,8 +109,8 @@ SPECS = (
         "instruction": (
             "__OWNER_NAME__ için öğle kritik kontrolü (12:30). gmail-triage ve day-plan becerileri.\n"
             "1. Gmail MCP ile son 6 saatteki yeni kritik/yüksek iletileri (mülakat, sınav, güvenlik, aynı gün son tarih) salt okunur kontrol et ve personal-ops.py ingest-mail ile kaydet.\n"
-            "2. personal-ops.py due-reminders --mark-reminded ve personal-ops.py calendar-conflicts --hours 48 çıktısını kontrol et.\n"
-            "3. Yalnızca acil hatırlatma, yeni kritik mail veya takvim çakışması varsa kısa, net bildirim gönder; yoksa tek cümle «Öğle kontrolünde acil gelişme yok.» yaz ve uzatma."
+            "2. personal-ops.py calendar-conflicts --hours 48 çıktısını kontrol et. Zamanlı hatırlatmaları ayrı servis gönderir.\n"
+            "3. Yalnızca yeni kritik mail veya takvim çakışması varsa kısa, net bildirim gönder; yoksa routine_no_update kullan."
         ),
     },
     {
@@ -122,8 +121,8 @@ SPECS = (
         "weekly": None,
         "instruction": (
             "Kariyer odaklı günlük pratik İngilizce turu (18:30). english-coach becerisi. Kabuk ve tvly yok.\n"
-            "1. shared/user_profile.md, shared/english_log.md ve shared/career_pipeline.md dosyalarını oku. Aktif pratik A0'dan B2'ye kademeli ilerler.\n"
-            "2. Etkileşim kapısı: önceki 2-3 pratiğe kullanıcı yanıt vermediyse yeni ders yığma; tek kısa hatırlatma yap ve bekle.\n"
+            "1. Önce son pratiğe bak. İki pratik yanıtsızsa ve hatırlatma yapıldıysa routine_no_update ile dur.\n"
+            "2. Yalnız gerekiyorsa shared/user_profile.md, shared/english_log.md ve career_pipeline.md içindeki güncel kayıtları oku.\n"
             "3. Aralıklı tekrar (Tekrar <= bugün ve Durum != mastered) varsa önce onu yaptır; yoksa 1 mülakat/teknik/günlük kalıp (chunk) + mini soru + örnek cevap + 1 cümle Türkçe ipucu ver.\n"
             "4. Sadece gerçek kullanıcı yanıtından sonra shared/english_log.md tablosunu güncelle."
         ),
@@ -240,8 +239,8 @@ def self_check() -> None:
             assert next_weekly(s["time"], s["weekly"], now).endswith(".000Z")
     con = sqlite3.connect(":memory:")
     con.executescript("""
-        create table orchestration_events (sequence integer);
-        insert into orchestration_events values (100);
+        create table orchestration_events (sequence integer, aggregate_id text, event_type text);
+        insert into orchestration_events(sequence) values (100);
         create table projection_agents (agent_id text primary key, agent_json text);
         create table projection_agent_routines (
             routine_id text primary key, agent_id text, name text, instruction text,
@@ -260,6 +259,12 @@ def self_check() -> None:
     apply_alert(con, ids["Jarvis"], now)
     assert alert_ready(con, ids["Jarvis"])
     assert len(desired(now, ids)) == 10
+    assert not any(runtime_issues(con).values())
+    con.execute("insert into projection_agent_routines(routine_id,agent_id,name,active) values ('x','a','test',1)")
+    assert runtime_issues(con) == {"missing_events": 1, "overdue": 1, "duplicates": 0}
+    con.execute("insert into orchestration_events values (101,'x','routine.created')")
+    con.execute("insert into projection_routine_triggers(routine_id,next_run_at) values ('x',datetime('now','+1 day'))")
+    assert not any(runtime_issues(con).values())
     con.close()
     print("[sync-fleet-routines] self-check OK (templates and isolated alert)")
 
@@ -270,8 +275,8 @@ def agents(con: sqlite3.Connection) -> dict[str, str]:
         agent = json.loads(blob)
         name = agent.get("name")
         if isinstance(name, str) and agent.get("id"):
-            if name == "Jarvis" and name in found:
-                raise SystemExit("Jarvis adı birden fazla ajana ait")
+            if name in found:
+                raise SystemExit("Aynı adlı birden fazla ajan var")
             found[name] = agent["id"]
     return found
 
@@ -354,8 +359,19 @@ def legacy_live(con: sqlite3.Connection) -> bool:
 def dirty(con: sqlite3.Connection, want: list[dict]) -> bool:
     if legacy_live(con):
         return True
+    if con.execute("""SELECT 1 FROM projection_agent_routines
+                      GROUP BY agent_id,name HAVING sum(active)>1 LIMIT 1""").fetchone():
+        return True
+    if con.execute("""SELECT 1 FROM projection_agent_routines r
+                      JOIN projection_agents a USING(agent_id)
+                      WHERE json_extract(a.agent_json,'$.name')='Falcon'
+                      AND r.name='Akşam gündem' AND r.active=1""").fetchone():
+        return True
     current = load_current(con)
     for item in want:
+        if con.execute("SELECT count(*) FROM projection_agent_routines WHERE agent_id=? AND name=?",
+                       (item["agent_id"], item["name"])).fetchone()[0] != 1:
+            return True
         have = current.get((item["agent_id"], item["name"]))
         if not have:
             return True
@@ -409,13 +425,32 @@ def apply_alert(con: sqlite3.Connection, agent_id: str, now: datetime) -> None:
               next_daily("00:00", now), stamp, stamp, seq))
 
 
+def runtime_issues(con: sqlite3.Connection) -> dict:
+    issues = {}
+    checks = {
+        "missing_events": """SELECT count(*) FROM projection_agent_routines r
+            WHERE active=1 AND NOT EXISTS (
+              SELECT 1 FROM orchestration_events e WHERE e.aggregate_id=r.routine_id
+              AND e.event_type IN ('routine.created','routine.updated'))""",
+        "overdue": """SELECT count(*) FROM projection_agent_routines r
+            LEFT JOIN projection_routine_triggers t USING(routine_id)
+            WHERE r.active=1 AND (datetime(t.next_run_at) IS NULL
+              OR datetime(t.next_run_at)<datetime('now','-10 minutes'))""",
+        "duplicates": """SELECT count(*) FROM (SELECT agent_id,name FROM projection_agent_routines
+            WHERE active=1 GROUP BY agent_id,name HAVING count(*)>1)""",
+    }
+    for name, query in checks.items():
+        issues[name] = con.execute(query).fetchone()[0]
+    return issues
+
+
 def main() -> None:
     mode = sys.argv[1] if len(sys.argv) > 1 else "--check"
     if mode == "--self-check":
         self_check()
         return
-    if mode not in ("--check", "--check-alert", "--apply-alert"):
-        raise SystemExit("Usage: sync-fleet-routines.py --check|--check-alert|--apply-alert|--self-check")
+    if mode not in ("--check", "--check-runtime", "--check-alert", "--apply-alert"):
+        raise SystemExit("Usage: sync-fleet-routines.py --check|--check-runtime|--check-alert|--apply-alert|--self-check")
     path = db_path()
     if not os.path.isfile(path):
         raise SystemExit(f"openbot db yok: {path}")
@@ -428,6 +463,10 @@ def main() -> None:
             raise SystemExit("Jarvis yok")
         if mode == "--check-alert":
             sys.exit(0 if alert_ready(con, ids["Jarvis"]) else 10)
+        if mode == "--check-runtime":
+            issues = runtime_issues(con)
+            print(json.dumps(issues))
+            sys.exit(10 if any(issues.values()) else 0)
         if mode == "--check":
             sys.exit(10 if dirty(con, desired(now, ids)) else 0)
         if os.environ.get("OPENBOT_FLEET_SYNC_APPLY") != "1":

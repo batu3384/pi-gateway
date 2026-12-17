@@ -49,9 +49,14 @@ class OpenBotMetricsTests(unittest.TestCase):
             con.execute("insert into projection_turns values ('t1','running',datetime('now'),NULL)")
             con.execute("insert into projection_turns values ('t2','completed',datetime('now'),datetime('now'))")
             con.execute("insert into projection_turns values ('t3','failed',datetime('now'),datetime('now'))")
+            con.execute("""insert into projection_turns values
+                        ('old','completed',strftime('%Y-%m-%dT%H:%M:%SZ','now','-86401 seconds'),datetime('now')),
+                        ('future','failed',strftime('%Y-%m-%dT%H:%M:%SZ','now','+2 hours'),datetime('now'))""")
             con.commit()
             con.close()
             turns = metrics.collect_turns(db)
+            self.assertEqual(turns["available"], 1)
+            self.assertEqual(metrics.collect_turns(root / "absent.db")["available"], 0)
             self.assertEqual(turns["running"], 1)
             self.assertEqual(turns["completed"], 1)
             self.assertEqual(turns["failed"], 1)
