@@ -134,6 +134,7 @@ SPECS = (
         "name": "Kültür Monografı · Salı",
         "time": "20:30",
         "weekly": 2,
+        "active": 0,
         "instruction": (
             "İsteğe bağlı kültür monografı hazırlığı. culture-file becerisiyle beş bağımsız hikâye seç. shared/culture_library.md üzerinden tekrarı ele. "
             "Kaynakları ve görselleri doğrula, aynı haftanın sayı dizininde taslağı hazırla. PDF gönderme."
@@ -145,6 +146,7 @@ SPECS = (
         "name": "Kültür Monografı · Cumartesi",
         "time": "18:00",
         "weekly": 6,
+        "active": 0,
         "instruction": (
             "İsteğe bağlı kültür monografı yayını. culture-file becerisiyle haftanın doğrulanmış beş hikâyesini tek A4 sayısında yayımla. "
             "Taslak eksikse dur. /usr/local/lib/pi-gateway/scripts/pi/render-ultron-pdf.sh kullan. "
@@ -300,6 +302,7 @@ def desired(now: datetime, ids: dict[str, str]) -> list[dict]:
                 "id": str(uuid.uuid5(NS, spec["key"])),
                 "agent_id": agent_id,
                 "name": spec["name"],
+                "active": spec.get("active", 1),
                 "instruction": spec["instruction"].replace("__OWNER_NAME__", owner),
                 "schedule_json": json.dumps(schedule, separators=(",", ":")),
                 "next_run_at": when,
@@ -356,7 +359,7 @@ def dirty(con: sqlite3.Connection, want: list[dict]) -> bool:
         have = current.get((item["agent_id"], item["name"]))
         if not have:
             return True
-        if have["instruction"] != item["instruction"] or have["active"] != 1:
+        if have["instruction"] != item["instruction"] or have["active"] != item["active"]:
             return True
         if have["timezone"] != TZ_NAME or have["schedule_json"] != item["schedule_json"]:
             return True

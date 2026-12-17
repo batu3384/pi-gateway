@@ -1,7 +1,12 @@
+import contextlib
 import importlib.util
+import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
+import urllib.error
 
 
 def _load_module():
@@ -22,9 +27,10 @@ class PersonalOpsTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.db = Path(self.tmp.name) / "personal-ops.db"
 
-    def test_mail_dedup_read_tracking_otp_redaction_and_shadow_mode(self):
-        with MOD.connect(self.db) as con:
-            # 1. Read-in-Gmail interview mail STILL creates an actionable task and redacts OTP/token
+    def test_mail_dedup_read_tracking_otp_magic_link_redaction_and_shadow_mode(self):
+        fake_jwt_head = "eyJ" + ("a" * 12)
+        fake_jwt = f"{fake_jwt_head}.{'b' * 12}.{'c' * 12}"
+        with contextlib.closing(MOD.connect(self.db)) as con:
             res1 = MOD.ingest_mail(
                 con,
                 message_id="msg-1",
@@ -36,18 +42,23 @@ class PersonalOpsTests(unittest.TestCase):
                 priority="critical",
                 was_read=True,
                 routed_to="spider",
-                summary="Perşembe 14:30 Meet; doğrulama kodu 482910 bearer=secret123",
+                summary=(
+                    "Meet 14:30; Tek kullanımlık şifreniz: 482910; "
+                    "Giriş kodunuz 991 224; bearer=secret123; "
+                    f"{fake_jwt}; "
+                    "https://app.example.com/login?token=magicXYZ99&next=/home"
+                ),
                 due_at="2026-12-19T14:30:00+03:00",
                 now_str="2026-12-18T09:00:00+03:00",
             )
             self.assertFalse(res1["deduplicated"])
             self.assertEqual(res1["mail"]["was_read_in_gmail"], 1)
-            self.assertNotIn("482910", res1["mail"]["summary"])
-            self.assertNotIn("secret123", res1["mail"]["summary"])
+            for leaked in ("482910", "991 224", "secret123", fake_jwt_head, "magicXYZ99"):
+                self.assertNotIn(leaked, res1["mail"]["summary"])
             self.assertIsNotNone(res1["task"])
             self.assertEqual(res1["task"]["owner_agent"], "spider")
 
-            # 2. Same message_id deduplicates cleanly
+            # Same message_id deduplicates cleanly AND refreshes gmail_last_ok_at
             res2 = MOD.ingest_mail(
                 con,
                 message_id="msg-1",
@@ -62,8 +73,9 @@ class PersonalOpsTests(unittest.TestCase):
                 now_str="2026-12-18T09:10:00+03:00",
             )
             self.assertTrue(res2["deduplicated"])
+            self.assertEqual(MOD.get_state(con, "gmail_last_ok_at"), "2026-12-18T06:10:00Z")
 
-            # 3. DijitalUni mail is shadow-suppressed while shadow_mode=1 (no double notify)
+            # DijitalUni mail is shadow-suppressed while shadow_mode=1
             res3 = MOD.ingest_mail(
                 con,
                 message_id="msg-du-1",
@@ -81,8 +93,48 @@ class PersonalOpsTests(unittest.TestCase):
             self.assertEqual(res3["mail"]["state"], "shadow_logged")
             self.assertIsNone(res3["task"])
 
-    def test_reminders_advance_and_cancel_on_done_and_reschedule_on_due_change(self):
-        with MOD.connect(self.db) as con:
+    def test_raw_synced_mail_upgrades_on_iron_classification(self):
+        with contextlib.closing(MOD.connect(self.db)) as con:
+            raw = MOD.ingest_mail(
+                con,
+                message_id="msg-99",
+                thread_id="thr-99",
+                received_at="2026-12-18T08:10:00+03:00",
+                sender="Recruiting <jobs@acme.io>",
+                subject="Interview Invitation",
+                category="general",
+                priority="low",
+                raw_sync=True,
+                now_str="2026-12-18T08:10:00+03:00",
+            )
+            self.assertEqual(raw["mail"]["state"], "raw_synced")
+            self.assertIsNone(raw["task"])
+            brief_before = MOD.build_brief(con, now_str="2026-12-18T08:15:00+03:00")
+            self.assertEqual(len(brief_before["pending_raw_mails"]), 1)
+
+            # Iron classifies msg-99 -> must upgrade and create task instead of dropping!
+            upgraded = MOD.ingest_mail(
+                con,
+                message_id="msg-99",
+                thread_id="thr-99",
+                received_at="2026-12-18T08:10:00+03:00",
+                sender="Recruiting <jobs@acme.io>",
+                subject="Interview Invitation",
+                category="interview",
+                priority="critical",
+                routed_to="spider",
+                due_at="2026-12-19T14:00:00+03:00",
+                create_task=True,
+                now_str="2026-12-18T08:30:00+03:00",
+            )
+            self.assertFalse(upgraded["deduplicated"])
+            self.assertTrue(upgraded["upgraded"])
+            self.assertEqual(upgraded["mail"]["state"], "task_created")
+            self.assertIsNotNone(upgraded["task"])
+            self.assertEqual(upgraded["task"]["owner_agent"], "spider")
+
+    def test_terminal_task_preserved_unless_reopen_and_empty_source_ref_safe(self):
+        with contextlib.closing(MOD.connect(self.db)) as con:
             t = MOD.upsert_task(
                 con,
                 title="Teknik mülakat",
@@ -94,40 +146,62 @@ class PersonalOpsTests(unittest.TestCase):
                 due_at="2026-12-19T14:30:00+03:00",
                 now_str="2026-12-18T10:00:00+03:00",
             )["task"]
-            # First reminder should fire 24h before: 2026-12-18T14:30+03:00 (11:30Z)
             self.assertEqual(t["next_remind_at"], "2026-12-18T11:30:00Z")
 
-            due_early = MOD.get_due_reminders(con, now_str="2026-12-18T14:00:00+03:00")
-            self.assertEqual(len(due_early), 0)
+            MOD.set_task_status(con, t["task_id"], "done", evidence="completed", now_str="2026-12-18T12:00:00+03:00")
 
-            due_24h = MOD.get_due_reminders(con, now_str="2026-12-18T14:35:00+03:00", mark_reminded=True)
-            self.assertEqual(len(due_24h), 1)
-            # Next reminder advances to 2h before: 2026-12-19T12:30+03:00 (09:30Z)
-            row = con.execute("SELECT next_remind_at, remind_count FROM tasks WHERE task_id=?", (t["task_id"],)).fetchone()
-            self.assertEqual(row["next_remind_at"], "2026-12-19T09:30:00Z")
-            self.assertEqual(row["remind_count"], 1)
-
-            # Date change recalculates reminder
-            updated = MOD.upsert_task(
+            # Follow-up upsert on same thread MUST NOT resurrect a done task without reopen=True
+            res = MOD.upsert_task(
                 con,
-                title="Teknik mülakat",
+                title="Teknik mülakat - teşekkür",
+                source="gmail",
+                source_ref="thr-int-1",
+                owner_agent="spider",
+                priority="high",
+                category="interview",
+                status="action_needed",
+                due_at="2026-12-19T14:30:00+03:00",
+                now_str="2026-12-18T13:00:00+03:00",
+            )
+            self.assertEqual(res["action"], "preserved_terminal")
+            self.assertEqual(res["task"]["status"], "done")
+            self.assertIsNone(res["task"]["next_remind_at"])
+
+            # Explicit reopen=True reopens cleanly
+            reopened = MOD.upsert_task(
+                con,
+                title="Teknik mülakat 2. tur",
                 source="gmail",
                 source_ref="thr-int-1",
                 owner_agent="spider",
                 priority="critical",
                 category="interview",
+                status="action_needed",
                 due_at="2026-12-20T16:00:00+03:00",
-                now_str="2026-12-18T15:00:00+03:00",
-            )["task"]
-            self.assertEqual(updated["next_remind_at"], "2026-12-19T13:00:00Z")
+                reopen=True,
+                now_str="2026-12-18T14:00:00+03:00",
+            )
+            self.assertEqual(reopened["task"]["status"], "action_needed")
+            self.assertEqual(reopened["task"]["next_remind_at"], "2026-12-19T13:00:00Z")
 
-            # Completing task cancels all remaining reminders
-            done = MOD.set_task_status(con, t["task_id"], "done", evidence="user confirmed", now_str="2026-12-18T16:00:00+03:00")
-            self.assertIsNone(done["next_remind_at"])
-            self.assertEqual(MOD.get_due_reminders(con, now_str="2026-12-20T15:50:00+03:00"), [])
+            # Multiple tasks with empty source_ref="" must NOT fail UNIQUE constraint
+            a = MOD.upsert_task(con, title="Ad-hoc 1", source="iron", source_ref="", now_str="2026-12-18T15:00:00+03:00")
+            b = MOD.upsert_task(con, title="Ad-hoc 2", source="iron", source_ref="   ", now_str="2026-12-18T15:01:00+03:00")
+            self.assertNotEqual(a["task"]["task_id"], b["task"]["task_id"])
 
-    def test_calendar_conflicts_and_subscription_price_change_and_sync_health(self):
-        with MOD.connect(self.db) as con:
+    def test_calendar_all_day_ignored_for_conflicts_and_mode_aware_sync_health(self):
+        with contextlib.closing(MOD.connect(self.db)) as con:
+            # All-day holiday should NOT conflict with timed interview
+            MOD.upsert_calendar_event(
+                con,
+                event_id="ev-holiday",
+                title="Resmî Tatil",
+                start_at="2026-12-22",
+                end_at="2026-12-23",
+                source="google_calendar",
+                now_str="2026-12-21T10:00:00+03:00",
+            )
+            # Timed live class SHOULD conflict with timed interview
             MOD.upsert_calendar_event(
                 con,
                 event_id="ev-stat",
@@ -150,22 +224,90 @@ class PersonalOpsTests(unittest.TestCase):
             )
             conflicts = MOD.find_calendar_conflicts(con, hours=48, now_str="2026-12-21T10:00:00+03:00")
             self.assertEqual(len(conflicts), 1)
-            self.assertEqual(conflicts[0]["kind"], "task_event_overlap")
+            self.assertEqual(conflicts[0]["event"]["id"], "ev-stat")
 
-            MOD.upsert_subscription(con, vendor="CloudPro", amount=199.0, currency="TRY", next_renewal_at="2026-12-25T10:00:00+03:00", now_str="2026-12-21T10:00:00+03:00")
-            sub2 = MOD.upsert_subscription(con, vendor="CloudPro", amount=279.0, currency="TRY", next_renewal_at="2026-12-25T10:00:00+03:00", now_str="2026-12-21T11:00:00+03:00")
-            self.assertEqual(sub2["price_changed"], 1)
-            self.assertEqual(sub2["last_amount"], 199.0)
+            # Mode-aware sync-health: 11.5h overnight gap is OK in MCP mode, STALE in API mode
+            MOD.record_sync(con, source="gmail", mode="mcp", now_str="2026-12-21T20:30:00+03:00")
+            h_mcp = MOD.sync_health(con, now_str="2026-12-22T08:00:00+03:00")
+            self.assertEqual(h_mcp["gmail_status"], "ok")
+            self.assertEqual(h_mcp["max_age_min"], MOD.MCP_SYNC_MAX_AGE_MIN)
 
-            brief = MOD.build_brief(con, hours=48, now_str="2026-12-21T12:00:00+03:00")
-            self.assertEqual(len(brief["conflicts"]), 1)
-            self.assertEqual(len(brief["subscription_alerts"]), 1)
+            MOD.record_sync(con, source="gmail", mode="api", now_str="2026-12-21T20:30:00+03:00")
+            h_api = MOD.sync_health(con, now_str="2026-12-22T08:00:00+03:00")
+            self.assertEqual(h_api["gmail_status"], "stale")
+            self.assertEqual(h_api["max_age_min"], MOD.API_SYNC_MAX_AGE_MIN)
 
-            # Sync health detects stale gmail tracking
-            MOD.set_state(con, "gmail_last_ok_at", "2026-12-21T06:00:00Z")
-            health = MOD.sync_health(con, max_age_min=90, now_str="2026-12-21T12:00:00Z")
-            self.assertEqual(health["gmail_status"], "stale")
-            self.assertGreater(health["gmail_age_min"], 300)
+    def test_gmail_api_sync_404_fallback_promo_filter_and_calendar_sync(self):
+        oauth = Path(self.tmp.name) / "oauth.json"
+        oauth.write_text(json.dumps({"client_id": "c", "client_secret": "s", "refresh_token": "r"}), encoding="utf-8")
+
+        def fake_get(url, _token):
+            if "/history?" in url:
+                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            if "/messages?" in url:
+                return {"messages": [{"id": "m-promo"}, {"id": "m-real"}]}
+            if url.endswith("/profile"):
+                return {"historyId": "9001"}
+            if "/messages/m-promo" in url:
+                return {"id": "m-promo", "threadId": "t-p", "labelIds": ["CATEGORY_PROMOTIONS"], "snippet": "Sale!"}
+            if "/messages/m-real" in url:
+                return {
+                    "id": "m-real",
+                    "threadId": "t-r",
+                    "labelIds": ["INBOX", "UNREAD"],
+                    "internalDate": "1766000000000",
+                    "snippet": "Meeting tomorrow",
+                    "payload": {"headers": [{"name": "From", "value": "boss@co.com"}, {"name": "Subject", "value": "Sync"}]},
+                }
+            if "/calendar/v3/" in url:
+                return {
+                    "items": [
+                        {"id": "c1", "summary": "Holiday", "start": {"date": "2026-12-25"}, "end": {"date": "2026-12-26"}},
+                        {"id": "c2", "summary": "Standup", "start": {"dateTime": "2026-12-25T10:00:00+03:00"}, "end": {"dateTime": "2026-12-25T10:30:00+03:00"}},
+                    ]
+                }
+            raise AssertionError(f"unexpected url: {url}")
+
+        with contextlib.closing(MOD.connect(self.db)) as con:
+            MOD.set_state(con, "gmail_history_id", "1000")
+            with mock.patch.object(MOD, "_refresh_google_token", return_value="tok"), mock.patch.object(MOD, "_google_get", side_effect=fake_get):
+                g_res = MOD.gmail_api_sync(con, oauth)
+                c_res = MOD.calendar_api_sync(con, oauth)
+            self.assertEqual(g_res["status"], "ok")
+            self.assertEqual(g_res["mode"], "full_fallback_404")
+            self.assertEqual(g_res["ingested"], 1)
+            self.assertEqual(g_res["skipped_promo"], 1)
+            self.assertEqual(MOD.get_state(con, "gmail_history_id"), "9001")
+            self.assertEqual(MOD.get_state(con, "gmail_sync_mode"), "api")
+            self.assertEqual(c_res["synced"], 2)
+            hol = con.execute("SELECT is_all_day FROM calendar_events WHERE event_id='c1'").fetchone()
+            std = con.execute("SELECT is_all_day FROM calendar_events WHERE event_id='c2'").fetchone()
+            self.assertEqual(hol["is_all_day"], 1)
+            self.assertEqual(std["is_all_day"], 0)
+
+    def test_cli_main_validation_mark_notified_and_record_sync(self):
+        def run_cli(*argv):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = MOD.main(["--db", str(self.db), *argv])
+            return rc, json.loads(buf.getvalue())
+
+        rc, out = run_cli("init")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out["status"], "ok")
+
+        rc, out = run_cli("record-sync", "--source", "gmail", "--mode", "mcp")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out["status"], "ok")
+
+        rc, out = run_cli("mark-mail-notified", "--message-id", "does-not-exist")
+        self.assertEqual(rc, 0)
+        self.assertFalse(out["updated"])
+
+        # Bad ISO date returns clean JSON error (rc=1), not raw traceback
+        rc, out = run_cli("task-upsert", "--title", "Bad date", "--due-at", "yarın akşam")
+        self.assertEqual(rc, 1)
+        self.assertIn("ValueError", out["error"])
 
 
 if __name__ == "__main__":

@@ -161,5 +161,5 @@ PERSONAL_OPS_DB="${PERSONAL_OPS_DB:-/mnt/ssd/openbot-native/OpenBot/Shared/Data/
 if [[ -f "$PERSONAL_OPS_PY" && -f "$PERSONAL_OPS_DB" ]]; then
   echo ""
   echo "=== Personal Ops (Gmail & Tasks) ==="
-  python3 "$PERSONAL_OPS_PY" --db "$PERSONAL_OPS_DB" sync-health --max-age-min 360 2>/dev/null || true
+  python3 "$PERSONAL_OPS_PY" --db "$PERSONAL_OPS_DB" sync-health 2>/dev/null || true
 fi

@@ -14,5 +14,5 @@ description: "Gmail MCP ile salt okunur (okunmuş mailler dahil) posta tarama, s
    - `billing` / `subscription` (`high`, `routed_to=iron`): fatura, son ödeme tarihi, abonelik yenileme/zam, ücretsiz deneme bitişi → ayrıca `personal-ops.py sub-upsert` çalıştır.
    - `reply_needed` / `waiting_reply` (`high`/`medium`, `routed_to=iron`): belge istenen, cevap bekleyen veya yanıtı geciken kişisel yazışmalar.
    - Reklam/bülten: düşük öncelik, görev açma, sessiz geç.
-4. **Kayıt & Tekilleştirme:** Her önemli iletiyi ham gövde olmadan `python3 /usr/local/lib/pi-gateway/scripts/lib/personal-ops.py ingest-mail ...` ile kaydet; gönderildiğinde `mark-mail-notified` ile işaretle.
+4. **Kayıt & Tekilleştirme:** Her önemli iletiyi ham gövde olmadan `python3 /usr/local/lib/pi-gateway/scripts/lib/personal-ops.py ingest-mail ...` ile kaydet (`pending_raw_mails` kayıtları dahil — `ingest-mail` ham senkron kayıtlarını otomatik yükseltir); gönderildiğinde `mark-mail-notified` ile işaretle. Hiç yeni önemli ileti çıkmasa bile tarama başarıyla bittiğinde `personal-ops.py record-sync --source gmail --mode mcp` çalıştır.
 5. **Çakışma & Sağlık:** Son tarihli mülakat/sınav eklendikten sonra `personal-ops.py calendar-conflicts --hours 72` çalıştır ve çakışma varsa bildir. Yeni kritik/yüksek kayıt yoksa sessiz kal.
