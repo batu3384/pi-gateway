@@ -1031,10 +1031,10 @@ def fleet_report(
             ob.row_factory = sqlite3.Row
             rows = ob.execute(
                 """SELECT json_extract(a.agent_json,'$.name') AS agent,
-                          r.status, r.started_at, r.completed_at
+                          r.status, r.created_at, r.updated_at, COALESCE(r.missed_count, 0) AS missed_count
                    FROM projection_routine_runs r
                    JOIN projection_agents a USING(agent_id)
-                   WHERE COALESCE(r.started_at, r.scheduled_for) >= ?""",
+                   WHERE COALESCE(r.created_at, r.scheduled_for) >= ?""",
                 (cutoff,),
             ).fetchall()
             durations: dict[str, list[float]] = {}
@@ -1047,9 +1047,11 @@ def fleet_report(
                 st = (row["status"] or "").lower()
                 if st in bucket:
                     bucket[st] += 1
-                if row["started_at"] and row["completed_at"]:
+                if row["missed_count"]:
+                    bucket["missed"] += int(row["missed_count"])
+                if st in ("succeeded", "failed") and row["created_at"] and row["updated_at"]:
                     try:
-                        dur = (parse_dt(row["completed_at"]) - parse_dt(row["started_at"])).total_seconds()
+                        dur = (parse_dt(row["updated_at"]) - parse_dt(row["created_at"])).total_seconds()
                         if dur >= 0:
                             durations.setdefault(name, []).append(dur)
                     except ValueError:

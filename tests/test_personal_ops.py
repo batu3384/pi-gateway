@@ -454,10 +454,13 @@ class PersonalOpsTests(unittest.TestCase):
             with contextlib.closing(sqlite3.connect(ob_db)) as ob, ob:
                 ob.executescript("""
                     CREATE TABLE projection_agents(agent_id TEXT, agent_json TEXT);
-                    CREATE TABLE projection_routine_runs(agent_id TEXT, status TEXT, started_at TEXT, completed_at TEXT, scheduled_for TEXT);
+                    CREATE TABLE projection_routine_runs(
+                        agent_id TEXT, status TEXT, created_at TEXT, updated_at TEXT,
+                        scheduled_for TEXT, missed_count INTEGER
+                    );
                     INSERT INTO projection_agents VALUES ('a1', '{"name":"Iron"}');
-                    INSERT INTO projection_routine_runs VALUES ('a1','succeeded','2026-12-17T08:30:00Z','2026-12-17T08:31:00Z','2026-12-17T08:30:00Z');
-                    INSERT INTO projection_routine_runs VALUES ('a1','failed','2026-12-16T08:30:00Z','2026-12-16T08:30:30Z','2026-12-16T08:30:00Z');
+                    INSERT INTO projection_routine_runs VALUES ('a1','succeeded','2026-12-17T08:30:00Z','2026-12-17T08:31:00Z','2026-12-17T08:30:00Z',0);
+                    INSERT INTO projection_routine_runs VALUES ('a1','failed','2026-12-16T08:30:00Z','2026-12-16T08:30:30Z','2026-12-16T08:30:00Z',1);
                 """)
             sp_db = Path(self.tmp.name) / "spider.db"
             with contextlib.closing(sqlite3.connect(sp_db)) as sp, sp:
