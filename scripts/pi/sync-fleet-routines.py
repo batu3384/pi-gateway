@@ -47,28 +47,29 @@ SPECS = (
         "key": "falcon-morning",
         "agent": "Falcon",
         "name": "Sabah gündem",
-        "time": "07:30",
+        "time": "07:00",
         "weekly": None,
         "instruction": VOICE + (
-            "Sabah bülteni (07:30). news-radar becerisi. Yerleşik arama kullan, tvly yok. Görsel ve şema yok.\n"
-            "Son 24 saatten en fazla üç doğrulanmış gelişme: teknoloji, yapay zeka, ekonomi/piyasalar, siber güvenlik, jeopolitik, stratejik sektörler.\n"
-            "Önceki bültenleri tekrarlama. Bağlantılar hariç toplam en fazla 900 karakter. Her haber: numaralı başlık, ne oldu, etki, kaynak.\n"
-            "Bizzat açtığın sayfanın linkini ver (varsa ikinci kaynak). Açılmayan adresi atla, başlığı kopyalama.\n"
-            "shared/tech_radar.md dosyasına günün tarihli 1-3 maddelik özetini ve linkini ekle."
+            "Seçici fırsat ve teknoloji radarı (07:00). news-radar becerisi. Yerleşik arama kullan, tvly yok. Görsel ve şema yok.\n"
+            "En fazla 3 doğrulanmış, yüksek değerli fırsat veya kritik teknoloji gelişmesi: ücretsiz sertifikalar, sınav kuponları, burs/hackathon, "
+            "Türkiye kariyer programları, Pi/OpenBot/Hermes sürümleri, AI fiyat/limit değişiklikleri.\n"
+            "Önceki bültenleri tekrarlama. Değerli gelişme yoksa sayı tamamlama; sessiz kal. Bağlantılar hariç toplam en fazla 900 karakter.\n"
+            "Bizzat açtığın resmî sayfanın linkini ver. shared/tech_radar.md dosyasına günün tarihli 1-3 maddelik özetini ekle."
         ),
     },
     {
         "key": "spider-scan",
         "agent": "Spider",
         "name": "Kariyer ve eğitim taraması",
-        "time": "07:45",
+        "time": "07:30",
         "weekly": None,
         "instruction": VOICE + (
-            "Kariyer ve eğitim taraması (07:45). career-scan becerisi. Yerleşik arama kullan, tvly yok.\n"
-            "profile.md, shared/user_profile.md ve shared/tech_radar.md dosyalarını oku.\n"
+            "Kariyer, dönüşüm ve eğitim taraması (07:30). career-scan becerisi. Yerleşik arama kullan, tvly yok.\n"
+            "profile.md, shared/user_profile.md ve shared/tech_radar.md dosyalarını oku; Iron'dan gelen kariyer görevleri için "
+            "python3 /usr/local/lib/pi-gateway/scripts/lib/personal-ops.py task-list --owner spider çıktısını kontrol et.\n"
             "Yalnızca hem profile.md hem shared/user_profile.md tamamen boşsa «Tarayacak profil yok» de ve dur.\n"
-            "Doluysa en fazla 4 doğrulanmış ve hâlâ açık ilan, sertifika, eğitim veya bootcamp fırsatı bul. Sayfayı açmadan yazma, kapalı olanı atla.\n"
-            "CV yazma. shared/career_pipeline.md tablosunu tarih ve [open|applied|closed] durumuyla güncelle."
+            "Doluysa en fazla 4 doğrulanmış, hâlâ açık, mükerrer olmayan yüksek uyumlu ilan, sertifika veya eğitim fırsatı bul. Sayfayı açmadan yazma.\n"
+            "CV yazma. shared/career_pipeline.md tablosunu tarih ve [open|applied|interview|closed] durumuyla güncelle."
         ),
     },
     {
@@ -78,53 +79,53 @@ SPECS = (
         "time": "08:00",
         "weekly": None,
         "instruction": VOICE + (
-            "Sabah sistemi (08:00). pi-gateway-ops becerisi. Haber yok. Konteyner yeniden başlatma.\n"
-            "Tek komutla anlık durum, 7 günlük VictoriaMetrics trendi ve OpenBot 24s filo özetini oku: pi-gateway-ops brief\n"
-            "İlk cümle gece ve 7 günlük eğilimin nasıl gittiğini söylesin; ardından kritik sayılar (RAM, sıcaklık, SD/SSD, DNS, konteynerler, OpenBot rutinleri).\n"
-            "Müdahale gerekmiyorsa bunu net söyle ve sus. Aynı özeti shared/system_health.md dosyasına tarihli kart olarak ekle."
+            "Sessiz sabah sistem ve filo kontrolü (08:00). pi-gateway-ops becerisi. Haber yok. Konteyner yeniden başlatma.\n"
+            "Tek komutla anlık durum, 7 günlük VictoriaMetrics trendi, OpenBot 24s filo ve Personal Ops Gmail senkron sağlığını oku: pi-gateway-ops brief\n"
+            "Tüm sistemler sağlıklı, başarısız rutin ve Gmail senkron hatası yoksa uzun rapor yazma; 1-2 satırla sağlıklı olduğunu yaz.\n"
+            "Sorun, trend baskısı veya Gmail senkron gecikmesi varsa net bildir. Özeti shared/system_health.md dosyasına tarihli kart olarak ekle."
         ),
     },
     {
         "key": "iron-morning",
         "agent": "Iron",
         "name": "Sabah Stratejik Brifingi",
-        "time": "08:15",
+        "time": "08:30",
         "weekly": None,
         "instruction": (
-            "__OWNER_NAME__'a stratejik sabah brifingi hazırla (08:15). day-plan becerisi.\n"
-            "1. shared/user_profile.md ile sabah güncellenen tüm filo dosyalarını oku (shared/tech_radar.md, shared/career_pipeline.md, shared/system_health.md, shared/culture_library.md, shared/english_log.md). Boş dosyadan yapay iş uydurma.\n"
-            "2. 1 Ana Odak (Büyük Taş) ve en fazla 2 destekleyici görev belirle.\n"
-            "3. Her iş için neden bugün olduğunu 1 cümlede açıkla ve net zaman blokları (Time-boxing) öner.\n"
-            "4. shared/weekly_plan.md dosyasına günün tarihli [ ] görev listesini yaz.\n"
-            "Dolgu laf veya yapay motivasyon yok; doğrudan net aksiyon sun."
+            "__OWNER_NAME__'a birleşik kişisel yönetici sabah brifingi hazırla (08:30). day-plan ve gmail-triage becerileri.\n"
+            "1. Gmail MCP ile salt okunur son mailleri (okunmuş ama aksiyonu bitmemişler dahil, spam/çöp hariç) tara; önemli iletileri ham gövde ve OTP olmadan "
+            "python3 /usr/local/lib/pi-gateway/scripts/lib/personal-ops.py ingest-mail ile kaydet (abonelik/fatura varsa sub-upsert kullan; DijitalÜni gölge modunda mükerrer bildirme).\n"
+            "2. personal-ops.py brief --hours 48 çıktısını ve shared/ dosyalarını oku. Henüz bitmemiş botun eski çıktısını güncel gibi sunma.\n"
+            "3. Tek net mesaj ver: Bugünün 1 Büyük Taşı + en fazla 2 destekleyici görev, kaçırılmaması gereken saatli işler ve takvim çakışmaları, "
+            "Gmail özeti (kritik + yanıt bekleyen), Kariyer/Abonelik uyarıları, 1 satır sistem durumu.\n"
+            "4. shared/weekly_plan.md dosyasına günün tarihli [ ] görev listesini yaz. Mail gönderme/silme/arşivleme yapma."
+        ),
+    },
+    {
+        "key": "iron-midday",
+        "agent": "Iron",
+        "name": "Öğle Kritik Kontrol",
+        "time": "12:30",
+        "weekly": None,
+        "instruction": (
+            "__OWNER_NAME__ için öğle kritik kontrolü (12:30). gmail-triage ve day-plan becerileri.\n"
+            "1. Gmail MCP ile son 6 saatteki yeni kritik/yüksek iletileri (mülakat, sınav, güvenlik, aynı gün son tarih) salt okunur kontrol et ve personal-ops.py ingest-mail ile kaydet.\n"
+            "2. personal-ops.py due-reminders --mark-reminded ve personal-ops.py calendar-conflicts --hours 48 çıktısını kontrol et.\n"
+            "3. Yalnızca acil hatırlatma, yeni kritik mail veya takvim çakışması varsa kısa, net bildirim gönder; yoksa tek cümle «Öğle kontrolünde acil gelişme yok.» yaz ve uzatma."
         ),
     },
     {
         "key": "cipher-drill",
         "agent": "Cipher",
         "name": "İngilizce pratik",
-        "time": "13:00",
+        "time": "18:30",
         "weekly": None,
         "instruction": (
-            "Günlük pratik İngilizce turu (13:00). english-coach becerisi. Kabuk ve tvly yok.\n"
-            "1. shared/user_profile.md ve shared/english_log.md dosyalarını oku. Aktif pratik A0'dan başlar ve ilerledikçe A1→A2→B1→B2 yükselir; ağır soyut/felsefi jargon kullanma.\n"
-            "2. Aralıklı tekrar (Spaced Repetition): shared/english_log.md tablosunda Tekrar <= bugün ve Durum != mastered olan bir kayıt varsa önce onu 1 mini soruyla tekrar ettir.\n"
-            "3. Yanıt bekliyorsan dur. Yeni çalışma istendiğinde 1 yeni günlük veya iş/teknoloji kalıbı (chunk) + kısa seçenekli/şablonlu soru + örnek cevap kalıbı + 1 cümle Türkçe ipucu ver.\n"
-            "4. Sadece gerçek yanıt alındığında shared/english_log.md tablosuna bugünün satırını ve bir sonraki tekrar tarihini (1-3-7-14 gün kuralı) ekle veya güncelle."
-        ),
-    },
-    {
-        "key": "falcon-evening",
-        "agent": "Falcon",
-        "name": "Akşam gündem",
-        "time": "19:00",
-        "weekly": None,
-        "instruction": VOICE + (
-            "Akşam bülteni (19:00). news-radar becerisi. Yerleşik arama kullan, tvly yok. Görsel ve şema yok.\n"
-            "Gün içinde gerçekleşen en fazla üç yeni ve doğrulanmış gelişme: teknoloji, yapay zeka, ekonomi/piyasalar, siber güvenlik, jeopolitik, stratejik sektörler.\n"
-            "Sabahki bülteni ve önceki haberleri kesinlikle tekrarlama. Bağlantılar hariç toplam en fazla 900 karakter. Her haber: numaralı başlık, ne değişti, etki, kaynak.\n"
-            "Bizzat açtığın sayfanın linkini ver (varsa ikinci kaynak). Açılmayan adresi atla, başlığı kopyalama.\n"
-            "shared/tech_radar.md dosyasına yalnızca yeni olan 1-2 satırlık tarihli özeti ekle."
+            "Kariyer odaklı günlük pratik İngilizce turu (18:30). english-coach becerisi. Kabuk ve tvly yok.\n"
+            "1. shared/user_profile.md, shared/english_log.md ve shared/career_pipeline.md dosyalarını oku. Aktif pratik A0'dan B2'ye kademeli ilerler.\n"
+            "2. Etkileşim kapısı: önceki 2-3 pratiğe kullanıcı yanıt vermediyse yeni ders yığma; tek kısa hatırlatma yap ve bekle.\n"
+            "3. Aralıklı tekrar (Tekrar <= bugün ve Durum != mastered) varsa önce onu yaptır; yoksa 1 mülakat/teknik/günlük kalıp (chunk) + mini soru + örnek cevap + 1 cümle Türkçe ipucu ver.\n"
+            "4. Sadece gerçek kullanıcı yanıtından sonra shared/english_log.md tablosunu güncelle."
         ),
     },
     {
@@ -134,7 +135,7 @@ SPECS = (
         "time": "20:30",
         "weekly": 2,
         "instruction": (
-            "culture-file becerisiyle beş bağımsız hikâye seç. shared/culture_library.md üzerinden tekrarı ele. "
+            "İsteğe bağlı kültür monografı hazırlığı. culture-file becerisiyle beş bağımsız hikâye seç. shared/culture_library.md üzerinden tekrarı ele. "
             "Kaynakları ve görselleri doğrula, aynı haftanın sayı dizininde taslağı hazırla. PDF gönderme."
         ),
     },
@@ -145,7 +146,7 @@ SPECS = (
         "time": "18:00",
         "weekly": 6,
         "instruction": (
-            "culture-file becerisiyle haftanın doğrulanmış beş hikâyesini tek A4 sayısında yayımla. "
+            "İsteğe bağlı kültür monografı yayını. culture-file becerisiyle haftanın doğrulanmış beş hikâyesini tek A4 sayısında yayımla. "
             "Taslak eksikse dur. /usr/local/lib/pi-gateway/scripts/pi/render-ultron-pdf.sh kullan. "
             "PDF kontrolünden sonra kütüphaneye kaydet. Aynı sayıyı ikinci kez gönderme."
         ),
@@ -154,13 +155,13 @@ SPECS = (
         "key": "iron-close",
         "agent": "Iron",
         "name": "Akşam Kapanışı & Debottlenecking",
-        "time": "21:45",
+        "time": "20:30",
         "weekly": None,
         "instruction": (
-            "__OWNER_NAME__'a gün sonu debottlenecking ve kapanış brifingi sun (21:45). day-plan becerisi.\n"
-            "1. shared/weekly_plan.md içindeki sabahki [ ] hedeflerden hangilerinin bittiğini değerlendir ve yalnızca kanıt veya kullanıcı teyidi varsa [x] işaretle.\n"
-            "2. Aksayan işler varsa kök nedenini (sürtünme noktası / engel) net adlandır ve aşmak için somut tek hamle öner.\n"
-            "3. Yarının planını tek net aksiyonla sadeleştir. Pazar ise haftalık sprint özetini kısaca an."
+            "__OWNER_NAME__'a akşam mail özeti ve gün sonu kapanış brifingi sun (20:30). day-plan ve gmail-triage becerileri.\n"
+            "1. Gmail MCP ile gün içi yeni önemli mailleri (okunmuşlar dahil, salt okunur) tara ve personal-ops.py ingest-mail ile kaydet; yanıt bekleyenleri listele.\n"
+            "2. shared/weekly_plan.md içindeki sabahki [ ] hedeflerden yalnız kanıt veya kullanıcı teyidi olanları [x] işaretle ve personal-ops.py task-status --status done ile hatırlatmalarını kapat.\n"
+            "3. Aksayan işin kök nedenini ve yarının tek net önceliğini yaz."
         ),
     },
     {
@@ -171,8 +172,8 @@ SPECS = (
         "weekly": 0,
         "instruction": (
             "Haftalık stratejik sprint planını oluştur (Pazar 20:00). day-plan becerisi.\n"
-            "1. shared/user_profile.md ile tüm filo dosyalarını oku (career_pipeline, english_log, culture_library, tech_radar, system_health).\n"
-            "2. Kariyer (Spider), İngilizce (Cipher), Kültür (Ultron) ve Sistem (Jarvis) alanlarında yeni haftanın somut kilometre taşlarını ve geçen haftadan taşan tek engeli belirle.\n"
+            "1. personal-ops.py brief --hours 168 çıktısını ve tüm shared/ dosyalarını oku (career_pipeline, english_log, culture_library, tech_radar, system_health).\n"
+            "2. Kariyer dönüşümü (Spider), Akademik (DijitalÜni), İngilizce (Cipher), Fırsat Radarı (Falcon), Sistem (Jarvis) ve e-posta doğrulanmış abonelik/yenileme durumunu tek özette topla.\n"
             "3. shared/weekly_plan.md dosyasına açık görevleri koruyarak yeni hafta başlığı ekle ve sohbette kısa özet ver."
         ),
     },

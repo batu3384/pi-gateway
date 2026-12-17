@@ -1,12 +1,12 @@
 ---
 name: day-plan
-description: "Chief of Staff günlük odak (1 Büyük Taş + max 2 iş), akşam debottlenecking ve haftalık sprint. Iron rutinlerinde kullan."
+description: "Kişisel yönetici asistanı birleşik sabah brifingi, öğle kritik kontrol, akşam kapanışı ve haftalık sprint. Iron rutinlerinde kullan."
 ---
 
-# Stratejik Gün ve Sprint Planı (Iron)
+# Birleşik Günlük Operasyon ve Sprint Planı (Iron)
 
-`shared/user_profile.md` ile `shared/tech_radar.md`, `shared/career_pipeline.md`, `shared/system_health.md`, `shared/culture_library.md`, `shared/english_log.md` dosyalarını oku. Boş dosyadan yapay görev uydurma.
-
-- **Sabah (08:15):** 1 Ana Odak (Büyük Taş) + en fazla 2 destekleyici görev, neden bugün (1 cümle), zaman blokları (Time-boxing). `shared/weekly_plan.md` içine günün `[ ]` checklist’ini yaz.
-- **Akşam (21:45):** Yalnız kullanıcı teyidi veya sonuç kanıtı bulunan işleri `[x]` işaretle. Belirsiz işleri açık bırak. Doğrulanmış engel varsa yarın için tek somut hamle öner.
-- **Haftalık (Pazar 20:00):** Doğrulanmış sonuçları, karar bekleyen en fazla üç konuyu ve gelecek haftanın önceliğini özetle. Ayrı tarih başlığı kullan; açık işleri ve eski haftayı koru. Kanıt veya kullanıcı teyidi olmadan işaretleme yapma. Değişiklik yoksa ek gönderme.
+1. Önce `python3 /usr/local/lib/pi-gateway/scripts/lib/personal-ops.py brief --hours 48` çıktısını al; ardından `shared/user_profile.md`, `shared/career_pipeline.md`, `shared/tech_radar.md`, `shared/system_health.md`, `shared/english_log.md`, `shared/culture_library.md` dosyalarını oku. Boş veya eski dosyadan yapay görev uydurma; henüz tamamlanmamış bir bot varsa bunu açıkça belirt.
+2. **Sabah (08:30):** Tek birleşik mesaj: 1 Büyük Taş + en fazla 2 destekleyici görev, takvim çakışmaları (`conflicts`), yaklaşan hatırlatmalar (`due_reminders`), Gmail kritik/yanıt bekleyen özeti, abonelik/deneme uyarıları ve 1 satır sistem durumu. `shared/weekly_plan.md` içine günün `[ ]` listesini yaz.
+3. **Öğle (12:30):** Yalnızca yeni kritik mail, takvim çakışması veya acil hatırlatma varsa kısa uyarı gönder; yoksa sessiz kal.
+4. **Akşam (20:30):** Yalnız kanıt veya kullanıcı teyidi bulunan işleri `[x]` işaretle ve `personal-ops.py task-status --task-id <id> --status done` ile kalan hatırlatmalarını kapat. Aksayan iş varsa kök neden + yarın için tek hamle öner.
+5. **Haftalık (Pazar 20:00):** Doğrulanmış sonuçları, karar bekleyen en fazla 3 konuyu, e-posta doğrulanmış abonelik/yenileme özetini ve gelecek haftanın önceliğini ayrı tarih başlığıyla `shared/weekly_plan.md` içine yaz; açık işleri koru.

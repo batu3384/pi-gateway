@@ -87,6 +87,8 @@ SCRIPTS=(
   scripts/lib/patch-openbot-asar.py
   scripts/lib/openbot-renderer-guard.py
   scripts/lib/openbot-metrics.py
+  scripts/lib/personal-ops.py
+  scripts/pi/tune-hermes-memory.sh
   scripts/pi/apply-openbot-devin-stall.sh
   scripts/lib/reap-dead-docker-scopes.sh
   scripts/lib/adguard-api.sh
@@ -236,6 +238,7 @@ install_unit() {
 for unit in \
   pi-cpufreq.service \
   pi-fleet-watchdog.service pi-fleet-watchdog.timer \
+  pi-personal-ops-sync.service pi-personal-ops-sync.timer \
   pi-gateway-health.service pi-gateway-health.timer \
   pi-gateway-health-failure.service \
   pi-gateway-notify-outbox.service pi-gateway-notify-outbox.timer \
@@ -267,6 +270,7 @@ run_root systemctl enable pi-gateway-boot-notify.service 2>/dev/null || true
 run_root systemctl enable --now pi-gateway-health.timer pi-gateway-notify-outbox.timer pi-gateway-ops.socket pi-gateway-dns6-firewall.timer \
   pi-gateway-container-watchdog.timer pi-data-symlink.timer \
   pi-gateway-backup.timer pi-gateway-adguard-filters.timer \
+  pi-personal-ops-sync.timer \
   pi-gateway-crowdsec-journal.service 2>/dev/null || true
 log "OK systemd core/health/watchdog/fallback/boot units"
 

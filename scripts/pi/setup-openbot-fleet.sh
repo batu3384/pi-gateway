@@ -86,6 +86,7 @@ install_skill spider career-scan "${REMOTE_DIR}/config/openbot/fleet/skills/care
 install_skill ultron culture-file "${REMOTE_DIR}/config/openbot/fleet/skills/culture-file/SKILL.md"
 install_skill cipher english-coach "${REMOTE_DIR}/config/openbot/fleet/skills/english-coach/SKILL.md"
 install_skill iron day-plan "${REMOTE_DIR}/config/openbot/fleet/skills/day-plan/SKILL.md"
+install_skill iron gmail-triage "${REMOTE_DIR}/config/openbot/fleet/skills/gmail-triage/SKILL.md"
 for skill in dns backup ssd recover menu pi-gateway-ops; do
   install_skill jarvis "$skill" "${REMOTE_DIR}/config/openbot/fleet/skills/${skill}/SKILL.md"
 done

@@ -155,3 +155,11 @@ try:
 except sqlite3.Error as exc:
     print(f"Version:    {ver} | db_err={exc} | push_regs={push_n}")
 PY
+
+PERSONAL_OPS_PY="${SCRIPT_DIR}/../lib/personal-ops.py"
+PERSONAL_OPS_DB="${PERSONAL_OPS_DB:-/mnt/ssd/openbot-native/OpenBot/Shared/Data/personal-ops.db}"
+if [[ -f "$PERSONAL_OPS_PY" && -f "$PERSONAL_OPS_DB" ]]; then
+  echo ""
+  echo "=== Personal Ops (Gmail & Tasks) ==="
+  python3 "$PERSONAL_OPS_PY" --db "$PERSONAL_OPS_DB" sync-health --max-age-min 360 2>/dev/null || true
+fi
