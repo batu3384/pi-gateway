@@ -117,7 +117,13 @@ def main():
 
             with closing(read(source)) as src, closing(sqlite3.connect(target)) as dst:
                 dst.execute("PRAGMA synchronous=OFF")
-                src.backup(dst, pages=1024, sleep=0.05, progress=check_deadline)
+                mode_row = src.execute("PRAGMA journal_mode").fetchone()
+                is_wal = bool(mode_row and str(mode_row[0]).lower() == "wal")
+                if is_wal:
+                    # WAL readers do not block writers; pages=-1 keeps a single MVCC snapshot and avoids write-restart livelocks.
+                    src.backup(dst, pages=-1)
+                else:
+                    src.backup(dst, pages=1024, sleep=0.05, progress=check_deadline)
                 dst.execute("PRAGMA journal_mode=DELETE")
                 dst.execute("PRAGMA synchronous=FULL")
         else:
