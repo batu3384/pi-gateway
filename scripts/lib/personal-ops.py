@@ -832,6 +832,25 @@ def get_due_reminders(
     return rows
 
 
+MAX_DELIVERY_GENERATIONS = 5
+
+
+def _fail_delivery(con: sqlite3.Connection, table: str, row: sqlite3.Row, stamp: str) -> dict:
+    next_gen = int(row["generation"]) + 1
+    if next_gen >= MAX_DELIVERY_GENERATIONS:
+        con.execute(
+            f"UPDATE {table} SET delivery_id=NULL, generation=?, state='failed' WHERE id=?",
+            (next_gen, row["id"]),
+        )
+        return {"status": "failed", "attempts_exhausted": True}
+    backoff = parse_dt(stamp) + timedelta(seconds=min(1800, 120 * 2 ** (next_gen - 1)))
+    con.execute(
+        f"UPDATE {table} SET delivery_id=NULL, generation=?, retry_at=? WHERE id=?",
+        (next_gen, now_iso(backoff.isoformat()), row["id"]),
+    )
+    return {"status": "error"}
+
+
 def dispatch_reminders(con, transport_factory, now_str=None):
     stamp = now_iso(now_str)
     with con:
@@ -876,8 +895,7 @@ def dispatch_reminders(con, transport_factory, now_str=None):
                            WHERE task_id=? AND next_remind_at=? AND status NOT IN ('done','cancelled')""",
                         (stamp, nxt, row["task_id"], row["slot"]))
         elif status in ("failed", "cancelled", "interrupted"):
-            con.execute("UPDATE reminder_outbox SET delivery_id=NULL, generation=generation+1 WHERE id=?", (row["id"],))
-            return {"status": "error"}
+            return _fail_delivery(con, "reminder_outbox", row, stamp)
     return {"status": "completed" if status == "completed" else "pending"}
 
 
@@ -949,10 +967,7 @@ def dispatch_handoffs(con, transport_factory, now_str=None):
             if not updated.rowcount:
                 return {"status": "obsolete"}
         elif status in ("failed", "cancelled", "interrupted"):
-            con.execute(
-                "UPDATE task_handoffs SET delivery_id=NULL, generation=generation+1 WHERE id=?", (row["id"],)
-            )
-            return {"status": "error"}
+            return _fail_delivery(con, "task_handoffs", row, stamp)
     return {"status": "completed" if status == "completed" else "pending", "task_id": row["task_id"]}
 
 

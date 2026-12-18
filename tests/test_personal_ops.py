@@ -443,6 +443,31 @@ class PersonalOpsTests(unittest.TestCase):
             MOD.set_task_status(con, res2["task"]["task_id"], "done", "tamamlandi", now_str=stamp)
             self.assertEqual(MOD.dispatch_handoffs(con, FakeSpider, now_str=stamp)["status"], "idle")
 
+            # Repeated delivery failures dead-letter after MAX_DELIVERY_GENERATIONS instead of spamming forever
+            class FailingSpider:
+                calls = 0
+                def send(self, text, client_id):
+                    FailingSpider.calls += 1
+                    return f"del-fail-{FailingSpider.calls}"
+                def status(self, delivery_id):
+                    return "failed"
+
+            MOD.ingest_mail(con, message_id="m-int-3", thread_id="th-3", sender="hr@gamma.com",
+                            subject="Mülakat 3", received_at=stamp, category="interview",
+                            priority="critical", routed_to="spider", now_str=stamp)
+            t_cursor = MOD.parse_dt(stamp)
+            last_res = None
+            for _ in range(MOD.MAX_DELIVERY_GENERATIONS):
+                last_res = MOD.dispatch_handoffs(con, FailingSpider, now_str=MOD.now_iso(t_cursor.isoformat()))
+                t_cursor += MOD.timedelta(hours=1)
+            self.assertEqual(last_res["status"], "failed")
+            self.assertEqual(FailingSpider.calls, MOD.MAX_DELIVERY_GENERATIONS)
+            # No further retries after dead-letter
+            self.assertEqual(
+                MOD.dispatch_handoffs(con, FailingSpider, now_str=MOD.now_iso(t_cursor.isoformat()))["status"],
+                "idle",
+            )
+
     def test_observation_shared_digest_and_fleet_report(self):
         stamp = "2026-12-17T14:00:00Z"
         with contextlib.closing(MOD.connect(self.db)) as con:
