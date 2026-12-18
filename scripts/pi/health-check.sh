@@ -183,6 +183,7 @@ else
   [[ "${ENABLE_MONITORING:-true}" == "true" ]] && optional_victoriametrics_ok
   [[ "${ENABLE_MONITORING:-true}" == "true" ]] && optional_down grafana
   [[ "${ENABLE_MONITORING:-true}" == "true" ]] && optional_down node-exporter
+  [[ "${ENABLE_VAULTWARDEN:-false}" == "true" ]] && optional_down vaultwarden
 fi
 fi
 unbound_answers() {

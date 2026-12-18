@@ -132,5 +132,24 @@ case "$code" in
   000|502|503) log "WARN: Serve smoke https://${TS_DNS}/p/status/ -> HTTP ${code}" ;;
   *) log "Serve smoke OK (HTTP ${code})" ;;
 esac
+if [[ "${ENABLE_VAULTWARDEN:-false}" == "true" ]]; then
+  vw_port="${VAULTWARDEN_PORT:-8222}"
+  vw_ts_port="${VAULTWARDEN_TS_PORT:-8443}"
+  vw_target="http://127.0.0.1:${vw_port}"
+  log "Vaultwarden Serve -> https://${TS_DNS}:${vw_ts_port} (${vw_target})"
+  if sudo tailscale serve --bg --https="${vw_ts_port}" "${vw_target}" 2>&1; then
+    vw_code="000"
+    if [[ -n "$ts_ip" ]]; then
+      vw_code="$(curl -sk -o /dev/null -w '%{http_code}' --connect-timeout 5 \
+        --resolve "${TS_DNS}:${vw_ts_port}:${ts_ip}" "https://${TS_DNS}:${vw_ts_port}/alive" 2>/dev/null || echo 000)"
+    fi
+    case "$vw_code" in
+      200) log "Vaultwarden Serve smoke OK (HTTP ${vw_code})" ;;
+      *) log "WARN: Vaultwarden Serve smoke https://${TS_DNS}:${vw_ts_port}/alive -> HTTP ${vw_code}" ;;
+    esac
+  else
+    log "WARN: Vaultwarden Tailscale Serve baslatilamadi (port ${vw_ts_port})"
+  fi
+fi
 log "Tamamlandi — uzaktan: https://${TS_DNS}/"
 log "Paneller: /p/dns /p/status /p/logs /p/devices /p/grafana ..."

@@ -12,6 +12,7 @@ import time
 DATABASES = {
     "data/netalertx/db/app.db": ("Devices", "Settings"),
     "data/gatus/gatus.db": (),
+    "data/vaultwarden/db.sqlite3": ("users", "ciphers"),
     "openbot/openbot.db": ("projection_agents", "projection_agent_routines"),
     "openbot-fleet/spider/basvurular/spider.db": ("ilan", "basvuru", "manuel_aday"),
     "openbot-user/Shared/Data/agent-data.db": ("openbot_metadata",),

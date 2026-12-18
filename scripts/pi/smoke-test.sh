@@ -268,6 +268,11 @@ if [[ "${ENABLE_CROWDSEC:-true}" == "true" ]]; then
   run_check "crowdsec" bash -c \
     'code=$(curl -s --max-time 10 -o /dev/null -w "%{http_code}" "http://127.0.0.1:8082/v1/heartbeat"); [[ "$code" == "200" || "$code" == "401" ]]'
 fi
+if [[ "${ENABLE_VAULTWARDEN:-false}" == "true" ]]; then
+  run_check "vaultwarden-container" bash -c 'docker ps --format "{{.Names}}" | grep -qx vaultwarden'
+  run_check "vaultwarden-alive" bash -c \
+    'curl -fsS --max-time 5 "http://127.0.0.1:'"${VAULTWARDEN_PORT:-8222}"'/alive" >/dev/null'
+fi
 if [[ "${NETWORK_MODE:-router-dns}" == "adguard-dhcp" ]]; then
   run_check "adguard-dhcp-config" bash -c \
     'grep -A5 "^dhcp:" "'"${REMOTE_DIR}"'/config/adguard/AdGuardHome.yaml" | grep -q "enabled: true"'
@@ -289,7 +294,7 @@ if [[ "${ENABLE_UFW:-true}" == "true" ]] && [[ -x /usr/sbin/ufw ]]; then
       "! sudo -n /usr/sbin/ufw status numbered | grep -E '8080/tcp' | grep -q '${LAN_SUBNET_CIDR:-192.168.1.0/24}'"
     # Docker UFW'yi bypass eder — bind gercekten localhost olmali (AdGuard host:0.0.0.0 kasıtlı — UFW blok)
     run_check "admin-ports-localhost" bash -c \
-      '! ss -lnt | grep -E ":(3040|3001|3030|5678|8082|9090|9999)\\b" | grep -vE "127\\.0\\.0\\.1|\\[::1\\]" | grep -q .'
+      '! ss -lnt | grep -E ":(3040|3001|3030|5678|8082|8222|9090|9999)\\b" | grep -vE "127\\.0\\.0\\.1|\\[::1\\]" | grep -q .'
     if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
       run_check "netalertx-ufw-caddy-only" bash -c \
         '! sudo -n /usr/sbin/ufw status | grep -E "^'"${NETALERTX_PORT:-20211}"'/tcp\\b" | grep -q "'"${LAN_SUBNET_CIDR:-192.168.1.0/24}"'"'
@@ -306,6 +311,10 @@ if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; the
       ;;
   esac
   run_check "tailscale-serve" _tailscale_serve_ok
+  if [[ "${ENABLE_VAULTWARDEN:-false}" == "true" ]]; then
+    run_check "tailscale-serve-vaultwarden" bash -c \
+      'tailscale serve status 2>/dev/null | grep -Fq "127.0.0.1:'"${VAULTWARDEN_PORT:-8222}"'"'
+  fi
 fi
 echo "Smoke test: $pass/$checks passed"
 [[ "$pass" -eq "$checks" ]]

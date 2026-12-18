@@ -362,6 +362,38 @@ services:
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3030}:3000"
 
+  vaultwarden:
+    image: vaultwarden/server:1.37.5@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f
+    security_opt:
+      - no-new-privileges:true
+    container_name: vaultwarden
+    logging: *default-logging
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: "0.5"
+    pids_limit: 128
+    profiles: ["vaultwarden"]
+    environment:
+      DOMAIN: ${VAULTWARDEN_DOMAIN:-https://pi-gateway.ts.net:8443}
+      SIGNUPS_ALLOWED: "${VAULTWARDEN_SIGNUPS_ALLOWED:-false}"
+      INVITATIONS_ALLOWED: "false"
+      SHOW_PASSWORD_HINT: "false"
+      WEBSOCKET_ENABLED: "true"
+      SENDS_ALLOWED: "true"
+      EMERGENCY_ACCESS_ALLOWED: "true"
+      ROCKET_LIMITS: "{json=10485760}"
+      TZ: ${TZ:-Europe/Istanbul}
+    volumes:
+      - ../data/vaultwarden:/data
+    ports:
+      - "127.0.0.1:${VAULTWARDEN_PORT:-8222}:80"
+    healthcheck:
+      test: ["CMD", "/healthcheck.sh"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
   # Tool images (never started by default). Scripts resolve their image from here
   # (scripts/lib/images.sh) so Dependabot keeps them updated with the stack.
   restic:

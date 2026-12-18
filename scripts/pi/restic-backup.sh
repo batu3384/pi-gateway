@@ -80,6 +80,7 @@ if systemctl is-enabled --quiet pi-personal-reminders.timer 2>/dev/null; then
 fi
 [[ "${ENABLE_NETALERTX:-true}" != true ]] || db_args+=(--require data/netalertx/db/app.db)
 [[ "${ENABLE_GATUS:-true}" != true ]] || db_args+=(--require data/gatus/gatus.db)
+[[ "${ENABLE_VAULTWARDEN:-false}" != true ]] || db_args+=(--require data/vaultwarden/db.sqlite3)
 if [[ "${OPENBOT_JARVIS_AUTOMATION:-false}" == true || -d "$OPENBOT_BACKUP_DIR" ]]; then
   db_args+=(--require openbot/openbot.db)
 fi

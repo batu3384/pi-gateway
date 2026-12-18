@@ -11,6 +11,7 @@ compose_profiles() {
   [[ "${ENABLE_CROWDSEC:-true}" == "true" ]] && profiles+=(--profile crowdsec)
   [[ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]] && profiles+=(--profile cloudflare)
   [[ "${ENABLE_MONITORING:-true}" == "true" ]] && profiles+=(--profile monitoring)
+  [[ "${ENABLE_VAULTWARDEN:-false}" == "true" ]] && profiles+=(--profile vaultwarden)
   printf '%s\n' "${profiles[@]}"
 }
 
