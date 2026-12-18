@@ -8,7 +8,7 @@ LABEL="pi-data"
 DATA_ROOT="${MOUNT}/pi-gateway-data"
 LOG_TAG="[pi-ssd-data]"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-log() { echo "$LOG_TAG $*"; }
+log() { echo "$LOG_TAG $*" >&2; }
 die() { log "HATA: $*"; exit 1; }
 require_root() {
   [[ "${EUID}" -eq 0 ]] || die "root gerekli: sudo $0"
@@ -82,6 +82,21 @@ disk_is_blank() {
   dd if="$dev" bs=1M skip=$((size_mib - 1)) count=1 status=none | cmp -s -n 1048576 - /dev/zero
 }
 
+disk_has_mounts() {
+  local disk="$1" part="$2" mounts=""
+  # Fail-closed: if lsblk cannot inspect the disk, assume mounted to prevent data loss.
+  if ! mounts="$(lsblk -nrpo MOUNTPOINT "$disk" 2>/dev/null)"; then
+    return 0
+  fi
+  if grep -q '[^[:space:]]' <<<"$mounts"; then
+    return 0
+  fi
+  if [[ -n "$part" ]] && grep -q . < <(findmnt -rn -S "$part" 2>/dev/null); then
+    return 0
+  fi
+  return 1
+}
+
 ensure_ext4_partition() {
   local disk="$1" part="$2" size_gb
   if grep -q ext4 < <(blkid -o value -s TYPE "$part" 2>/dev/null); then
@@ -98,7 +113,7 @@ ensure_ext4_partition() {
   if [[ -z "$size_gb" || "$size_gb" -lt 8 ]]; then
     die "Disk cok kucuk veya okunamadi (${size_gb:-?}GB): $disk"
   fi
-  if grep -q . < <(findmnt -n "$part" "$disk" 2>/dev/null); then
+  if disk_has_mounts "$disk" "$part"; then
     die "Disk/partition mount durumda — format iptal: $disk $part"
   fi
   local existing_fs existing_pt

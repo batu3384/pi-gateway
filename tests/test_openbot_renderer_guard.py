@@ -130,11 +130,131 @@ class OpenBotRendererGuardTests(unittest.TestCase):
         code_lines = [ln for ln in watchdog.splitlines() if not ln.lstrip().startswith("#")]
         self.assertFalse(any("PRAGMA quick_check" in ln for ln in code_lines))
         self.assertIn("PRAGMA quick_check(1)", maint)
-        self.assertIn("ssd-maint.lock", maint)
+        self.assertIn("ssd_maintenance_lock", maint)
+        self.assertNotIn("ssd-maint.lock", maint)
         self.assertIn("fleet-shared-rotate.sh", maint)
         self.assertIn("04:15:00", maint_timer)
         self.assertIn("pi-fleet-|pi-personal-", health)
         self.assertIn("watchdog-heartbeat.txt", health)
+        self.assertIn("optional-watchdog-timer-inactive", health)
+        self.assertIn("optional_vaultwarden_ok", health)
+
+    def test_fleet_shared_rotate_preserves_records_permissions_symlinks_and_git_tmp(self):
+        import os
+        import stat
+        import subprocess
+        import time
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fleet = root / "fleet"
+            shared = fleet / "shared"
+            ob_shared = root / "OpenBot/Shared"
+            tmp_dir = root / "tmp"
+            shared.mkdir(parents=True)
+            ob_shared.mkdir(parents=True)
+            tmp_dir.mkdir(parents=True)
+
+            # 1) Multi-line ## records with 0600 permissions must never split mid-record or widen mode
+            career = shared / "career_pipeline.md"
+            career.write_text(
+                "# Careers\n\n" + "".join(f"## record {i}\n- line1\n- line2\n" for i in range(6)),
+                encoding="utf-8",
+            )
+            career.chmod(0o600)
+
+            # 2) Symlink pointing inside data root (like live tech_radar.md) rotates target while keeping symlink
+            real_tech = ob_shared / "tech_radar.md"
+            real_tech.write_text(
+                "# Tech Radar\n\n" + "".join(f"- 2026-12-{i:02d}: item {i}\n" for i in range(1, 20)),
+                encoding="utf-8",
+            )
+            real_tech.chmod(0o640)
+            (shared / "tech_radar.md").symlink_to(real_tech)
+
+            # 3) TMP cleanup protects .git workspace even when >7 days old, removes stale non-git temp file
+            ws = tmp_dir / "active-repo"
+            (ws / ".git").mkdir(parents=True)
+            ws_file = ws / "old.txt"
+            ws_file.write_text("keep", encoding="utf-8")
+            stale_file = tmp_dir / "junk.tmp"
+            stale_file.write_text("old", encoding="utf-8")
+            old_ts = time.time() - 10 * 86400
+            os.utime(ws_file, (old_ts, old_ts))
+            os.utime(stale_file, (old_ts, old_ts))
+
+            env = {
+                **os.environ,
+                "OPENBOT_FLEET_ROOT": str(fleet),
+                "FLEET_SHARED_MAX_LINES": "10",
+            }
+            subprocess.run(["bash", str(ROOT / "scripts/pi/fleet-shared-rotate.sh")], check=True, env=env, capture_output=True)
+
+            live_lines = career.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(live_lines[0], "# Careers")
+            # First non-blank body line must be a complete "## record" heading, never an orphaned "- line2"
+            first_body = next(ln for ln in live_lines[1:] if ln.strip())
+            self.assertTrue(first_body.startswith("## record "), f"Split record: {first_body}")
+            self.assertEqual(stat.S_IMODE(career.stat().st_mode), 0o600)
+            arch = list((shared / "archive").glob("*/career_pipeline.md"))[0]
+            self.assertEqual(stat.S_IMODE(arch.stat().st_mode) & 0o077, 0)
+
+            # Symlink preserved and target rotated
+            self.assertTrue((shared / "tech_radar.md").is_symlink())
+            self.assertLessEqual(len(real_tech.read_text(encoding="utf-8").splitlines()), 12)
+            self.assertEqual(stat.S_IMODE(real_tech.stat().st_mode), 0o640)
+
+    def test_setup_ssd_data_mount_guard_and_clean_stdout(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as td:
+            bin_dir = Path(td) / "bin"
+            bin_dir.mkdir()
+            (bin_dir / "blkid").write_text(
+                "#!/usr/bin/env bash\n"
+                'if [[ "$*" == *"TYPE"* ]]; then echo ext4; else echo pi-data; fi\n',
+                encoding="utf-8",
+            )
+            (bin_dir / "lsblk").write_text(
+                "#!/usr/bin/env bash\n"
+                'if [[ "${FAKE_LSBLK_FAIL:-0}" == "1" ]]; then exit 1; fi\n'
+                'printf "%s\\n" "${FAKE_MOUNTS:-}"\n',
+                encoding="utf-8",
+            )
+            (bin_dir / "findmnt").write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+            for tool in ("blkid", "lsblk", "findmnt"):
+                (bin_dir / tool).chmod(0o755)
+
+            script = ROOT / "scripts/pi/setup-ssd-data.sh"
+            # Extract functions without invoking main "$@"
+            body = "\n".join(
+                ln for ln in script.read_text(encoding="utf-8").splitlines() if ln.strip() != 'main "$@"'
+            )
+            helper = Path(td) / "lib.sh"
+            helper.write_text(body + "\n", encoding="utf-8")
+
+            env = {**__import__("os").environ, "PATH": f"{bin_dir}:{__import__('os').environ['PATH']}"}
+            # 1) ensure_ext4_partition emits ONLY device path on stdout (logs go to stderr)
+            p = subprocess.run(
+                ["bash", "-c", f'source "{helper}"; ensure_ext4_partition /dev/sdx /dev/sdx1'],
+                env=env, capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(p.stdout.strip(), "/dev/sdx1")
+            self.assertIn("Mevcut ext4", p.stderr)
+
+            # 2) disk_has_mounts detects mounted child partition
+            p2 = subprocess.run(
+                ["bash", "-c", f'source "{helper}"; disk_has_mounts /dev/sdx /dev/sdx1'],
+                env={**env, "FAKE_MOUNTS": "/mnt/ssd"}, capture_output=True, text=True,
+            )
+            self.assertEqual(p2.returncode, 0)
+
+            # 3) disk_has_mounts fails closed when lsblk errors
+            p3 = subprocess.run(
+                ["bash", "-c", f'source "{helper}"; disk_has_mounts /dev/sdx /dev/sdx1'],
+                env={**env, "FAKE_LSBLK_FAIL": "1"}, capture_output=True, text=True,
+            )
+            self.assertEqual(p3.returncode, 0)
 
     def test_openbot_metrics_gmail_staleness_and_watchdog_heartbeat(self):
         import sqlite3
@@ -156,6 +276,9 @@ class OpenBotRendererGuardTests(unittest.TestCase):
                 CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT);
                 INSERT INTO sync_state VALUES ('gmail_sync_mode', 'mcp');
                 INSERT INTO sync_state VALUES ('gmail_last_ok_at', '2026-12-18T10:00:00Z');
+                INSERT INTO sync_state VALUES ('gmail_api_error', 'TimeoutError');
+                INSERT INTO reminder_outbox VALUES ('r1', 'failed');
+                INSERT INTO task_handoffs VALUES ('h1', 'failed'), ('h2', 'dead_letter');
                 """
             )
             con.commit()
@@ -164,6 +287,8 @@ class OpenBotRendererGuardTests(unittest.TestCase):
             fresh = metrics.collect_personal_ops(db, now=datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc))
             stale = metrics.collect_personal_ops(db, now=datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc))
             self.assertEqual(fresh["gmail_ok"], 1)
+            self.assertEqual(fresh["dead_letter_deliveries"], 1)
+            self.assertEqual(fresh["dead_letter_handoffs"], 2)
             self.assertEqual(stale["gmail_ok"], 0)
 
             hb = Path(td) / "watchdog-heartbeat.txt"

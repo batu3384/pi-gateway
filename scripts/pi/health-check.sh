@@ -133,9 +133,19 @@ else
   fi
   optional_down() {
     local name="$1"
-    # "Restarting" docker ps'te görünür — crash-loop (dozzle+proxy) false-green olmasin
-    grep -qE "^${name} Up" <<<"$_DOCKER_PS" \
-      || note_fail "optional-${name}-down"
+    # "Restarting" ve "Up (unhealthy)" docker ps'te görünür — false-green olmasin
+    if ! grep -qE "^${name} Up" <<<"$_DOCKER_PS" || grep -qE "^${name} Up.*\(unhealthy\)" <<<"$_DOCKER_PS"; then
+      note_fail "optional-${name}-down"
+    fi
+  }
+  optional_vaultwarden_ok() {
+    local vw_port="${VAULTWARDEN_PORT:-8222}"
+    if grep -qE '^vaultwarden Up' <<<"$_DOCKER_PS" \
+      && ! grep -qE '^vaultwarden Up.*\(unhealthy\)' <<<"$_DOCKER_PS" \
+      && curl -fsS --max-time 3 "http://127.0.0.1:${vw_port}/alive" >/dev/null 2>&1; then
+      return 0
+    fi
+    note_fail "optional-vaultwarden-down"
   }
   optional_victoriametrics_ok() {
     if grep -qE '^victoriametrics Up' <<<"$_DOCKER_PS" \
@@ -183,7 +193,7 @@ else
   [[ "${ENABLE_MONITORING:-true}" == "true" ]] && optional_victoriametrics_ok
   [[ "${ENABLE_MONITORING:-true}" == "true" ]] && optional_down grafana
   [[ "${ENABLE_MONITORING:-true}" == "true" ]] && optional_down node-exporter
-  [[ "${ENABLE_VAULTWARDEN:-false}" == "true" ]] && optional_down vaultwarden
+  [[ "${ENABLE_VAULTWARDEN:-false}" == "true" ]] && optional_vaultwarden_ok
 fi
 fi
 unbound_answers() {
@@ -528,7 +538,7 @@ if [[ -n "$_failed_units" ]]; then
   done <<<"$_failed_units"
 fi
 unset _failed_units _fu
-# Watchdog self-supervision: alert if pi-fleet-watchdog.timer is active but heartbeat is stale (>15 min).
+# Watchdog self-supervision: alert if expected watchdog timer is inactive or heartbeat is stale (>15 min).
 if systemctl is-active --quiet pi-fleet-watchdog.timer 2>/dev/null; then
   _wd_hb="/var/lib/pi-gateway/watchdog-heartbeat.txt"
   _wd_max="${WATCHDOG_HEARTBEAT_MAX_AGE_SEC:-900}"
@@ -541,6 +551,8 @@ if systemctl is-active --quiet pi-fleet-watchdog.timer 2>/dev/null; then
     fi
   fi
   unset _wd_hb _wd_max _wd_age
+elif [[ "${OPENBOT_JARVIS_AUTOMATION:-false}" == "true" ]] || systemctl is-active --quiet openbot.service 2>/dev/null; then
+  note_fail "optional-watchdog-timer-inactive"
 fi
 _reap_sh="$SCRIPT_DIR/../lib/reap-dead-docker-scopes.sh"
 if [[ -f "$_reap_sh" ]]; then

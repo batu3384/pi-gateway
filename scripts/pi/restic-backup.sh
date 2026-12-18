@@ -80,13 +80,16 @@ if systemctl is-enabled --quiet pi-personal-reminders.timer 2>/dev/null; then
 fi
 [[ "${ENABLE_NETALERTX:-true}" != true ]] || db_args+=(--require data/netalertx/db/app.db)
 [[ "${ENABLE_GATUS:-true}" != true ]] || db_args+=(--require data/gatus/gatus.db)
+if [[ "${ENABLE_MONITORING:-true}" == true && -f "${DATA_ROOT}/grafana/grafana.db" ]]; then
+  db_args+=(--require data/grafana/grafana.db)
+fi
 [[ "${ENABLE_VAULTWARDEN:-false}" != true ]] || db_args+=(--require data/vaultwarden/db.sqlite3)
 if [[ "${OPENBOT_JARVIS_AUTOMATION:-false}" == true || -d "$OPENBOT_BACKUP_DIR" ]]; then
   db_args+=(--require openbot/openbot.db)
 fi
 if [[ -d "$native" ]]; then
   db_args+=(--native "$native")
-  for part in OpenBot OpenBot/Agents OpenBot/Shared fleet hermes; do
+  for part in OpenBot OpenBot/Agents OpenBot/Shared fleet hermes devin-cli; do
     [[ ! -L "$native/$part" ]] || { log "Unexpected symlink: $part"; exit 1; }
   done
   if [[ "${OPENBOT_JARVIS_AUTOMATION:-false}" == true ]]; then
@@ -97,6 +100,9 @@ if [[ -d "$native" ]]; then
   fi
   [[ ! -d "$native/fleet/spider/basvurular" ]] || db_args+=(--require openbot-fleet/spider/basvurular/spider.db)
   [[ ! -d "$native/OpenBot/Shared/Data" ]] || db_args+=(--require openbot-user/Shared/Data/agent-data.db)
+  if [[ "${BACKUP_INCLUDE_DEVIN_SESSIONS:-true}" == true && -f "$native/devin-cli/sessions.db" ]]; then
+    db_args+=(--require openbot-devin/sessions.db)
+  fi
 fi
 if ! timeout "${SQLITE_STAGE_TIMEOUT_SEC:-600}" python3 "$SCRIPT_DIR/../lib/recovery-sqlite.py" stage "$REMOTE_DIR" \
   --stage "$RECOVERY_STAGE" --openbot "$OPENBOT_BACKUP_DIR" "${db_args[@]}"; then
@@ -218,6 +224,9 @@ do_backup() {
   fi
   if [[ -f "$RECOVERY_STAGE/openbot-hermes/state.db" || -e "$native/hermes/config.yaml" || -d "$native/hermes/sessions" ]]; then
     extra_paths+=(/backup/openbot-hermes)
+  fi
+  if [[ -f "$RECOVERY_STAGE/openbot-devin/sessions.db" ]]; then
+    extra_paths+=(/backup/openbot-devin)
   fi
   if [[ -f /mnt/ssd/openbot/zai.env || -f /mnt/ssd/openbot/tavily.env ]]; then
     extra_paths+=(/backup/openbot-env)

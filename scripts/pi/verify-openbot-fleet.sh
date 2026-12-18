@@ -120,10 +120,10 @@ else
   bad "automation dosyaları boş veya eksik"
 fi
 
-systemctl is-enabled --quiet pi-fleet-watchdog.timer 2>/dev/null && ok "watchdog timer" \
-  || bad "pi-fleet-watchdog.timer kapalı"
-systemctl is-enabled --quiet pi-fleet-maintenance.timer 2>/dev/null && ok "maintenance timer" \
-  || echo "[fleet-verify] INFO pi-fleet-maintenance.timer henüz etkin değil"
+systemctl is-active --quiet pi-fleet-watchdog.timer 2>/dev/null && ok "watchdog timer" \
+  || bad "pi-fleet-watchdog.timer aktif değil"
+systemctl is-active --quiet pi-fleet-maintenance.timer 2>/dev/null && ok "maintenance timer" \
+  || bad "pi-fleet-maintenance.timer aktif değil"
 
 if command -v journalctl >/dev/null 2>&1; then
   _diag_summary="$(journalctl -u openbot.service --since '24 hours ago' --no-pager -o cat 2>/dev/null | python3 -c '

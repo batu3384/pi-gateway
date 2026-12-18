@@ -212,7 +212,6 @@ def self_check() -> int:
     bad: list[str] = []
     panels = panel_urls()
     mode = panels[0]["remote_mode"] if panels else "none"
-    ids = {p["id"] for p in panels}
     for p in panels:
         btn = p.get("button") or ""
         if ".ts.net" in btn:

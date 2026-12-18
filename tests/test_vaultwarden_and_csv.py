@@ -65,10 +65,57 @@ class TestVaultwardenContracts(unittest.TestCase):
                 capture_output=True,
             )
 
+    def test_recovery_sqlite_stages_and_verifies_grafana_and_devin_dbs(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            native = root / "native"
+            graf = root / "data/grafana/grafana.db"
+            graf.parent.mkdir(parents=True)
+            con = sqlite3.connect(graf)
+            con.execute("CREATE TABLE user (id INTEGER PRIMARY KEY)")
+            con.execute("CREATE TABLE dashboard (id INTEGER PRIMARY KEY)")
+            con.commit()
+            con.close()
+
+            devin = native / "devin-cli/sessions.db"
+            devin.parent.mkdir(parents=True)
+            con = sqlite3.connect(devin)
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY)")
+            con.execute("INSERT INTO sessions VALUES ('s1')")
+            con.commit()
+            con.close()
+
+            stage = root / "stage"
+            helper = [sys.executable, str(ROOT / "scripts/lib/recovery-sqlite.py")]
+            subprocess.run(
+                helper
+                + [
+                    "stage", str(root), "--stage", str(stage), "--native", str(native),
+                    "--require", "data/grafana/grafana.db",
+                    "--require", "openbot-devin/sessions.db",
+                ],
+                check=True,
+                capture_output=True,
+            )
+            (stage / "recovery").mkdir(exist_ok=True)
+            (stage / "sqlite-manifest.txt").replace(stage / "recovery/sqlite-manifest.txt")
+            subprocess.run(
+                helper
+                + [
+                    "verify", str(stage),
+                    "--require", "data/grafana/grafana.db",
+                    "--require", "openbot-devin/sessions.db",
+                ],
+                check=True,
+                capture_output=True,
+            )
+
 
 class TestPasswordCsvMerger(unittest.TestCase):
     def test_merge_dedup_conflict_and_permissions(self):
         mod = load_merger()
+        self.assertTrue(callable(mod.main))
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             chrome = tmp / "chrome.csv"

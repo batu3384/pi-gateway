@@ -84,13 +84,21 @@ ssd_operation_lock() {
 
 # Backups must exclude offline repair, but never prevent recovery of a lost disk.
 ssd_maintenance_lock() {
+  local wait_sec="${1:-0}"
   local dir="${SSD_USB_RESET_LOCK_DIR}.maintenance"
   mkdir -m 755 -- "$dir" 2>/dev/null || [[ -d "$dir" && ! -L "$dir" ]] || return 1
   exec {SSD_MAINTENANCE_FD}<"$dir" || return 1
-  flock -n "$SSD_MAINTENANCE_FD" || {
-    echo "[ssd-alive] Backup or filesystem maintenance in progress" >&2
-    return 1
-  }
+  if (( wait_sec > 0 )); then
+    flock -w "$wait_sec" "$SSD_MAINTENANCE_FD" || {
+      echo "[ssd-alive] Backup or filesystem maintenance in progress (waited ${wait_sec}s)" >&2
+      return 1
+    }
+  else
+    flock -n "$SSD_MAINTENANCE_FD" || {
+      echo "[ssd-alive] Backup or filesystem maintenance in progress" >&2
+      return 1
+    }
+  fi
 }
 
 # PCI BDF: 0000:01:00.0 — bash -c injection engeli

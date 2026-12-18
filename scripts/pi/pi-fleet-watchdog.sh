@@ -66,7 +66,11 @@ check openbot "OpenBot servisi durdu" "$(systemctl is-active --quiet openbot.ser
 
 devin_db="/home/${PI_USER:-batu}/.local/share/devin/cli/sessions.db"
 devin_err=""
-if [[ -f "$devin_db" ]]; then
+if [[ ! -f "$devin_db" ]]; then
+  if systemctl is-active --quiet openbot.service 2>/dev/null; then
+    devin_err="sessions.db bulunamadı: ${devin_db}"
+  fi
+else
   # Lightweight schema + single-row read every 2m; deep PRAGMA quick_check runs daily in pi-fleet-maintenance.timer.
   devin_err="$(python3 - "$devin_db" <<'PY' 2>/dev/null || echo "sessions.db okunamadı"
 import sqlite3, sys
@@ -75,7 +79,9 @@ try:
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if not tables:
         print("sessions.db şeması boş")
-    elif "sessions" in tables:
+    elif "sessions" not in tables:
+        print("sessions.db şeması eksik (sessions tablosu yok)")
+    else:
         con.execute("SELECT 1 FROM sessions LIMIT 1").fetchone()
     con.close()
 except Exception as exc:
@@ -85,15 +91,9 @@ PY
 fi
 check devin-db "Devin oturum veritabanı bozuk" "$devin_err"
 
-# Observe bloated Chromium renderer tabs without auto-killing active agent work;
-# export OpenBot/zram/PSS/turns metrics for VictoriaMetrics + Grafana.
+# Observe bloated Chromium renderer tabs without auto-killing active agent work.
 observer=""
 python3 "${SCRIPT_DIR}/../lib/openbot-renderer-guard.py" --db "$OB_DB" || observer="renderer"
-python3 "${SCRIPT_DIR}/../lib/openbot-metrics.py" \
-  --db "$OB_DB" \
-  --url-file "$(dirname "$OB_DB")/automation/url" \
-  --out "/var/lib/pi-gateway/metrics/pi_gateway_openbot.prom" || observer="${observer} metrics"
-check telemetry "OpenBot ölçümleri eksik" "$observer"
 
 oom_recent="$(journalctl -k --since '10 minutes ago' --no-pager 2>/dev/null | grep -ciE 'out of memory|oom-killer|killed process' || true)"
 check oom "Bellek yetersizliği (OOM)" "$( [[ "${oom_recent:-0}" -gt 0 ]] && echo "Son 10 dakikada ${oom_recent} OOM olayı")"
@@ -125,29 +125,43 @@ if (( _ob_swap_max > 0 && _ob_swap_cur * 100 / _ob_swap_max >= 92 && _host_avail
 fi
 check memory-pressure "OpenBot bellek/swap baskısı yüksek" "$mem_press_detail"
 
-# Cached (every 6h) Vaultwarden Tailscale HTTPS certificate expiry check (<14d).
+# Cached (every 6h on verified success) Vaultwarden Tailscale HTTPS certificate expiry check (<14d).
+# Fail-closed: DNS/TLS errors report an explicit failure and do NOT advance the cache stamp.
 if [[ "${ENABLE_VAULTWARDEN:-false}" == "true" && -n "${VAULTWARDEN_DOMAIN:-}" ]] && command -v openssl >/dev/null 2>&1; then
   _vw_cert_stamp="/run/pi-gateway/vaultwarden-cert-check.ts"
   _now_ts="$(date +%s)"
   _last_ts="$(cat "$_vw_cert_stamp" 2>/dev/null || echo 0)"
   [[ "$_last_ts" =~ ^[0-9]+$ ]] || _last_ts=0
   if (( _now_ts - _last_ts >= 21600 )); then
-    _vw_cert_err="$(python3 - "${VAULTWARDEN_DOMAIN}" <<'PY' 2>/dev/null || true
-import datetime, ssl, subprocess, sys, urllib.parse
+    _ts_ip="$(tailscale ip -4 2>/dev/null | head -1 || true)"
+    _vw_cert_err="$(python3 - "${VAULTWARDEN_DOMAIN}" "${_ts_ip}" <<'PY' 2>/dev/null || echo "Vaultwarden TLS kontrolü çalıştırılamadı"
+import datetime, socket, subprocess, sys, urllib.parse
 u = urllib.parse.urlparse(sys.argv[1])
 host = u.hostname or ""
 port = u.port or 443
+ts_ip = (sys.argv[2] if len(sys.argv) > 2 else "").strip()
 if not host:
+    print("VAULTWARDEN_DOMAIN geçersiz")
     sys.exit(0)
+connect_host = host
+try:
+    socket.getaddrinfo(host, port)
+except OSError:
+    if ts_ip:
+        connect_host = ts_ip
+    else:
+        print(f"Vaultwarden TLS DNS çözümü başarısız ({host})")
+        sys.exit(0)
 try:
     p = subprocess.run(
-        ["openssl", "s_client", "-connect", f"{host}:{port}", "-servername", host],
+        ["openssl", "s_client", "-connect", f"{connect_host}:{port}", "-servername", host],
         input=b"", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8, check=False,
     )
     out = p.stdout.decode("utf-8", errors="replace")
     start = out.find("-----BEGIN CERTIFICATE-----")
     end = out.find("-----END CERTIFICATE-----")
     if start < 0 or end < 0:
+        print(f"Vaultwarden TLS sertifikası alınamadı ({connect_host}:{port})")
         sys.exit(0)
     pem = out[start : end + len("-----END CERTIFICATE-----")] + "\n"
     x = subprocess.run(
@@ -159,12 +173,14 @@ try:
     days = (exp - datetime.datetime.now(datetime.timezone.utc)).days
     if days < 14:
         print(f"Vaultwarden TLS sertifikası {days} gün içinde doluyor ({exp.date().isoformat()})")
-except Exception:
-    pass
+except Exception as exc:
+    print(f"Vaultwarden TLS doğrulama hatası: {type(exc).__name__}")
 PY
 )"
     check vaultwarden-cert "Vaultwarden HTTPS sertifikası yenilenmeli" "$_vw_cert_err"
-    printf '%s\n' "$_now_ts" >"$_vw_cert_stamp" 2>/dev/null || true
+    if [[ -z "$_vw_cert_err" ]]; then
+      printf '%s\n' "$_now_ts" >"$_vw_cert_stamp" 2>/dev/null || true
+    fi
   fi
 fi
 
@@ -203,6 +219,12 @@ else
   exit 1
 fi
 
-[[ -z "$observer" ]] || exit 1
+# Write heartbeat before exporting OpenBot metrics so watchdog_heartbeat_age_seconds reflects this run.
 printf '%s\n' "$(date -Is)" >"$HB"
+python3 "${SCRIPT_DIR}/../lib/openbot-metrics.py" \
+  --db "$OB_DB" \
+  --url-file "$(dirname "$OB_DB")/automation/url" \
+  --out "/var/lib/pi-gateway/metrics/pi_gateway_openbot.prom" || observer="${observer:+$observer }metrics"
+check telemetry "OpenBot ölçümleri eksik" "$observer"
+[[ -z "$observer" ]] || exit 1
 exit 0

@@ -34,14 +34,35 @@ PY
   fi
 fi
 
+was_openbot_active=0
+was_reminders_active=0
+systemctl is-active --quiet openbot.service 2>/dev/null && was_openbot_active=1
+systemctl is-active --quiet pi-personal-reminders.timer 2>/dev/null && was_reminders_active=1
+restore_services_on_err() {
+  local rc=$?
+  log "HATA (rc=${rc}) — durdurulan servisler geri başlatılıyor" >&2
+  [[ "$was_openbot_active" -eq 1 ]] && sudo systemctl start openbot.service 2>/dev/null || true
+  [[ "$was_reminders_active" -eq 1 ]] && sudo systemctl start pi-personal-reminders.timer 2>/dev/null || true
+  exit "$rc"
+}
+trap restore_services_on_err ERR
+
 log "pi-personal-reminders.timer ve openbot.service durduruluyor"
 sudo systemctl stop pi-personal-reminders.timer pi-personal-reminders.service 2>/dev/null || true
 sudo systemctl stop openbot.service
 
-for _ in 1 2 3 4 5; do
-  pgrep -f 'devin.*acp|openbot-hosted' >/dev/null 2>&1 || break
+writers_stopped=0
+for _ in $(seq 1 15); do
+  if ! pgrep -f 'devin.*acp|openbot-hosted' >/dev/null 2>&1; then
+    writers_stopped=1
+    break
+  fi
   sleep 1
 done
+if [[ "$writers_stopped" -ne 1 ]]; then
+  log "HATA: devin/openbot yazıcı süreçleri 15s içinde durmadı — arşivleme iptal" >&2
+  exit 1
+fi
 
 ARCHIVE="${DATA_ROOT}/backups/devin-sessions-archive-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$ARCHIVE"
@@ -80,4 +101,5 @@ systemctl is-active --quiet openbot.service || {
 }
 sudo systemctl start pi-personal-reminders.timer 2>/dev/null || true
 
+trap - ERR
 log "OK — arşiv: $ARCHIVE | SSD hedef: $(readlink -f "$CLI_DIR")"

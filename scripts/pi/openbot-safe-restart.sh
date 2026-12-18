@@ -29,10 +29,12 @@ fi
 log "openbot.service yeniden başlatılıyor"
 sudo systemctl restart openbot.service
 
+ready=0
 for _ in $(seq 1 60); do
   if systemctl is-active --quiet openbot.service && [[ -s "$AUTO_URL" ]]; then
     url="$(cat "$AUTO_URL" 2>/dev/null || true)"
     if [[ -n "$url" ]] && curl -fsS --max-time 2 "${url%/}/health" >/dev/null 2>&1; then
+      ready=1
       break
     fi
   fi
@@ -40,6 +42,7 @@ for _ in $(seq 1 60); do
 done
 
 systemctl is-active --quiet openbot.service || { log "HATA: openbot.service aktif değil" >&2; exit 1; }
+[[ "$ready" -eq 1 ]] || { log "HATA: OpenBot yerel otomasyon API hazır olmadı (120s zaman aşımı)" >&2; exit 1; }
 pid="$(systemctl show -p MainPID --value openbot.service)"
 tmpdir_val="$(tr '\0' '\n' <"/proc/${pid}/environ" 2>/dev/null | grep '^TMPDIR=' || true)"
 log "OK MainPID=${pid} ${tmpdir_val:-TMPDIR=(unset)}"

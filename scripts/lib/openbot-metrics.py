@@ -221,7 +221,9 @@ def collect_personal_ops(db_path: Path, now: datetime | None = None) -> dict[str
         "available": 0,
         "open_tasks": 0,
         "pending_deliveries": 0,
+        "dead_letter_deliveries": 0,
         "pending_handoffs": 0,
+        "dead_letter_handoffs": 0,
         "pending_raw_triage": 0,
         "gmail_ok": 0,
     }
@@ -236,9 +238,15 @@ def collect_personal_ops(db_path: Path, now: datetime | None = None) -> dict[str
             out["pending_deliveries"] = int(
                 con.execute("SELECT count(*) FROM reminder_outbox WHERE state='pending'").fetchone()[0]
             )
+            out["dead_letter_deliveries"] = int(
+                con.execute("SELECT count(*) FROM reminder_outbox WHERE state IN ('failed','dead_letter')").fetchone()[0]
+            )
             if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_handoffs'").fetchone():
                 out["pending_handoffs"] = int(
                     con.execute("SELECT count(*) FROM task_handoffs WHERE state='pending'").fetchone()[0]
+                )
+                out["dead_letter_handoffs"] = int(
+                    con.execute("SELECT count(*) FROM task_handoffs WHERE state IN ('failed','dead_letter')").fetchone()[0]
                 )
             out["pending_raw_triage"] = int(
                 con.execute("SELECT count(*) FROM mail_ledger WHERE state='raw_synced'").fetchone()[0]
@@ -247,8 +255,9 @@ def collect_personal_ops(db_path: Path, now: datetime | None = None) -> dict[str
             now_dt = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
             sync_mode = state.get("gmail_sync_mode") or "mcp"
             max_age_min = 90 if sync_mode == "api" else 960
-            last_ok = _parse_iso_utc(state.get("gmail_last_ok_at") or state.get("gmail_mcp_success") or "")
-            has_err = bool(state.get("gmail_last_error") or state.get("gmail_mcp_error"))
+            active_prefix = f"gmail_{sync_mode}"
+            last_ok = _parse_iso_utc(state.get("gmail_last_ok_at") or state.get(f"{active_prefix}_success") or "")
+            has_err = bool(state.get("gmail_last_error") or state.get(f"{active_prefix}_error"))
             fresh = bool(last_ok and (now_dt - last_ok).total_seconds() <= max_age_min * 60)
             out["gmail_ok"] = int(fresh and not has_err)
             out["available"] = 1
@@ -394,9 +403,15 @@ def render_prometheus(
                     "# HELP pi_personal_ops_pending_deliveries Pending Personal Ops reminder deliveries",
                     "# TYPE pi_personal_ops_pending_deliveries gauge",
                     f"pi_personal_ops_pending_deliveries {personal_ops['pending_deliveries']}",
+                    "# HELP pi_personal_ops_dead_letter_deliveries Permanently failed reminder deliveries needing inspection",
+                    "# TYPE pi_personal_ops_dead_letter_deliveries gauge",
+                    f"pi_personal_ops_dead_letter_deliveries {personal_ops.get('dead_letter_deliveries', 0)}",
                     "# HELP pi_personal_ops_pending_handoffs Pending event-driven career handoffs",
                     "# TYPE pi_personal_ops_pending_handoffs gauge",
                     f"pi_personal_ops_pending_handoffs {personal_ops['pending_handoffs']}",
+                    "# HELP pi_personal_ops_dead_letter_handoffs Permanently failed career handoffs needing inspection",
+                    "# TYPE pi_personal_ops_dead_letter_handoffs gauge",
+                    f"pi_personal_ops_dead_letter_handoffs {personal_ops.get('dead_letter_handoffs', 0)}",
                     "# HELP pi_personal_ops_pending_raw_triage Raw synced emails awaiting Iron triage",
                     "# TYPE pi_personal_ops_pending_raw_triage gauge",
                     f"pi_personal_ops_pending_raw_triage {personal_ops['pending_raw_triage']}",

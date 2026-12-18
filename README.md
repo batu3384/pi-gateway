@@ -68,8 +68,8 @@ make discover    # network discovery → writes .env
 make deploy      # full stack to Pi (bootstrap+compose+post+smoke)
 make deploy-code # daily: rsync + privileged + OpenBot/notify (alias: deploy-code)
 make dns-test    # DNS checks from Mac
-make backup-pull # offsite restic copy to Mac
-make restore-check # restic check (Pi + Mac offsite)
+make backup-pull # secondary restic copy to Mac (daily via make backup-cron; enable B2/R2 for true offsite)
+make restore-check # restic check (Pi + Mac copy)
 make audit-dns     # LAN DNS coverage audit
 make remediate-dns # bypass remediation playbook
 make diagnose-remote # Tailscale / SSH / UFW diagnosis

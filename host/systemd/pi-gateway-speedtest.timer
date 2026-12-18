@@ -3,7 +3,8 @@ Description=Pi Gateway ISP speed sample every 6 hours
 
 [Timer]
 # Each sample saturates the line for ~15 s; four a day is enough for the trend.
-OnCalendar=*-*-* 03,09,15,21:15:00
+# Staggered at :45 so 03:15 Mac backup-pull never competes for Ethernet bandwidth.
+OnCalendar=*-*-* 03,09,15,21:45:00
 Persistent=false
 AccuracySec=5min
 

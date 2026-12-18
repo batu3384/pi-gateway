@@ -172,12 +172,35 @@ if ! mv "$stage_restic" "$LOCAL_DEST/restic"; then
 fi
 
 date -Iseconds >"$LOCAL_DEST/.last-success"
-log "Stamp: $LOCAL_DEST/.last-success"
+[[ -n "${remote_latest:-}" ]] && printf '%s\n' "$remote_latest" >"$LOCAL_DEST/.last-snapshot-time"
+log "Stamp: $LOCAL_DEST/.last-success (latest snapshot: ${remote_latest:-unknown})"
 
+# Prune old .restic-previous.* generations after new repository is verified & published.
+keep_prev="${MAC_BACKUP_KEEP_PREVIOUS:-2}"
+if [[ "$keep_prev" =~ ^[0-9]+$ ]]; then
+  prev_dirs=()
+  while IFS= read -r _pdir; do
+    [[ -n "$_pdir" ]] && prev_dirs+=("$_pdir")
+  done < <(find "$LOCAL_DEST" -maxdepth 1 -type d -name '.restic-previous.*' 2>/dev/null | sort -r)
+  if (( ${#prev_dirs[@]} > keep_prev )); then
+    for _old in "${prev_dirs[@]:$keep_prev}"; do
+      log "Eski yedek nesli temizleniyor: $(basename "$_old")"
+      rm -rf -- "$_old" || true
+    done
+  fi
+fi
+
+# Record real snapshot age (not just pull time) on Pi so re-pulling a stale snapshot never resets SLA.
+snap_stamp="${remote_latest:-$(date -Iseconds)}"
 if ssh -o ConnectTimeout=10 -o BatchMode=yes "$PI_USER@$PI_HOST" \
-  "sudo mkdir -p /var/lib/pi-gateway && sudo chown '$PI_USER:$PI_USER' /var/lib/pi-gateway && date -Iseconds | sudo tee /var/lib/pi-gateway/last-offsite-backup >/dev/null && sudo chmod 644 /var/lib/pi-gateway/last-offsite-backup" \
+  "sudo mkdir -p /var/lib/pi-gateway && sudo chown '$PI_USER:$PI_USER' /var/lib/pi-gateway \
+   && printf '%s\n' '$snap_stamp' | sudo tee /var/lib/pi-gateway/last-offsite-backup >/dev/null \
+   && sudo touch -d '$snap_stamp' /var/lib/pi-gateway/last-offsite-backup 2>/dev/null || true \
+   && sudo chmod 644 /var/lib/pi-gateway/last-offsite-backup \
+   && date -Iseconds | sudo tee /var/lib/pi-gateway/last-offsite-pull >/dev/null \
+   && sudo chmod 644 /var/lib/pi-gateway/last-offsite-pull" \
   2>/dev/null; then
-  log "Pi marker: /var/lib/pi-gateway/last-offsite-backup"
+  log "Pi marker: /var/lib/pi-gateway/last-offsite-backup (snapshot=${snap_stamp})"
 else
   log "WARN: Pi offsite marker yazilamadi (SSH/sudo) — Mac stamp yine de gecerli"
 fi

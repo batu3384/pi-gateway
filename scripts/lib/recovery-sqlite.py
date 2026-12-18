@@ -12,12 +12,14 @@ import time
 DATABASES = {
     "data/netalertx/db/app.db": ("Devices", "Settings"),
     "data/gatus/gatus.db": (),
+    "data/grafana/grafana.db": ("user", "dashboard"),
     "data/vaultwarden/db.sqlite3": ("users", "ciphers"),
     "openbot/openbot.db": ("projection_agents", "projection_agent_routines"),
     "openbot-fleet/spider/basvurular/spider.db": ("ilan", "basvuru", "manuel_aday"),
     "openbot-user/Shared/Data/agent-data.db": ("openbot_metadata",),
     "openbot-user/Shared/Data/personal-ops.db": ("tasks", "mail_ledger", "calendar_events", "subscriptions", "sync_state"),
     "openbot-hermes/state.db": ("sessions", "messages"),
+    "openbot-devin/sessions.db": ("sessions",),
 }
 
 
@@ -89,7 +91,12 @@ def main():
     os.umask(0o077)
     found = []
     required = set(args.require)
-    native_roots = {"openbot-fleet": "fleet", "openbot-user": "OpenBot", "openbot-hermes": "hermes"}
+    native_roots = {
+        "openbot-fleet": "fleet",
+        "openbot-user": "OpenBot",
+        "openbot-hermes": "hermes",
+        "openbot-devin": "devin-cli",
+    }
     for relative, expected in DATABASES.items():
         if args.action == "verify":
             source = restored_file(args.root, relative)

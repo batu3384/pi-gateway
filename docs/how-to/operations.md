@@ -111,7 +111,7 @@ Pi is not possible with this modem.
 | `make test-remote` | Health check + smoke test |
 | `make audit-dns` / `make remediate-dns` | LAN DNS coverage (ARP vs query log) / with remediation steps |
 | `make verify-data` | Hybrid SSD symlink check |
-| `make backup-pull` / `make backup-cron` | Offsite copy to the Mac / weekly (Sunday 03:00) |
+| `make backup-pull` / `make backup-cron` | Secondary Restic copy to the Mac / daily (`03:15`) |
 | `make backup-restore-drill` | Restore the latest offsite snapshot into a temporary directory and verify |
 | `make restore-check` | `restic check` of the Pi and Mac repositories |
 | `make config-drift` | Rendered config hash, Mac vs Pi (bcrypt salt and trailing newlines normalized) |
@@ -209,10 +209,18 @@ SLO push heartbeats go to Gatus external endpoints ([SLO](../reference/slo.md)).
    (`pi-gateway-backup.timer` → `backup.sh` → `restic-backup.sh`), run as `PI_USER`.
 2. Config snapshot by the same timer in `~/pi-gateway/backups/<stamp>/` (compose +
    config + env key names; no secrets, no certificates, no runtime `AdGuardHome.yaml`).
-3. Mac copy with `make backup-pull` (weekly cron recommended); it runs `restic check`
-   with the same image.
-4. Optional B2/R2 copy with `RESTIC_OFFSITE_ENABLED=true`.
+3. Mac secondary copy with `make backup-pull` (daily `03:15` via `make backup-cron`);
+   it runs `restic check` with the same image and records the actual snapshot timestamp.
+4. Optional true offsite (different physical location) B2/R2 copy with `RESTIC_OFFSITE_ENABLED=true`.
 5. Monthly `make backup-restore-drill`.
+
+## Manual OpenBot maintenance helpers (Pi)
+
+These scripts are invoked manually by the operator rather than by a systemd timer:
+
+- `scripts/pi/openbot-safe-restart.sh` — restart `openbot.service` cleanly and wait for local API readiness.
+- `scripts/pi/repair-devin-sessions.sh` — archive a corrupted Devin `sessions.db` only after all Devin/OpenBot writers have stopped.
+- `scripts/pi/setup-openbot-tavily.sh` — provision or update the Tavily search API environment file outside the Git repository.
 
 Health SLOs: `local-backup-failed` / `local-backup-stale` (26 h), offsite age, drill age;
 a failed `pi-gateway-backup.service` is an SLO failure. A failed drill sets

@@ -11,11 +11,24 @@ MODE="${1:-post}"
 
 log() { echo "[reboot-smoke] $*"; }
 
+root_rw_state() {
+  local opts
+  if ! opts="$(findmnt -n -o OPTIONS / 2>/dev/null)" || [[ -z "$opts" ]]; then
+    echo unknown
+    return 0
+  fi
+  if grep -qx ro < <(tr ',' '\n' <<<"$opts"); then
+    echo no
+  else
+    echo yes
+  fi
+}
+
 save_pre_state() {
   sudo mkdir -p "$STATE_DIR"
   {
     echo "started=$(date -Iseconds)"
-    echo "root_rw=$(grep -qx ro < <(findmnt -n -o OPTIONS / | tr ',' '\n') && echo no || echo yes)"
+    echo "root_rw=$(root_rw_state)"
     systemctl is-active docker 2>/dev/null || true
     systemctl show pi-gateway-recover-ro.service -p Result --value 2>/dev/null || true
   } | sudo tee "$STATE_DIR/pre-state.txt" >/dev/null
@@ -48,7 +61,7 @@ verify_post() {
   sleep 30
   wait_for_recover
   run_check_root_rw() {
-    ! grep -qx ro < <(findmnt -n -o OPTIONS / | tr ',' '\n')
+    [[ "$(root_rw_state)" == "yes" ]]
   }
   if run_check_root_rw; then
     log "OK: root read-write"

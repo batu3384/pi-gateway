@@ -58,7 +58,7 @@ If a token is set, external access is enabled. Expose only required hostnames; H
 
 - [ ] All default passwords changed
 - [ ] Alert delivery tested (`make notify-test`)
-- [ ] `make backup-pull` weekly cron (Mac)
+- [ ] `make backup-pull` daily launchd/cron (Mac) + optional B2/R2 cloud offsite
 - [ ] Tailscale 2FA (account side)
 
 ## Public GitHub preparation

@@ -20,6 +20,7 @@ the Mac rehearsal verify the restored file contents with `restic restore
 | `/backup/openbot`, `/backup/openbot-fleet`, `/backup/openbot-env` | OpenBot state, fleet workspace, provider env files |
 | `/backup/openbot-user` | Native `OpenBot/Agents` and `OpenBot/Shared`, including transfers and application data |
 | `/backup/openbot-hermes` | Native `hermes/state.db`, configuration and sessions when present, not the installed runtime |
+| `/backup/openbot-devin` | Native `devin-cli/sessions.db` online SQLite snapshot (when `BACKUP_INCLUDE_DEVIN_SESSIONS=true`) |
 | `/backup/recovery` | Application database manifest and gateway device aliases |
 
 Repositories:
@@ -75,8 +76,9 @@ ssh "$PI_USER@$PI_STATIC_IP" 'REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/
 # 2. Verify SQLite integrity before promoting
 ssh "$PI_USER@$PI_STATIC_IP" 'python3 -c "import sqlite3; c=sqlite3.connect(\"file:/mnt/ssd/pi-gateway-restore/vaultwarden/backup/data/vaultwarden/db.sqlite3?mode=ro\", uri=True); print(c.execute(\"PRAGMA quick_check\").fetchone(), c.execute(\"SELECT count(*) FROM ciphers\").fetchone())"'
 
-# 3. Stop Vaultwarden, promote staged data (clearing stale WAL/SHM), restart
+# 3. Stop Vaultwarden, preserve a rollback copy, promote staged data (clearing stale WAL/SHM), restart
 ssh "$PI_USER@$PI_STATIC_IP" 'cd ~/pi-gateway/compose && docker compose --env-file ../.env --profile vaultwarden stop vaultwarden \
+  && sudo cp -a /mnt/ssd/pi-gateway-data/vaultwarden "/mnt/ssd/pi-gateway-data/vaultwarden.pre-restore.$(date +%Y%m%d-%H%M%S)" \
   && sudo rm -f /mnt/ssd/pi-gateway-data/vaultwarden/db.sqlite3-wal /mnt/ssd/pi-gateway-data/vaultwarden/db.sqlite3-shm \
   && sudo rsync -a --delete /mnt/ssd/pi-gateway-restore/vaultwarden/backup/data/vaultwarden/ /mnt/ssd/pi-gateway-data/vaultwarden/ \
   && docker compose --env-file ../.env --profile vaultwarden up -d vaultwarden'
@@ -101,30 +103,32 @@ Verify `https://<pi-tailscale-host>:8443/alive` returns `200` and confirm
    rsync -a ~/Backups/pi-gateway/restic/ "$PI_USER@$PI_STATIC_IP":/mnt/ssd/pi-gateway-data/backups/restic/
    ```
 
-3. Restore everything to staging and promote all service data with the stack stopped:
+3. Restore the full snapshot to staging (full restore runs `recovery-sqlite.py verify` automatically), stop all profiles, and promote service data:
 
    ```bash
    ssh "$PI_USER@$PI_STATIC_IP" 'REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/restic-restore.sh \
-     --include /backup/data --target /mnt/ssd/pi-gateway-restore/full'
-   ssh "$PI_USER@$PI_STATIC_IP" 'cd ~/pi-gateway/compose && docker compose --env-file ../.env stop \
+     --target /mnt/ssd/pi-gateway-restore/full'
+   ssh "$PI_USER@$PI_STATIC_IP" 'cd ~/pi-gateway/compose && docker compose --env-file ../.env --profile "*" stop \
      && sudo rsync -a /mnt/ssd/pi-gateway-restore/full/backup/data/ /mnt/ssd/pi-gateway-data/ \
      && cd ~/pi-gateway && REMOTE_DIR=~/pi-gateway bash scripts/pi/post-deploy.sh'
    ```
 
-4. Stage `/backup/openbot`, `/backup/openbot-fleet`, `/backup/openbot-env` and
-   `/backup/recovery` in a separate directory. If OpenBot was enabled, stop
-   `openbot.service`, retain the replacement host's initial configuration, and
-   promote the staged state into its configured OpenBot data root with the
-   original service ownership. Do not overlay a running database. Restore
-   `client-aliases.json` into `/var/lib/pi-gateway/` with the inventory service's
-   ownership; provision `/etc/pi-gateway/modem-inventory.env` separately from the
-   operator's password vault, as root with mode `0600`.
-5. Run `make test-remote`; verify the active OpenBot routines, NetAlertX aliases,
-   panel access and DNS from a LAN client. Record recovered snapshot age and the
-   time until DNS and each optional service are usable.
+4. From the verified `/mnt/ssd/pi-gateway-restore/full/backup/` tree, promote
+   `/backup/openbot`, `/backup/openbot-fleet`, `/backup/openbot-user`,
+   `/backup/openbot-hermes`, `/backup/openbot-devin`, `/backup/openbot-env` and
+   `/backup/recovery`. If OpenBot was enabled, stop `openbot.service` and confirm
+   no `devin` / `openbot` writers remain before promoting the staged state into
+   the configured OpenBot data root with original service ownership. Do not overlay
+   a running database. Restore `client-aliases.json` into `/var/lib/pi-gateway/`
+   with the inventory service's ownership; provision `/etc/pi-gateway/modem-inventory.env`
+   separately from the operator's password vault, as root with mode `0600`.
+5. Run `make test-remote`; verify the active OpenBot routines, Vaultwarden login,
+   NetAlertX aliases, panel access and DNS from a LAN client. Record recovered
+   snapshot age and the time until DNS and each optional service are usable.
 
-The Mac copy is at most one week old (RPO ≤ 7 days). Changes after the last
-`make backup-pull` are lost.
+With daily `make backup-cron` (`03:15`), the Mac secondary copy has RPO ≤ 24 hours
+(same physical location; enable `RESTIC_OFFSITE_ENABLED=true` for B2/R2 geographic
+offsite). Changes after the last verified snapshot are lost.
 
 ## Corrupt repository
 
@@ -147,11 +151,11 @@ make backup-restore-drill   # restores a snapshot into a temporary directory
 
 A failed drill writes `/var/lib/pi-gateway/last-backup-restore-drill-failure`
 and the dashboard shows `pi_gateway_backup_restore_drill_failed=1`.
-New snapshots stage NetAlertX, Gatus and OpenBot SQLite databases through the
-SQLite Online Backup API. The drill checks consistency and expected schema
-against the snapshot's manifest. Grafana dashboards are provisioned from code;
-ad-hoc Grafana state and raw VictoriaMetrics history are not covered by the
-application-consistency guarantee.
+New snapshots stage NetAlertX, Gatus, Grafana, Vaultwarden, OpenBot, Spider,
+Personal Ops, Hermes and Devin SQLite databases through the SQLite Online Backup
+API. The drill checks consistency and expected schema against the snapshot's
+manifest. Raw VictoriaMetrics TSDB history is copied as files and is not covered
+by the SQLite application-consistency guarantee.
 
 ### Offline rehearsal from the Mac copy
 

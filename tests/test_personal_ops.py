@@ -7,7 +7,6 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
-import urllib.error
 
 
 def _load_module():
@@ -238,72 +237,68 @@ class PersonalOpsTests(unittest.TestCase):
             self.assertEqual(h_api["gmail_status"], "stale")
             self.assertEqual(h_api["max_age_min"], MOD.API_SYNC_MAX_AGE_MIN)
 
-    def test_gmail_api_sync_404_fallback_promo_triage_and_calendar_sync(self):
-        oauth = Path(self.tmp.name) / "oauth.json"
-        oauth.write_text(json.dumps({"client_id": "c", "client_secret": "s", "refresh_token": "r"}), encoding="utf-8")
-
-        def fake_get(url, _token):
-            if "/history?" in url:
-                raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
-            if "/messages?" in url:
-                return {"messages": [{"id": "m-promo"}, {"id": "m-real"}]}
-            if url.endswith("/profile"):
-                return {"historyId": "9001"}
-            if "/messages/m-promo" in url:
-                return {"id": "m-promo", "threadId": "t-p", "labelIds": ["CATEGORY_PROMOTIONS"], "snippet": "Sale!"}
-            if "/messages/m-real" in url:
-                return {
-                    "id": "m-real",
-                    "threadId": "t-r",
-                    "labelIds": ["INBOX", "UNREAD"],
-                    "internalDate": "1766000000000",
-                    "snippet": "Meeting tomorrow",
-                    "payload": {"headers": [{"name": "From", "value": "boss@co.com"}, {"name": "Subject", "value": "Sync"}]},
-                }
-            if "/calendar/v3/" in url:
-                return {
-                    "items": [
-                        {"id": "c1", "summary": "Holiday", "start": {"date": "2026-12-25"}, "end": {"date": "2026-12-26"}},
-                        {"id": "c2", "summary": "Standup", "start": {"dateTime": "2026-12-25T10:00:00+03:00"}, "end": {"dateTime": "2026-12-25T10:30:00+03:00"}},
-                    ]
-                }
-            raise AssertionError(f"unexpected url: {url}")
-
+    def test_dead_letter_visibility_timeout_cap_fairness_and_active_channel(self):
+        stamp = "2026-12-17T10:00:00Z"
+        base = MOD.parse_dt(stamp)
         with contextlib.closing(MOD.connect(self.db)) as con:
-            MOD.set_state(con, "gmail_history_id", "1000")
-            with mock.patch.object(MOD, "_refresh_google_token", return_value="tok"), mock.patch.object(MOD, "_google_get", side_effect=fake_get):
-                g_res = MOD.gmail_api_sync(con, oauth)
-                c_res = MOD.calendar_api_sync(con, oauth)
-            self.assertEqual(g_res["status"], "ok")
-            self.assertEqual(g_res["mode"], "full_fallback_404")
-            self.assertEqual(g_res["ingested"], 2)
-            self.assertEqual(g_res["skipped"], 0)
-            self.assertEqual(MOD.get_state(con, "gmail_history_id"), "9001")
-            self.assertEqual(MOD.get_state(con, "gmail_sync_mode"), "api")
-            self.assertEqual(c_res["synced"], 2)
-            hol = con.execute("SELECT is_all_day FROM calendar_events WHERE event_id='c1'").fetchone()
-            std = con.execute("SELECT is_all_day FROM calendar_events WHERE event_id='c2'").fetchone()
-            self.assertEqual(hol["is_all_day"], 1)
-            self.assertEqual(std["is_all_day"], 0)
-
-    def test_partial_page_and_timeout_resume_after_restart(self):
-        oauth = Path(self.tmp.name) / "mock"
-        oauth.touch()
-        with contextlib.closing(MOD.connect(self.db)) as con:
-            MOD.set_state(con, "gmail_history_id", "1")
+            MOD.record_sync(con, source="gmail", mode="api", error="TimeoutError", now_str=stamp)
+            MOD.record_sync(con, source="gmail", mode="mcp", now_str=stamp)
             con.commit()
-            first = {"historyId": "10", "nextPageToken": "b",
-                     "history": [{"messagesAdded": [{"message": {"id": "m"}}]}]}
-            with mock.patch.object(MOD, "_google_get", side_effect=[first, TimeoutError()]):
-                self.assertEqual(MOD.gmail_api_sync(con, oauth, token="mock")["status"], "error")
-        with contextlib.closing(MOD.connect(self.db)) as con:
-            self.assertEqual(MOD.get_state(con, "gmail_history_id"), "1")
-            with mock.patch.object(MOD, "_google_get", side_effect=[{"id": "m"}, {"historyId": "12"}]) as get:
-                self.assertEqual(MOD.gmail_api_sync(con, oauth, token="mock")["status"], "pending")
-                self.assertEqual(MOD.gmail_api_sync(con, oauth, token="mock")["status"], "ok")
-                self.assertIn("pageToken=b", get.call_args_list[1].args[0])
-            self.assertEqual(MOD.get_state(con, "gmail_history_id"), "12")
-            self.assertEqual(con.execute("SELECT count(*) FROM mail_ledger").fetchone()[0], 1)
+            # P2-06: Stale inactive API error must NOT poison active Gmail MCP health
+            h = MOD.sync_health(con, now_str=stamp)
+            self.assertEqual(h["gmail_sync_mode"], "mcp")
+            self.assertEqual(h["gmail_status"], "ok")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(MOD.main(["--db", str(self.db), "sync-health", "--now", stamp]), 0)
+
+            # P1-01: Exhausted handoff failure is counted in dead_letter_handoffs and fails sync-health (rc=2)
+            class AlwaysFail:
+                def send(self, *_a):
+                    return "del-fail"
+                def status(self, *_a):
+                    return "failed"
+
+            MOD.ingest_mail(
+                con, message_id="m-dl-1", thread_id="t-dl", sender="hr@x.com",
+                subject="Interview", received_at=stamp, category="interview",
+                priority="critical", routed_to="spider", now_str=stamp,
+            )
+            for i in range(MOD.MAX_DELIVERY_GENERATIONS):
+                res = MOD.dispatch_handoffs(con, AlwaysFail, now_str=(base + MOD.timedelta(hours=i)).isoformat())
+            self.assertEqual(res["status"], "failed")
+            h_after = MOD.sync_health(con, now_str=stamp)
+            self.assertEqual(h_after["dead_letter_handoffs"], 1)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(MOD.main(["--db", str(self.db), "sync-health", "--now", stamp]), 2)
+
+            # P1-02: Repeated receipt timeouts terminate without blind re-send (preserving delivery_id)
+            sent_ids: list[str] = []
+
+            class HangingReceipt:
+                def send(self, _text, client_id):
+                    sent_ids.append(client_id)
+                    return "del-stuck-1"
+                def status(self, _did):
+                    raise TimeoutError("receipt timeout")
+
+            MOD.ingest_mail(
+                con, message_id="m-to-1", thread_id="t-to", sender="hr@y.com",
+                subject="Offer Call", received_at=stamp, category="interview",
+                priority="critical", routed_to="spider", now_str=stamp,
+            )
+            final = None
+            for i in range(MOD.MAX_DELIVERY_ATTEMPTS + 2):
+                try:
+                    final = MOD.dispatch_handoffs(con, HangingReceipt, now_str=(base + MOD.timedelta(hours=i)).isoformat())
+                    if final.get("status") == "failed":
+                        break
+                except TimeoutError:
+                    pass
+            self.assertIsNotNone(final)
+            self.assertEqual(final["status"], "failed")
+            self.assertTrue(final.get("reconciliation_needed"))
+            self.assertEqual(len(sent_ids), 1)
+            self.assertEqual(MOD.sync_health(con, now_str=stamp)["dead_letter_handoffs"], 2)
 
     def test_reminder_retries_and_only_advances_after_receipt(self):
         with contextlib.closing(MOD.connect(self.db)) as con:
@@ -331,19 +326,22 @@ class PersonalOpsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MOD.set_task_status(con, task["task_id"], "action_needed")
 
-    def test_calendar_cancel_and_cli_failure(self):
-        oauth = Path(self.tmp.name) / "mock"
-        oauth.touch()
+    def test_local_calendar_cancel_preserved_without_google_oauth(self):
+        stamp = "2026-12-17T10:00:00Z"
         with contextlib.closing(MOD.connect(self.db)) as con:
-            event = {"id": "c", "start": {"date": "2026-12-20"}, "end": {"date": "2026-12-21"}}
-            pages = [{"items": [], "nextPageToken": "b"}, {"items": [event]},
-                     {"items": [{"id": "c", "status": "cancelled"}]}]
-            with mock.patch.object(MOD, "_google_get", side_effect=pages):
-                self.assertEqual(MOD.calendar_api_sync(con, oauth, token="mock")["synced"], 1)
-                MOD.calendar_api_sync(con, oauth, token="mock")
-            self.assertEqual(con.execute("SELECT status FROM calendar_events").fetchone()[0], "cancelled")
-        with mock.patch.object(MOD, "_refresh_google_token", side_effect=TimeoutError()), contextlib.redirect_stdout(io.StringIO()):
-            self.assertNotEqual(MOD.main(["--db", str(self.db), "google-sync", "--oauth", str(oauth)]), 0)
+            MOD.upsert_calendar_event(
+                con, event_id="du-exam-1", title="Veri Yapıları Final",
+                start_at="2026-12-20T10:00:00+03:00", end_at="2026-12-20T12:00:00+03:00",
+                source="dijitaluni", status="confirmed", now_str=stamp,
+            )
+            MOD.upsert_calendar_event(
+                con, event_id="du-exam-1", title="Veri Yapıları Final",
+                start_at="2026-12-20T10:00:00+03:00", end_at="2026-12-20T12:00:00+03:00",
+                source="dijitaluni", status="cancelled", now_str=stamp,
+            )
+            self.assertEqual(con.execute("SELECT status FROM calendar_events WHERE event_id='du-exam-1'").fetchone()[0], "cancelled")
+        self.assertFalse(hasattr(MOD, "gmail_api_sync"))
+        self.assertFalse(hasattr(MOD, "calendar_api_sync"))
 
     def test_plan_alerts_and_academic_actions(self):
         with contextlib.closing(MOD.connect(self.db)) as con:
@@ -497,12 +495,13 @@ class PersonalOpsTests(unittest.TestCase):
                 ob.executescript("""
                     CREATE TABLE projection_agents(agent_id TEXT, agent_json TEXT);
                     CREATE TABLE projection_routine_runs(
-                        agent_id TEXT, status TEXT, created_at TEXT, updated_at TEXT,
+                        agent_id TEXT, status TEXT, run_kind TEXT, created_at TEXT, updated_at TEXT,
                         scheduled_for TEXT, missed_count INTEGER
                     );
                     INSERT INTO projection_agents VALUES ('a1', '{"name":"Iron"}');
-                    INSERT INTO projection_routine_runs VALUES ('a1','succeeded','2026-12-17T08:30:00Z','2026-12-17T08:31:00Z','2026-12-17T08:30:00Z',0);
-                    INSERT INTO projection_routine_runs VALUES ('a1','failed','2026-12-16T08:30:00Z','2026-12-16T08:30:30Z','2026-12-16T08:30:00Z',1);
+                    INSERT INTO projection_routine_runs VALUES ('a1','succeeded','scheduled','2026-12-17T08:30:00Z','2026-12-17T08:31:00Z','2026-12-17T08:30:00Z',0);
+                    INSERT INTO projection_routine_runs VALUES ('a1','failed','scheduled','2026-12-16T08:30:00Z','2026-12-16T08:30:30Z','2026-12-16T08:30:00Z',1);
+                    INSERT INTO projection_routine_runs VALUES ('a1','succeeded','manual','2026-12-17T09:00:00Z','2026-12-17T09:00:10Z','2026-12-17T09:00:00Z',0);
                 """)
             sp_db = Path(self.tmp.name) / "spider.db"
             with contextlib.closing(sqlite3.connect(sp_db)) as sp, sp:
@@ -514,7 +513,9 @@ class PersonalOpsTests(unittest.TestCase):
                     INSERT INTO ilan VALUES ('1','kariyer','Acme','');
                 """)
             rep = MOD.fleet_report(con, openbot_db=ob_db, spider_db=sp_db, days=14, now_str=stamp)
-            self.assertEqual(rep["agents"]["Iron"]["success_rate"], 0.5)
+            self.assertEqual(rep["agents"]["Iron"]["scheduled_total"], 2)
+            self.assertEqual(rep["agents"]["Iron"]["scheduled_completion_rate"], 0.5)
+            self.assertEqual(rep["agents"]["Iron"]["manual_total"], 1)
             self.assertEqual(rep["agents"]["Iron"]["p95_duration_sec"], 60.0)
             self.assertEqual(rep["spider"]["total_applications"], 1)
             self.assertEqual(rep["spider"]["missing_applied_addresses"], 1)
