@@ -158,6 +158,10 @@ setup_ufw() {
     for port in 22 80 443 8088; do
       sudo ufw allow in on tailscale0 to any port "$port" proto tcp comment "pi-gateway tailscale-$port"
     done
+    if [[ "${ENABLE_VAULTWARDEN:-false}" == "true" ]]; then
+      vw_ts_port="${VAULTWARDEN_TS_PORT:-8443}"
+      sudo ufw allow in on tailscale0 to any port "$vw_ts_port" proto tcp comment "pi-gateway tailscale-vaultwarden"
+    fi
     sudo ufw allow in on tailscale0 to any port 443 proto udp comment "pi-gateway tailscale-443-udp"
     # DNS UDP asil; 53'u TCP dongusune ekleme. Global NS = Pi 100.x (LAN :53 kurali 100.x kaynagi tutmaz).
     sudo ufw allow in on tailscale0 to any port 53 proto udp comment 'pi-gateway tailscale-53'
