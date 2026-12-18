@@ -1056,7 +1056,8 @@ def fleet_report(
             for row in rows:
                 name = row["agent"] or "unknown"
                 bucket = agents.setdefault(
-                    name, {"total": 0, "succeeded": 0, "failed": 0, "cancelled": 0, "missed": 0, "skipped": 0}
+                    name,
+                    {"total": 0, "succeeded": 0, "failed": 0, "interrupted": 0, "cancelled": 0, "missed": 0, "skipped": 0},
                 )
                 bucket["total"] += 1
                 st = (row["status"] or "").lower()
@@ -1074,6 +1075,7 @@ def fleet_report(
             for name, bucket in agents.items():
                 denom = bucket["succeeded"] + bucket["failed"]
                 bucket["success_rate"] = round(bucket["succeeded"] / denom, 3) if denom else None
+                bucket["completion_rate"] = round(bucket["succeeded"] / bucket["total"], 3) if bucket["total"] else None
                 durs = sorted(durations.get(name, []))
                 idx = min(len(durs) - 1, max(0, int((0.95 * len(durs)) - 1e-9))) if durs else 0
                 bucket["p95_duration_sec"] = round(durs[idx], 1) if durs else None
@@ -1171,7 +1173,9 @@ def sync_health(con: sqlite3.Connection, max_age_min: int | None = None, now_str
         "checked_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "channels": channels,
         "pending_deliveries": con.execute("SELECT count(*) FROM reminder_outbox WHERE state='pending'").fetchone()[0],
+        "dead_letter_deliveries": con.execute("SELECT count(*) FROM reminder_outbox WHERE state='dead_letter'").fetchone()[0],
         "pending_handoffs": con.execute("SELECT count(*) FROM task_handoffs WHERE state='pending'").fetchone()[0],
+        "dead_letter_handoffs": con.execute("SELECT count(*) FROM task_handoffs WHERE state='dead_letter'").fetchone()[0],
         "pending_downloads": con.execute("SELECT count(*) FROM gmail_queue").fetchone()[0],
         "gmail_sync_mode": sync_mode,
         "max_age_min": effective_max,

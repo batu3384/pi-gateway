@@ -516,10 +516,10 @@ if [[ "$drill_max" != "0" ]] && [[ "${ENABLE_RESTIC:-true}" == "true" ]] && ! st
     fi
   fi
 fi
-# Failed Pi Gateway systemd unitleri gorunur kalsin (boot-notify vb. sessizce kalmasin)
+# Failed Pi Gateway systemd unitleri gorunur kalsin (boot-notify, fleet, reminders sessizce kalmasin)
 _failed_units="$(systemctl --failed --no-legend --plain 2>/dev/null \
   | awk '{print $1}' \
-  | grep -E '^(pi-gateway-|pi-ssd-|pi-data-)' \
+  | grep -E '^(pi-gateway-|pi-ssd-|pi-data-|pi-fleet-|pi-personal-)' \
   | grep -Ev '^(pi-gateway-health\.service|pi-gateway-adguard-filters\.service|pi-gateway-backup\.service)$' || true)"
 if [[ -n "$_failed_units" ]]; then
   while IFS= read -r _fu; do
@@ -528,6 +528,20 @@ if [[ -n "$_failed_units" ]]; then
   done <<<"$_failed_units"
 fi
 unset _failed_units _fu
+# Watchdog self-supervision: alert if pi-fleet-watchdog.timer is active but heartbeat is stale (>15 min).
+if systemctl is-active --quiet pi-fleet-watchdog.timer 2>/dev/null; then
+  _wd_hb="/var/lib/pi-gateway/watchdog-heartbeat.txt"
+  _wd_max="${WATCHDOG_HEARTBEAT_MAX_AGE_SEC:-900}"
+  if [[ ! -f "$_wd_hb" ]]; then
+    note_fail "optional-watchdog-heartbeat-missing"
+  else
+    _wd_age=$(( $(date +%s) - $(_mtime_sec "$_wd_hb") ))
+    if (( _wd_age > _wd_max )); then
+      note_fail "optional-watchdog-stale($((_wd_age / 60))m)"
+    fi
+  fi
+  unset _wd_hb _wd_max _wd_age
+fi
 _reap_sh="$SCRIPT_DIR/../lib/reap-dead-docker-scopes.sh"
 if [[ -f "$_reap_sh" ]]; then
   # shellcheck source=../lib/reap-dead-docker-scopes.sh

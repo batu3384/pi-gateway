@@ -105,6 +105,7 @@ def main():
                       else args.root / relative)
         if not source.exists():
             continue
+        t0 = time.monotonic()
         if args.action == "stage":
             target = args.stage / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -130,7 +131,9 @@ def main():
             target = source
         verify(target, expected)
         found.append(relative)
-        print(f"[recovery] verified {relative}")
+        elapsed = time.monotonic() - t0
+        size_mib = target.stat().st_size / (1024 * 1024)
+        print(f"[recovery] verified {relative} ({elapsed:.1f}s, {size_mib:.1f} MiB)")
     if not found or required.difference(found):
         raise ValueError("No application databases or missing required database")
     if args.action == "stage":

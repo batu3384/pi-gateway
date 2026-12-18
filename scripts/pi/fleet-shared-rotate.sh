@@ -112,10 +112,11 @@ if rotated == 0:
     print("[fleet-shared-rotate] OK (rotasyon gerekmedi)")
 PY
 
-# Prune stale (>7d) temporary files in SSD TMPDIR without touching active workspaces.
+# Prune stale (>7d unmodified & >1d unaccessed) temporary files in SSD TMPDIR without touching active workspaces.
 if [[ -z "${OPENBOT_FLEET_ROOT:-}" ]]; then
   _ob_tmp="${OPENBOT_TMP_DIR:-$(dirname "$FLEET")/tmp}"
   if [[ -d "$_ob_tmp" && ! -L "$_ob_tmp" ]]; then
-    find "$_ob_tmp" -mindepth 1 -maxdepth 4 -mtime +7 -delete 2>/dev/null || true
+    find "$_ob_tmp" -mindepth 1 -maxdepth 4 -type f -mtime +7 -atime +1 -delete 2>/dev/null || true
+    find "$_ob_tmp" -mindepth 1 -maxdepth 4 -type d -empty -mtime +7 -delete 2>/dev/null || true
   fi
 fi

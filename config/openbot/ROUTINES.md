@@ -18,7 +18,8 @@ backed up online by `recovery-sqlite.py` / Restic).
 | Time | Agent / Service | Task |
 |------|-----------------|------|
 | every minute | `pi-personal-reminders.timer` | Queue due reminders to Iron and urgent career handoffs to Spider with receipt checks; zero agent calls when idle |
-| every 2 min | watchdog (no LLM) | Containers, memory, temperature, throttling, OpenBot metrics and recent routine errors |
+| every 2 min | `pi-fleet-watchdog.timer` (no LLM) | Lightweight containers, memory/swap, temp, throttling, Devin DB schema read, Vaultwarden cert (6h cached), OpenBot metrics and routine errors |
+| 04:15 daily | `pi-fleet-maintenance.timer` (no LLM) | Deep `PRAGMA quick_check(1)` on Devin `sessions.db`, shared `.md` rolling archive and stale SSD `tmp` pruning (serialized with backup lock) |
 | 07:00 | Falcon | Selective opportunity & tech radar (certs, scholarships, Pi/OpenBot/AI → `shared/tech_radar.md`, silent if none) |
 | 07:30 | Spider | Career, conversion & training scan (`profile.md` + `tech_radar.md` + `personal-ops.py` → `shared/career_pipeline.md`) |
 | 08:00 | Jarvis | Quiet morning system & Gmail-sync health check (`pi-gateway-ops brief` → `shared/system_health.md`, silent when healthy) |
@@ -55,11 +56,8 @@ OpenBot delivery with a nonempty answer is not proof of phone delivery or readin
 The worker handles one eligible slot per tick; inspect `sync-health` for backlog.
 Never start a real delivery as a smoke test without user confirmation.
 
-`sync-health` exits 2 for an uninitialized Gmail scan, stale or failed channels.
-Optional API sync needs the systemd credential and a read-only scope response;
-one token is shared within a run, not cached on disk. A pending page is not success.
-Monitor `pending_downloads` and `pending_raw_triage` separately. During bootstrap
-Gmail lists 90 days, then replays history from the pre-listing boundary.
+`sync-health` exits 2 for an uninitialized Gmail MCP scan, stale (>16h) or failed channels.
+Prometheus `pi_personal_ops_gmail_ok` uses the same freshness window so stale scans are never reported healthy.
 
 `sync-fleet-routines.py --check-runtime` reports duplicate active names, missing
 routine events and missing/overdue triggers (exit 10). Resolve discrepancies in

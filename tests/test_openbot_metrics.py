@@ -87,9 +87,11 @@ class OpenBotMetricsTests(unittest.TestCase):
             self.assertNotIn("firecrawl", prom)
             self.assertNotIn("t1", prom)
 
+            from datetime import datetime, timezone
+            fresh_ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             po_db = root / "personal-ops.db"
             with contextlib.closing(sqlite3.connect(po_db)) as pcon, pcon:
-                pcon.executescript("""
+                pcon.executescript(f"""
                     CREATE TABLE tasks(task_id TEXT, status TEXT);
                     CREATE TABLE reminder_outbox(id TEXT, state TEXT);
                     CREATE TABLE task_handoffs(id TEXT, state TEXT);
@@ -99,7 +101,7 @@ class OpenBotMetricsTests(unittest.TestCase):
                     INSERT INTO reminder_outbox VALUES ('r1','pending');
                     INSERT INTO task_handoffs VALUES ('h1','pending');
                     INSERT INTO mail_ledger VALUES ('m1','raw_synced');
-                    INSERT INTO sync_state VALUES ('gmail_last_ok_at','2026-12-17T10:00:00Z');
+                    INSERT INTO sync_state VALUES ('gmail_last_ok_at','{fresh_ts}');
                 """)
             po = metrics.collect_personal_ops(po_db)
             self.assertEqual(po["available"], 1)

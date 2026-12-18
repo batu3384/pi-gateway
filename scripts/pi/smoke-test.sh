@@ -246,7 +246,7 @@ actual = {str(p.relative_to(lib)) for sub in ("scripts/pi", "scripts/lib") for p
 raise SystemExit(0 if actual == expected else 1)
 '
 run_check "systemd-no-failed-gateway-units" bash -c \
-  '! systemctl --failed --no-legend --plain 2>/dev/null | grep -qE "^(pi-gateway-|pi-ssd-|pi-data-|openbot)"'
+  '! systemctl --failed --no-legend --plain 2>/dev/null | grep -qE "^(pi-gateway-|pi-ssd-|pi-data-|pi-fleet-|pi-personal-|openbot)"'
 if [[ "$DEGRADED" -eq 0 ]]; then
   run_check "gateway-state-json" test -f /var/lib/pi-gateway/state.json
   run_check "gateway-metrics-prom" test -f /var/lib/pi-gateway/metrics/pi_gateway.prom

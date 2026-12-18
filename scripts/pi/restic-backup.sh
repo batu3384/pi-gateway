@@ -98,7 +98,7 @@ if [[ -d "$native" ]]; then
   [[ ! -d "$native/fleet/spider/basvurular" ]] || db_args+=(--require openbot-fleet/spider/basvurular/spider.db)
   [[ ! -d "$native/OpenBot/Shared/Data" ]] || db_args+=(--require openbot-user/Shared/Data/agent-data.db)
 fi
-if ! timeout 300 python3 "$SCRIPT_DIR/../lib/recovery-sqlite.py" stage "$REMOTE_DIR" \
+if ! timeout "${SQLITE_STAGE_TIMEOUT_SEC:-600}" python3 "$SCRIPT_DIR/../lib/recovery-sqlite.py" stage "$REMOTE_DIR" \
   --stage "$RECOVERY_STAGE" --openbot "$OPENBOT_BACKUP_DIR" "${db_args[@]}"; then
   # shellcheck source=../lib/notify.sh
   source "$SCRIPT_DIR/../lib/notify.sh"

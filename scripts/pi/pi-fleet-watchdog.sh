@@ -67,14 +67,17 @@ check openbot "OpenBot servisi durdu" "$(systemctl is-active --quiet openbot.ser
 devin_db="/home/${PI_USER:-batu}/.local/share/devin/cli/sessions.db"
 devin_err=""
 if [[ -f "$devin_db" ]]; then
+  # Lightweight schema + single-row read every 2m; deep PRAGMA quick_check runs daily in pi-fleet-maintenance.timer.
   devin_err="$(python3 - "$devin_db" <<'PY' 2>/dev/null || echo "sessions.db okunamadı"
 import sqlite3, sys
 try:
-    con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, timeout=3)
-    res = con.execute("PRAGMA quick_check(1)").fetchone()
+    con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, timeout=2)
+    tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if not tables:
+        print("sessions.db şeması boş")
+    elif "sessions" in tables:
+        con.execute("SELECT 1 FROM sessions LIMIT 1").fetchone()
     con.close()
-    if not res or res[0] != "ok":
-        print(f"sessions.db bozuk: {res[0] if res else 'boş'}")
 except Exception as exc:
     print(f"sessions.db hatası: {exc}")
 PY
@@ -108,6 +111,62 @@ if (( agents_shmem >= 536870912 )); then
   tmpfs_detail="${tmpfs_detail:+${tmpfs_detail}; }openbot agents shmem ${shmem_mib} MiB"
 fi
 check tmpfs "OpenBot /tmp (RAM) şişmesi" "$tmpfs_detail"
+
+# Early warning only (never kills or restricts OpenBot) when swap is near cap and host RAM is tight.
+mem_press_detail=""
+_ob_swap_cur="$(cat /sys/fs/cgroup/system.slice/openbot.service/memory.swap.current 2>/dev/null || echo 0)"
+_ob_swap_max="$(cat /sys/fs/cgroup/system.slice/openbot.service/memory.swap.max 2>/dev/null || echo 0)"
+_host_avail_kb="$(awk '/^MemAvailable:/{print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+[[ "$_ob_swap_cur" =~ ^[0-9]+$ ]] || _ob_swap_cur=0
+[[ "$_ob_swap_max" =~ ^[0-9]+$ ]] || _ob_swap_max=0
+[[ "$_host_avail_kb" =~ ^[0-9]+$ ]] || _host_avail_kb=0
+if (( _ob_swap_max > 0 && _ob_swap_cur * 100 / _ob_swap_max >= 92 && _host_avail_kb < 614400 )); then
+  mem_press_detail="OpenBot swap $((_ob_swap_cur / 1048576))/$((_ob_swap_max / 1048576)) MiB, host MemAvailable $((_host_avail_kb / 1024)) MiB"
+fi
+check memory-pressure "OpenBot bellek/swap baskısı yüksek" "$mem_press_detail"
+
+# Cached (every 6h) Vaultwarden Tailscale HTTPS certificate expiry check (<14d).
+if [[ "${ENABLE_VAULTWARDEN:-false}" == "true" && -n "${VAULTWARDEN_DOMAIN:-}" ]] && command -v openssl >/dev/null 2>&1; then
+  _vw_cert_stamp="/run/pi-gateway/vaultwarden-cert-check.ts"
+  _now_ts="$(date +%s)"
+  _last_ts="$(cat "$_vw_cert_stamp" 2>/dev/null || echo 0)"
+  [[ "$_last_ts" =~ ^[0-9]+$ ]] || _last_ts=0
+  if (( _now_ts - _last_ts >= 21600 )); then
+    _vw_cert_err="$(python3 - "${VAULTWARDEN_DOMAIN}" <<'PY' 2>/dev/null || true
+import datetime, ssl, subprocess, sys, urllib.parse
+u = urllib.parse.urlparse(sys.argv[1])
+host = u.hostname or ""
+port = u.port or 443
+if not host:
+    sys.exit(0)
+try:
+    p = subprocess.run(
+        ["openssl", "s_client", "-connect", f"{host}:{port}", "-servername", host],
+        input=b"", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8, check=False,
+    )
+    out = p.stdout.decode("utf-8", errors="replace")
+    start = out.find("-----BEGIN CERTIFICATE-----")
+    end = out.find("-----END CERTIFICATE-----")
+    if start < 0 or end < 0:
+        sys.exit(0)
+    pem = out[start : end + len("-----END CERTIFICATE-----")] + "\n"
+    x = subprocess.run(
+        ["openssl", "x509", "-noout", "-enddate"],
+        input=pem.encode("utf-8"), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5, check=True,
+    ).stdout.decode("utf-8").strip()
+    raw = x.split("=", 1)[1].strip()
+    exp = datetime.datetime.strptime(raw, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=datetime.timezone.utc)
+    days = (exp - datetime.datetime.now(datetime.timezone.utc)).days
+    if days < 14:
+        print(f"Vaultwarden TLS sertifikası {days} gün içinde doluyor ({exp.date().isoformat()})")
+except Exception:
+    pass
+PY
+)"
+    check vaultwarden-cert "Vaultwarden HTTPS sertifikası yenilenmeli" "$_vw_cert_err"
+    printf '%s\n' "$_now_ts" >"$_vw_cert_stamp" 2>/dev/null || true
+  fi
+fi
 
 # Keep a failed schedule visible until a later scheduled success, not just for 20 minutes.
 failed_routines=""

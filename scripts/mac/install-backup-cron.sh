@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mac: haftalik backup-pull icin launchd agent kurar
+# Mac: gunluk (varsayilan) veya haftalik backup-pull icin launchd agent kurar
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,13 +11,23 @@ LABEL="com.pi-gateway.backup-pull"
 PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
 BACKUP_SCRIPT="$PROJECT_DIR/scripts/mac/backup-pull.sh"
 LOG_DIR="$HOME/Library/Logs/pi-gateway"
-SCHEDULE_WEEKDAY="${BACKUP_CRON_WEEKDAY:-0}"
+SCHEDULE_WEEKDAY="${BACKUP_CRON_WEEKDAY:-}"
 SCHEDULE_HOUR="${BACKUP_CRON_HOUR:-3}"
+SCHEDULE_MINUTE="${BACKUP_CRON_MINUTE:-15}"
 
 log() { echo "[backup-cron] $*"; }
 
 [[ -x "$BACKUP_SCRIPT" ]] || chmod +x "$BACKUP_SCRIPT"
 mkdir -p "$LOG_DIR" "$(dirname "$PLIST")"
+
+weekday_xml=""
+schedule_label="Her gun ${SCHEDULE_HOUR}:$(printf '%02d' "$SCHEDULE_MINUTE")"
+if [[ -n "$SCHEDULE_WEEKDAY" ]]; then
+  weekday_xml="    <key>Weekday</key>
+    <integer>${SCHEDULE_WEEKDAY}</integer>
+"
+  schedule_label="Haftalik (Weekday=${SCHEDULE_WEEKDAY}) ${SCHEDULE_HOUR}:$(printf '%02d' "$SCHEDULE_MINUTE")"
+fi
 
 cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -40,12 +50,10 @@ cat > "$PLIST" <<EOF
   </dict>
   <key>StartCalendarInterval</key>
   <dict>
-    <key>Weekday</key>
-    <integer>${SCHEDULE_WEEKDAY}</integer>
-    <key>Hour</key>
+${weekday_xml}    <key>Hour</key>
     <integer>${SCHEDULE_HOUR}</integer>
     <key>Minute</key>
-    <integer>0</integer>
+    <integer>${SCHEDULE_MINUTE}</integer>
   </dict>
   <key>StandardOutPath</key>
   <string>${LOG_DIR}/backup-pull.log</string>
@@ -61,6 +69,6 @@ launchctl bootout "gui/$(id -u)/${LABEL}" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/${LABEL}" 2>/dev/null || true
 
-log "Kuruldu: Pazar ${SCHEDULE_HOUR}:00 (Weekday=${SCHEDULE_WEEKDAY})"
+log "Kuruldu: ${schedule_label}"
 log "Log: ${LOG_DIR}/backup-pull.log"
 log "Manuel test: make backup-pull"

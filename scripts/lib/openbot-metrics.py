@@ -4,6 +4,7 @@
 Zero PII: emits only numeric kernel/systemd/process/turn-status aggregates.
 """
 import argparse
+from datetime import datetime, timezone
 import os
 import re
 import sqlite3
@@ -203,7 +204,19 @@ def collect_turns(db_path: Path) -> dict[str, int]:
     return counts
 
 
-def collect_personal_ops(db_path: Path) -> dict[str, int]:
+def _parse_iso_utc(raw: str) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def collect_personal_ops(db_path: Path, now: datetime | None = None) -> dict[str, int]:
     out = {
         "available": 0,
         "open_tasks": 0,
@@ -231,13 +244,26 @@ def collect_personal_ops(db_path: Path) -> dict[str, int]:
                 con.execute("SELECT count(*) FROM mail_ledger WHERE state='raw_synced'").fetchone()[0]
             )
             state = dict(con.execute("SELECT key, value FROM sync_state").fetchall())
-            out["gmail_ok"] = int(bool(state.get("gmail_last_ok_at")) and not state.get("gmail_last_error"))
+            now_dt = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+            sync_mode = state.get("gmail_sync_mode") or "mcp"
+            max_age_min = 90 if sync_mode == "api" else 960
+            last_ok = _parse_iso_utc(state.get("gmail_last_ok_at") or state.get("gmail_mcp_success") or "")
+            has_err = bool(state.get("gmail_last_error") or state.get("gmail_mcp_error"))
+            fresh = bool(last_ok and (now_dt - last_ok).total_seconds() <= max_age_min * 60)
+            out["gmail_ok"] = int(fresh and not has_err)
             out["available"] = 1
         finally:
             con.close()
     except (sqlite3.Error, OSError):
         pass
     return out
+
+
+def collect_watchdog_age(hb_path: Path = Path("/var/lib/pi-gateway/watchdog-heartbeat.txt")) -> int:
+    try:
+        return max(0, int(time.time() - hb_path.stat().st_mtime))
+    except OSError:
+        return -1
 
 
 def probe_api(url_file: Path) -> tuple[int, float]:
@@ -267,6 +293,7 @@ def render_prometheus(
     api_up: int,
     api_latency: float,
     personal_ops: dict[str, int] | None = None,
+    watchdog_age: int | None = None,
 ) -> str:
     lines = [
         "# HELP pi_openbot_active Whether openbot.service is active (1=yes, 0=no)",
@@ -373,11 +400,19 @@ def render_prometheus(
                     "# HELP pi_personal_ops_pending_raw_triage Raw synced emails awaiting Iron triage",
                     "# TYPE pi_personal_ops_pending_raw_triage gauge",
                     f"pi_personal_ops_pending_raw_triage {personal_ops['pending_raw_triage']}",
-                    "# HELP pi_personal_ops_gmail_ok Whether Gmail sync has a healthy last run (1=yes, 0=no)",
+                    "# HELP pi_personal_ops_gmail_ok Whether Gmail sync has a fresh, error-free last run (1=yes, 0=no)",
                     "# TYPE pi_personal_ops_gmail_ok gauge",
                     f"pi_personal_ops_gmail_ok {personal_ops['gmail_ok']}",
                 ]
             )
+    if watchdog_age is not None:
+        lines.extend(
+            [
+                "# HELP pi_openbot_watchdog_heartbeat_age_seconds Age in seconds of last watchdog heartbeat (-1 missing)",
+                "# TYPE pi_openbot_watchdog_heartbeat_age_seconds gauge",
+                f"pi_openbot_watchdog_heartbeat_age_seconds {watchdog_age}",
+            ]
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -404,8 +439,11 @@ def main(argv: list[str] | None = None) -> int:
     procs = collect_processes(args.unit)
     turns = collect_turns(Path(args.db))
     personal_ops = collect_personal_ops(Path(args.personal_ops_db))
+    watchdog_age = collect_watchdog_age()
     api_up, api_latency = probe_api(Path(args.url_file))
-    text = render_prometheus(cg, zram, procs, turns, api_up, api_latency, personal_ops=personal_ops)
+    text = render_prometheus(
+        cg, zram, procs, turns, api_up, api_latency, personal_ops=personal_ops, watchdog_age=watchdog_age
+    )
 
     if args.stdout:
         sys.stdout.write(text)

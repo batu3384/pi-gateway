@@ -78,6 +78,7 @@ SCRIPTS=(
   scripts/lib/ops-broker.py
   scripts/pi/pi-gateway-ops
   scripts/pi/fleet-shared-rotate.sh
+  scripts/pi/pi-fleet-maintenance.sh
   scripts/pi/render-ultron-pdf.sh
   scripts/pi/sync-fleet-routines.py
   scripts/pi/pi-fleet-watchdog.sh
@@ -239,6 +240,7 @@ install_unit() {
 for unit in \
   pi-cpufreq.service \
   pi-fleet-watchdog.service pi-fleet-watchdog.timer \
+  pi-fleet-maintenance.service pi-fleet-maintenance.timer \
   pi-personal-reminders.service pi-personal-reminders.timer \
   pi-gateway-health.service pi-gateway-health.timer \
   pi-gateway-health-failure.service \
@@ -271,8 +273,10 @@ run_root systemctl enable pi-gateway-boot-notify.service 2>/dev/null || true
 run_root systemctl enable --now pi-gateway-health.timer pi-gateway-notify-outbox.timer pi-gateway-ops.socket pi-gateway-dns6-firewall.timer \
   pi-gateway-container-watchdog.timer pi-data-symlink.timer \
   pi-gateway-backup.timer pi-gateway-adguard-filters.timer \
+  pi-fleet-maintenance.timer \
   pi-gateway-crowdsec-journal.service 2>/dev/null || true
-run_root systemctl disable --now pi-personal-ops-sync.timer 2>/dev/null || true
+run_root systemctl disable --now pi-personal-ops-sync.timer pi-personal-ops-sync.service 2>/dev/null || true
+run_root rm -f /etc/systemd/system/pi-personal-ops-sync.timer /etc/systemd/system/pi-personal-ops-sync.service 2>/dev/null || true
 if [[ -f /mnt/ssd/openbot-native/OpenBot/Shared/Data/personal-ops.db ]]; then
   run_root systemctl enable --now pi-personal-reminders.timer
 fi

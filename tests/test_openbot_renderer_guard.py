@@ -122,6 +122,55 @@ class OpenBotRendererGuardTests(unittest.TestCase):
             self.assertIn(line, setup)
         self.assertIn("vm.swappiness = 60", sysctl)
 
+    def test_watchdog_offloads_quick_check_and_health_supervises_watchdog(self):
+        watchdog = (ROOT / "scripts/pi/pi-fleet-watchdog.sh").read_text(encoding="utf-8")
+        maint = (ROOT / "scripts/pi/pi-fleet-maintenance.sh").read_text(encoding="utf-8")
+        maint_timer = (ROOT / "host/systemd/pi-fleet-maintenance.timer").read_text(encoding="utf-8")
+        health = (ROOT / "scripts/pi/health-check.sh").read_text(encoding="utf-8")
+        code_lines = [ln for ln in watchdog.splitlines() if not ln.lstrip().startswith("#")]
+        self.assertFalse(any("PRAGMA quick_check" in ln for ln in code_lines))
+        self.assertIn("PRAGMA quick_check(1)", maint)
+        self.assertIn("ssd-maint.lock", maint)
+        self.assertIn("fleet-shared-rotate.sh", maint)
+        self.assertIn("04:15:00", maint_timer)
+        self.assertIn("pi-fleet-|pi-personal-", health)
+        self.assertIn("watchdog-heartbeat.txt", health)
+
+    def test_openbot_metrics_gmail_staleness_and_watchdog_heartbeat(self):
+        import sqlite3
+        from datetime import datetime, timezone
+
+        mspec = importlib.util.spec_from_file_location("openbot_metrics", ROOT / "scripts/lib/openbot-metrics.py")
+        metrics = importlib.util.module_from_spec(mspec)
+        mspec.loader.exec_module(metrics)
+
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "personal-ops.db"
+            con = sqlite3.connect(db)
+            con.executescript(
+                """
+                CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT);
+                CREATE TABLE reminder_outbox (id TEXT PRIMARY KEY, state TEXT);
+                CREATE TABLE task_handoffs (id TEXT PRIMARY KEY, state TEXT);
+                CREATE TABLE mail_ledger (id TEXT PRIMARY KEY, state TEXT);
+                CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT);
+                INSERT INTO sync_state VALUES ('gmail_sync_mode', 'mcp');
+                INSERT INTO sync_state VALUES ('gmail_last_ok_at', '2026-12-18T10:00:00Z');
+                """
+            )
+            con.commit()
+            con.close()
+
+            fresh = metrics.collect_personal_ops(db, now=datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc))
+            stale = metrics.collect_personal_ops(db, now=datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc))
+            self.assertEqual(fresh["gmail_ok"], 1)
+            self.assertEqual(stale["gmail_ok"], 0)
+
+            hb = Path(td) / "watchdog-heartbeat.txt"
+            hb.write_text("2026-12-18T12:00:00Z\n", encoding="utf-8")
+            self.assertGreaterEqual(metrics.collect_watchdog_age(hb), 0)
+            self.assertEqual(metrics.collect_watchdog_age(Path(td) / "missing.txt"), -1)
+
 
 if __name__ == "__main__":
     unittest.main()

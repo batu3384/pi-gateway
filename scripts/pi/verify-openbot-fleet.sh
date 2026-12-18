@@ -122,6 +122,23 @@ fi
 
 systemctl is-enabled --quiet pi-fleet-watchdog.timer 2>/dev/null && ok "watchdog timer" \
   || bad "pi-fleet-watchdog.timer kapalı"
+systemctl is-enabled --quiet pi-fleet-maintenance.timer 2>/dev/null && ok "maintenance timer" \
+  || echo "[fleet-verify] INFO pi-fleet-maintenance.timer henüz etkin değil"
+
+if command -v journalctl >/dev/null 2>&1; then
+  _diag_summary="$(journalctl -u openbot.service --since '24 hours ago' --no-pager -o cat 2>/dev/null | python3 -c '
+import sys
+counts = {"session_load_err": 0, "set_config_option": 0, "host_memory_low": 0, "acp_stopped": 0}
+for ln in sys.stdin:
+    low = ln.lower()
+    if "session/load" in low and ("internal error" in low or "error" in low): counts["session_load_err"] += 1
+    if "session/set_config_option" in low and "error" in low: counts["set_config_option"] += 1
+    if "host_memory_low" in low: counts["host_memory_low"] += 1
+    if "acp connection is not running" in low or "devin_exited" in low: counts["acp_stopped"] += 1
+print(" ".join(f"{k}={v}" for k, v in counts.items()))
+' 2>/dev/null || true)"
+  [[ -n "${_diag_summary:-}" ]] && echo "[fleet-verify] 24h provider diagnostics: ${_diag_summary}"
+fi
 
 if ((${#failures[@]})); then
   printf '[fleet-verify] %s hata\n' "${#failures[@]}" >&2
