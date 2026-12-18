@@ -64,6 +64,24 @@ fi
 
 check openbot "OpenBot servisi durdu" "$(systemctl is-active --quiet openbot.service 2>/dev/null || echo "openbot.service aktif değil")"
 
+devin_db="/home/${PI_USER:-batu}/.local/share/devin/cli/sessions.db"
+devin_err=""
+if [[ -f "$devin_db" ]]; then
+  devin_err="$(python3 - "$devin_db" <<'PY' 2>/dev/null || echo "sessions.db okunamadı"
+import sqlite3, sys
+try:
+    con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, timeout=3)
+    res = con.execute("PRAGMA quick_check(1)").fetchone()
+    con.close()
+    if not res or res[0] != "ok":
+        print(f"sessions.db bozuk: {res[0] if res else 'boş'}")
+except Exception as exc:
+    print(f"sessions.db hatası: {exc}")
+PY
+)"
+fi
+check devin-db "Devin oturum veritabanı bozuk" "$devin_err"
+
 # Observe bloated Chromium renderer tabs without auto-killing active agent work;
 # export OpenBot/zram/PSS/turns metrics for VictoriaMetrics + Grafana.
 observer=""
