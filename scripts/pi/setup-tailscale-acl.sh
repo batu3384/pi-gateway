@@ -37,6 +37,8 @@ ACL_TEMPLATE="${ACL_TEMPLATE:-${REMOTE_DIR}/config/tailscale/acl.hujson.example}
 [[ -f "$ACL_TEMPLATE" ]] || { log "ACL sablonu yok: $ACL_TEMPLATE"; exit 1; }
 mkdir -p "$(dirname "$ACL_LOCAL")"
 TS_PANEL_DIRECT_PORTS="${TS_PANEL_DIRECT_PORTS:-false}" \
+ENABLE_VAULTWARDEN="${ENABLE_VAULTWARDEN:-false}" \
+VAULTWARDEN_TS_PORT="${VAULTWARDEN_TS_PORT:-8443}" \
   python3 - "$ACL_TEMPLATE" "$ACL_LOCAL" "$ACL_OWNER" "$ACL_LAN_SUBNET" <<'PY'
 import ipaddress
 import os
@@ -57,6 +59,14 @@ if os.environ.get("TS_PANEL_DIRECT_PORTS", "false").lower() != "true":
         '"tag:pi-gateway:22", "tag:pi-gateway:80", "tag:pi-gateway:443", "tag:pi-gateway:53", "tag:pi-gateway:3001", "tag:pi-gateway:3030", "tag:pi-gateway:3040", "tag:pi-gateway:8080", "tag:pi-gateway:9999", "tag:pi-gateway:20211"',
         '"tag:pi-gateway:22", "tag:pi-gateway:80", "tag:pi-gateway:443", "tag:pi-gateway:53"',
     )
+if os.environ.get("ENABLE_VAULTWARDEN", "false").lower() == "true":
+    vw_port = os.environ.get("VAULTWARDEN_TS_PORT", "8443").strip()
+    if vw_port.isdigit() and f'"tag:pi-gateway:{vw_port}"' not in text:
+        text = text.replace(
+            '"tag:pi-gateway:443"',
+            f'"tag:pi-gateway:443", "tag:pi-gateway:{vw_port}"',
+            1,
+        )
 Path(out).write_text(text, encoding="utf-8")
 PY
 ACL_FILE="$ACL_LOCAL"
