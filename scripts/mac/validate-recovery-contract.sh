@@ -35,7 +35,7 @@ else
   die "storage_degraded flag algilanmadi"
 fi
 # Auto-clear olmamali: flag dosyasi varken true kalir (symlink/mount ne olursa olsun)
-if grep -A12 '^storage_degraded()' "$STACK_HEALTH" | grep -q 'clear_storage_degraded'; then
+if grep -q 'clear_storage_degraded' < <(grep -A12 '^storage_degraded()' "$STACK_HEALTH"); then
   die "storage_degraded auto-clear geri geldi"
 fi
 ok "storage_degraded no auto-clear"

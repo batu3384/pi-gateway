@@ -36,7 +36,7 @@ fi
 mountpoint -q /mnt/ssd || die "/mnt/ssd mount degil — once SSD kurulumu"
 already_on_ssd() {
   [[ -f "$MARKER" ]] || return 1
-  docker info 2>/dev/null | grep -q "Docker Root Dir: ${DOCKER_SSD_ROOT}" || return 1
+  grep -q "Docker Root Dir: ${DOCKER_SSD_ROOT}" < <(docker info 2>/dev/null) || return 1
   if [[ "$CONTAINERD_ON_SSD" == "true" ]]; then
     [[ -f "$CONTAINERD_MARKER" ]] || return 1
     [[ "$(containerd_root_from_config)" == "$CONTAINERD_SSD_ROOT" ]] || return 1
@@ -98,10 +98,10 @@ containerd_ssd_populated() {
     || [[ -d "${CONTAINERD_SSD_ROOT}/io.containerd.snapshotter.v1.overlayfs" ]]
 }
 docker_ssd_has_payload() {
-  sudo find "$DOCKER_SSD_ROOT" -type f -print -quit 2>/dev/null | grep -q .
+  grep -q . < <(sudo find "$DOCKER_SSD_ROOT" -type f -print -quit 2>/dev/null)
 }
 containerd_ssd_has_payload() {
-  sudo find "$CONTAINERD_SSD_ROOT" -type f -print -quit 2>/dev/null | grep -q .
+  grep -q . < <(sudo find "$CONTAINERD_SSD_ROOT" -type f -print -quit 2>/dev/null)
 }
 migrate_containerd() {
   [[ "$CONTAINERD_ON_SSD" == "true" ]] || return 0

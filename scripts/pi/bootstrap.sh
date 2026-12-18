@@ -243,7 +243,7 @@ fi
 sudo chown -R "$USER:$USER" "$REMOTE_DIR/config/adguard" 2>/dev/null || true
 if [[ "$STORAGE_TYPE" == "ssd-root" || "$STORAGE_TYPE" == "ssd" ]]; then
   ROOT_SRC="$(findmnt -n -o SOURCE / 2>/dev/null || true)"
-  if echo "$ROOT_SRC" | grep -q mmcblk; then
+  if grep -q mmcblk <<<"$ROOT_SRC"; then
     echo "[bootstrap] HATA: STORAGE_TYPE=$STORAGE_TYPE ama root hala SD ($ROOT_SRC)"
     echo "[bootstrap]       scripts/mac/migrate-sd-boot-ssd-root.sh calistir"
     exit 1

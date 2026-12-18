@@ -44,7 +44,7 @@ find_sd_disk() {
   local disk gb
   while read -r disk; do
     [[ -z "$disk" ]] && continue
-    diskutil info "$disk" 2>/dev/null | grep -q "Internal" && continue
+    grep -q "Internal" < <(diskutil info "$disk" 2>/dev/null) && continue
     gb="$(disk_size_gb "$disk")"
     [[ -n "$gb" ]] || continue
     # 32GB SD (~31-32), 1TB haric
@@ -60,7 +60,7 @@ find_ssd_disk() {
   local disk gb
   while read -r disk; do
     [[ -z "$disk" ]] && continue
-    diskutil info "$disk" 2>/dev/null | grep -q "Internal" && continue
+    grep -q "Internal" < <(diskutil info "$disk" 2>/dev/null) && continue
     gb="$(disk_size_gb "$disk")"
     [[ -n "$gb" ]] || continue
     if [[ "$gb" -ge 200 && "$gb" -le 300 ]]; then
@@ -178,12 +178,12 @@ diskutil mount "${SD_DISK}s1" >>"$LOG" 2>&1 || true
 BOOT=""
 for _ in 1 2 3 4 5 6; do
   for vol in /Volumes/bootfs "/Volumes/bootfs 1"; do
-    if [[ -d "$vol" ]] && diskutil info "$vol" 2>/dev/null | grep -q "$SD_DISK"; then
+    if [[ -d "$vol" ]] && grep -q "$SD_DISK" < <(diskutil info "$vol" 2>/dev/null); then
       BOOT="$vol"
       break 2
     fi
   done
-  [[ -d /Volumes/bootfs ]] && diskutil info /Volumes/bootfs 2>/dev/null | grep -q "$SD_DISK" && { BOOT="/Volumes/bootfs"; break; }
+  [[ -d /Volumes/bootfs ]] && grep -q "$SD_DISK" < <(diskutil info /Volumes/bootfs 2>/dev/null) && { BOOT="/Volumes/bootfs"; break; }
   sleep 2
 done
 [[ -n "$BOOT" ]] || die "SD bootfs mount edilemedi"

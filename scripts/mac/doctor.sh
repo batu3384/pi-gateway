@@ -99,14 +99,14 @@ if [[ -f "$PROJECT_DIR/.env" ]]; then
     # gateway IP string Pi IP icinde (ornek .1 ⊂ .11x) — *LAN_GATEWAY* false WARN.
     if [[ -n "${PI_STATIC_IP:-}" && -n "$_eth_ip" && "$_eth_ip" != "none" && "$_eth_ip" == "$_lan_pfx"* ]]; then
       if [[ "$_eth_dns" == *"aren't any DNS"* ]] \
-        || { [[ -n "${LAN_GATEWAY:-}" ]] && printf '%s\n' "$_eth_dns" | grep -Fxq "$LAN_GATEWAY"; }; then
+        || { [[ -n "${LAN_GATEWAY:-}" ]] && grep -Fxq "$LAN_GATEWAY" <<<"$_eth_dns"; }; then
         warn "Ethernet LAN ($_eth_ip) DHCP/modem DNS — make mac-dns"
-      elif printf '%s\n' "$_eth_dns" | grep -Fxq "$PI_STATIC_IP"; then
+      elif grep -Fxq "$PI_STATIC_IP" <<<"$_eth_dns"; then
         ok "Ethernet DNS Pi"
       fi
     fi
     if command -v tailscale >/dev/null && tailscale status >/dev/null 2>&1; then
-      if tailscale dns status 2>/dev/null | grep -q 'Tailscale DNS: enabled'; then
+      if grep -q 'Tailscale DNS: enabled' < <(tailscale dns status 2>/dev/null); then
         ok "Tailscale DNS enabled (hedef: Pi 100.x AdGuard; Ethernet fe80/.1 ayri)"
       else
         warn "Tailscale DNS kapali — ev disi AdGuard yok. Admin Override + Use Tailscale DNS."

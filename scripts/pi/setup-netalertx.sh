@@ -66,7 +66,7 @@ _ensure_netalert_host_gid && _netalert_gid_changed=1 || true
 [[ "${#NETALERTX_PASSWORD}" -ge 12 ]] \
   || { log "HATA: NETALERTX_PASSWORD en az 12 karakter olmali"; exit 1; }
 [[ -n "${AGH_ADMIN_PASSWORD:-}" ]] || { log "HATA: AGH_ADMIN_PASSWORD gerekli (ADGUARDIMP)"; exit 1; }
-docker ps -a --format '{{.Names}}' | grep -q '^netalertx$' || { log "HATA: netalertx container yok"; exit 1; }
+grep -q '^netalertx$' < <(docker ps -a --format '{{.Names}}') || { log "HATA: netalertx container yok"; exit 1; }
 scan_subnet() {
   if [[ -n "${NETALERTX_SCAN_SUBNETS:-}" ]]; then
     printf '%s' "${NETALERTX_SCAN_SUBNETS}"

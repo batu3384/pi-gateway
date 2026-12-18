@@ -16,7 +16,7 @@ stack_health="$ROOT/scripts/lib/stack-health.sh"
 
 # C31: setup-docker-ssd compose up defer (recover/hotplug owns stack)
 grep -q 'SKIP_COMPOSE_UP' "$docker_ssd" || die "C31: SKIP_COMPOSE_UP yok"
-grep -A12 'backup_legacy' "$docker_ssd" | grep -q 'SKIP_COMPOSE_UP' \
+grep -q 'SKIP_COMPOSE_UP' < <(grep -A12 'backup_legacy' "$docker_ssd") \
   || die "C31: SKIP_COMPOSE_UP bring_up_stack gate yok"
 ok "C31 setup-docker-ssd SKIP_COMPOSE_UP"
 grep -q 'CONTAINERD_SSD_ROOT' "$docker_ssd" || die "C31b: CONTAINERD_SSD_ROOT yok"
@@ -32,18 +32,18 @@ grep -q 'scripts/pi/setup-docker-ssd.sh' \
 ok "C31c privileged Docker SSD restore"
 
 # C32: recover-ro docker SSD fail-closed (no warn-only)
-grep -A12 'setup-docker-ssd.sh' "$recover" | grep -q 'SKIP_COMPOSE_UP=true' \
+grep -q 'SKIP_COMPOSE_UP=true' < <(grep -A12 'setup-docker-ssd.sh' "$recover") \
   || die "C32: recover-ro SKIP_COMPOSE_UP yok"
-if grep -A8 'setup-docker-ssd.sh' "$recover" | grep -q 'WARN: docker SSD restore atlandi'; then
+if grep -q 'WARN: docker SSD restore atlandi' < <(grep -A8 'setup-docker-ssd.sh' "$recover"); then
   die "C32: recover-ro hala warn-only docker SSD"
 fi
-grep -A20 'setup-docker-ssd.sh' "$recover" | grep -q 'docker SSD restore basarisiz' \
+grep -q 'docker SSD restore basarisiz' < <(grep -A20 'setup-docker-ssd.sh' "$recover") \
   || die "C32: recover-ro fail-closed mesaji yok"
 ok "C32 recover-ro docker SSD fail-closed"
 
 # C33: degraded clear gate requires docker_ssd_root_ok
 grep -q 'docker_ssd_root_ok' "$recover" || die "C33: recover-ro docker_ssd_root_ok yok"
-grep -B6 'clear_storage_degraded' "$recover" | grep -q 'docker_ssd_root_ok' \
+grep -q 'docker_ssd_root_ok' < <(grep -B6 'clear_storage_degraded' "$recover") \
   || die "C33: clear gate docker_ssd_root_ok icermiyor"
 grep -q 'docker_ssd_root_ok()' "$stack_health" || die "C33: stack-health docker_ssd_root_ok yok"
 ok "C33 docker_ssd_root_ok gate"
@@ -53,7 +53,7 @@ ok "C33b compose recovery exit propagate"
 # C34: hotplug acquires recover lock before restore mutations
 grep -q 'recover_lock_acquire' "$hotplug" || die "C34: hotplug recover_lock_acquire yok"
 hp_restore="$(awk '/SSD mount OK — tam stack restore/,/mark_stack_recover_cooldown/' "$hotplug")"
-echo "$hp_restore" | grep -q 'recover_lock_acquire' || die "C34: restore dalinda lock yok"
+grep -q 'recover_lock_acquire' <<<"$hp_restore" || die "C34: restore dalinda lock yok"
 lock_line="$(echo "$hp_restore" | grep -n 'recover_lock_acquire' | head -1 | cut -d: -f1)"
 symlink_line="$(echo "$hp_restore" | grep -n 'ensure-data-symlink' | head -1 | cut -d: -f1)"
 [[ -n "$lock_line" && -n "$symlink_line" ]] || die "C34: lock/symlink satir bulunamadi"
@@ -84,8 +84,8 @@ ok "C36b containerd_on_ssd visibility"
 
 # C37: ssd-health propagates hotplug exit (no || true swallow)
 run_hotplug_fn="$(grep -A3 '^run_hotplug()' "$ssd_health")"
-echo "$run_hotplug_fn" | grep -q 'ssd-hotplug-handler.sh' || die "C37: run_hotplug handler yok"
-echo "$run_hotplug_fn" | grep -q '|| true' && die "C37: run_hotplug hala || true"
+grep -q 'ssd-hotplug-handler.sh' <<<"$run_hotplug_fn" || die "C37: run_hotplug handler yok"
+grep -q '|| true' <<<"$run_hotplug_fn" && die "C37: run_hotplug hala || true"
 grep -q 'HATA: hotplug restore exit' "$ssd_health" \
   || die "C37: hotplug restore failure log yok"
 ! grep -q 'hotplug exit .*DNS core ayakta' "$ssd_health" \
@@ -93,9 +93,9 @@ grep -q 'HATA: hotplug restore exit' "$ssd_health" \
 ok "C37 ssd-health hotplug exit propagate"
 
 # C38: hotplug docker SSD fail-closed + SKIP_COMPOSE_UP
-grep -A6 'setup-docker-ssd.sh' "$hotplug" | grep -q 'SKIP_COMPOSE_UP=true' \
+grep -q 'SKIP_COMPOSE_UP=true' < <(grep -A6 'setup-docker-ssd.sh' "$hotplug") \
   || die "C38: hotplug SKIP_COMPOSE_UP yok"
-if grep -A6 'setup-docker-ssd.sh' "$hotplug" | grep -q 'WARN: docker SSD restore atlandi'; then
+if grep -q 'WARN: docker SSD restore atlandi' < <(grep -A6 'setup-docker-ssd.sh' "$hotplug"); then
   die "C38: hotplug warn-only docker SSD"
 fi
 ok "C38 hotplug docker SSD fail-closed"
@@ -104,8 +104,8 @@ ok "C38b degraded compose exit propagate"
 
 # C39: degraded hotplug path also takes recover lock
 hp_deg="$(awk '/DNS degraded moda gecis/,/recover_lock_release/' "$hotplug")"
-echo "$hp_deg" | grep -q 'recover_lock_acquire' || die "C39: degraded dalinda lock yok"
-echo "$hp_deg" | grep -q 'recover_lock_release' || die "C39: degraded dalinda lock release yok"
+grep -q 'recover_lock_acquire' <<<"$hp_deg" || die "C39: degraded dalinda lock yok"
+grep -q 'recover_lock_release' <<<"$hp_deg" || die "C39: degraded dalinda lock release yok"
 ok "C39 degraded hotplug lock"
 
 # C40: health-check SSD recover etmez (timer sahip)
@@ -133,9 +133,9 @@ ok "C40 health-check SSD gozlem-only"
 ssd_alive="$ROOT/scripts/lib/ssd-alive.sh"
 compose_up="$ROOT/scripts/pi/recover-compose-up.sh"
 grep -q 'ssd_fsck_in_progress()' "$ssd_alive" || die "C41: ssd_fsck_in_progress yok"
-grep -A4 '^ssd_usb_soft_reset()' "$ssd_alive" | grep -q 'ssd_fsck_in_progress' \
+grep -q 'ssd_fsck_in_progress' < <(grep -A4 '^ssd_usb_soft_reset()' "$ssd_alive") \
   || die "C41: soft-reset fsck guard yok"
-grep -A8 '^ssd_try_remount()' "$ssd_alive" | grep -q 'ssd_fsck_in_progress' \
+grep -q 'ssd_fsck_in_progress' < <(grep -A8 '^ssd_try_remount()' "$ssd_alive") \
   || die "C41: remount fsck guard yok"
 grep -q 'zorla temizle' "$ssd_alive" && die "C41: kilit zorla temizleme geri geldi"
 grep -q 'with errors' "$ssd_alive" || die "C41: tune2fs 'clean with errors' tespiti yok"
@@ -151,7 +151,7 @@ grep -qE 'echo (fail|"\$now"|"\$new_state") > "\$\{?NOTIFY_STATE_DIR|echo "\$now
 ok "C41 fsck/USB reset yarisi + son care + notify owner"
 
 # C42: hotplug debounce stack dusukken restore atlamasin; optional_down Restarting≠Up
-grep -A8 'hotplug_debounced' "$hotplug" | grep -q 'stack_core_ok' \
+grep -q 'stack_core_ok' < <(grep -A8 'hotplug_debounced' "$hotplug") \
   || die "C42: debounce stack_core_ok yok (20:42 skip restore)"
 grep -qE 'Names}} \{\{.Status}}' "$ROOT/scripts/pi/health-check.sh" \
   || die "C42: optional_down Status yok"

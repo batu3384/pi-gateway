@@ -33,7 +33,7 @@ if [[ -x "$SCRIPT_DIR/setup-netalertx.sh" ]]; then
   run "NetAlertX" "$SCRIPT_DIR/setup-netalertx.sh"
 fi
 # Grafana compose env = AGH; reset live admin if container up
-if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx grafana; then
+if grep -qx grafana < <(docker ps --format '{{.Names}}' 2>/dev/null); then
   log ">> Grafana admin reset"
   if ! docker exec -e "GF_RESET_PASS=${GRAFANA_ADMIN_PASSWORD:-$AGH_ADMIN_PASSWORD}" grafana \
     sh -c 'grafana cli admin reset-admin-password "$GF_RESET_PASS"' >/dev/null 2>&1; then

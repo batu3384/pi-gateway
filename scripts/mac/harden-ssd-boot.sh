@@ -20,10 +20,10 @@ find_pi_ssd() {
   while read -r disk; do
     [[ -z "$disk" ]] && continue
     info=$(diskutil info "$disk" 2>/dev/null) || continue
-    echo "$info" | grep -q "Internal" && continue
+    grep -q "Internal" <<<"$info" && continue
     size=$(echo "$info" | awk -F': *' '/Disk Size/ {print $2}' | head -1)
-    echo "$size" | grep -qE "T|1000" && continue
-    diskutil list "$disk" 2>/dev/null | grep -qE "bootfs|Linux" && { echo "$disk"; return 0; }
+    grep -qE "T|1000" <<<"$size" && continue
+    grep -qE "bootfs|Linux" < <(diskutil list "$disk" 2>/dev/null) && { echo "$disk"; return 0; }
   done < <(diskutil list external physical 2>/dev/null | awk '/^\/dev\/disk[0-9]+ \(external/ {print $1}' | tr -d ':')
   return 1
 }

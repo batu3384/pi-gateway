@@ -19,7 +19,7 @@ DEPLOY_HOST="${PI_DEPLOY_HOST:-${PI_STATIC_IP:-$PI_HOST}}"
 [[ -n "$DEPLOY_HOST" ]] || die "PI_HOST, PI_STATIC_IP or PI_DEPLOY_HOST required"
 
 if [[ -d "$PROJECT_DIR/data" && ! -L "$PROJECT_DIR/data" ]]; then
-  if find "$PROJECT_DIR/data" -type f -print -quit 2>/dev/null | grep -q .; then
+  if grep -q . < <(find "$PROJECT_DIR/data" -type f -print -quit 2>/dev/null); then
     die "Mac repo has files under data/ — move them; rsync can clobber Pi data"
   fi
   log "WARN: removing empty Mac data/ directory (runtime data lives on Pi SSD)"

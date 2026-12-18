@@ -47,7 +47,7 @@ if grep -q 'stack_core_broken' "$stack_health" "$recover" 2>/dev/null; then
 fi
 ok "stack_core_ok kontrakti"
 
-grep -A25 '^stack_core_ok()' "$stack_health" | grep -q 'return 0' \
+grep -q 'return 0' < <(grep -A25 '^stack_core_ok()' "$stack_health") \
   || die "stack_core_ok basari yolu return 0 icermiyor"
 ok "stack_core_ok basari return 0"
 
@@ -65,7 +65,7 @@ ok "recover wait/timeout 330/360s hizali"
 
 grep -q 'apply_adguard_rewrites_best_effort' "$recover" \
   || die "recover rewrite best-effort cagirmiyor"
-grep -A3 'Stack saglikli ve root rw' "$recover" | grep -q 'apply_adguard_rewrites' \
+grep -q 'apply_adguard_rewrites' < <(grep -A3 'Stack saglikli ve root rw' "$recover") \
   || die "early healthy exit rewrite uygulamıyor"
 ok "recover rewrite early+success yollari"
 
@@ -86,12 +86,12 @@ grep -q '127.0.0.1:3040' "$compose" \
 ok "admin portlar localhost bind"
 
 # Glance docker.sock olmamali
-if awk '/^  glance:/,/^  [a-z]/ {print}' "$compose" | grep -q 'docker.sock'; then
+if grep -q 'docker.sock' < <(awk '/^  glance:/,/^  [a-z]/ {print}' "$compose"); then
   die "glance hala docker.sock mount ediyor"
 fi
 ok "glance docker.sock yok"
 
-if awk '/^  dozzle:/,/^  [a-z]/ {print}' "$compose" | grep -q 'docker.sock'; then
+if grep -q 'docker.sock' < <(awk '/^  dozzle:/,/^  [a-z]/ {print}' "$compose"); then
   die "dozzle hala dogrudan docker.sock mount ediyor"
 fi
 grep -q 'docker-socket-proxy' "$compose" \
@@ -106,7 +106,7 @@ if grep -q 'down --remove-orphans' "$compose_up"; then
 fi
 # Soft retry: docker network prune sonrasi ilk up force-recreate olmamali
 soft="$(awk '/^docker network prune/,/^# Son care/' "$compose_up" | grep -v '^# Son care')"
-echo "$soft" | grep -q 'force-recreate' \
+grep -q 'force-recreate' <<<"$soft" \
   && die "ilk soft retry hala force-recreate"
 grep -q 'force-recreate' "$compose_up" || die "son care force-recreate kayboldu"
 ok "recover-compose soft sonra force"
@@ -140,7 +140,7 @@ grep -q 'passwordauthentication yes' "$PROJECT_DIR/scripts/pi/harden-host.sh" \
 
 grep -q 'cloud-init-local' "$PROJECT_DIR/scripts/lib/reset-gateway-units.sh" \
   || die "reset-failed cloud-init yok"
-if awk '/units=\(/,/\)/' "$PROJECT_DIR/scripts/lib/reset-gateway-units.sh" | grep -q 'pi-gateway-backup'; then
+if grep -q 'pi-gateway-backup' < <(awk '/units=\(/,/\)/' "$PROJECT_DIR/scripts/lib/reset-gateway-units.sh"); then
   die "reset-failed yedek fail gizlemesin"
 fi
 grep -q 'scripts/lib/reset-gateway-units.sh' "$PROJECT_DIR/scripts/pi/install-privileged-scripts.sh" \
@@ -204,19 +204,19 @@ grep -q 'mmcblk.*(error|timeout)' "$sd_health" \
 if grep -Fq "ext4.*(error|checksum)|I/O error|mmcblk.*(error|timeout)|Buffer I/O error" "$sd_health"; then
   die "check-sd-health kernel-io-errors hâlâ USB SSD (sdb) EXT4 yakalıyor"
 fi
-grep -A15 '_ssd_only=1' "$sd_health" | grep -q 'ssd-health-fail|usb-ssd-disconnect' \
+grep -q 'ssd-health-fail|usb-ssd-disconnect' < <(grep -A15 '_ssd_only=1' "$sd_health") \
   || die "check-sd-health _ssd_only ssd-health-fail/usb-ssd-disconnect yolu yok"
-if grep -A15 '_ssd_only=1' "$sd_health" | grep -q 'kernel-io-errors'; then
+if grep -q 'kernel-io-errors' < <(grep -A15 '_ssd_only=1' "$sd_health"); then
   die "check-sd-health _ssd_only mmcblk SD kernel-io-errors hatasini yutuyor"
 fi
 ok "check-sd-health: SSD I/O errors are not reported as SD-card errors (mmcblk errors stay visible)"
 
 grep -q '__CADDY_BASIC_AUTH__' "$PROJECT_DIR/config/caddy/Caddyfile.template" \
-  && grep -A3 'http://gateway\.__LAN_DOMAIN__' "$PROJECT_DIR/config/caddy/Caddyfile.template" | grep -q '__CADDY_BASIC_AUTH__' \
+  && grep -q '__CADDY_BASIC_AUTH__' < <(grep -A3 'http://gateway\.__LAN_DOMAIN__' "$PROJECT_DIR/config/caddy/Caddyfile.template") \
   || die "gateway/panel Caddy auth yok"
-grep -A3 'http://status\.__LAN_DOMAIN__' "$PROJECT_DIR/config/caddy/Caddyfile.template" | grep -q '__CADDY_BASIC_AUTH__' \
+grep -q '__CADDY_BASIC_AUTH__' < <(grep -A3 'http://status\.__LAN_DOMAIN__' "$PROJECT_DIR/config/caddy/Caddyfile.template") \
   || die "status Caddy auth yok"
-grep -A6 'devices.__LAN_DOMAIN__' "$PROJECT_DIR/config/caddy/Caddyfile.tls.template" | grep -q '__CADDY_BASIC_AUTH__' \
+grep -q '__CADDY_BASIC_AUTH__' < <(grep -A6 'devices.__LAN_DOMAIN__' "$PROJECT_DIR/config/caddy/Caddyfile.tls.template") \
   && die "devices Caddy auth VAR — olmamali (NetAlertX kendi sifresi; Caddy auth = API popup dongusu, smoke netalertx-caddy-no-basic-auth)"
 ok "devices Caddy auth yok (dogru)"
 ok "gateway/status Caddy auth"
@@ -374,7 +374,7 @@ grep -q 'panel_url' "$PROJECT_DIR/scripts/lib/panel-links.py" \
   || die "panel-links panel_url yok"
 python3 "$PROJECT_DIR/scripts/lib/netalert-devices.py" --self-check \
   || die "netalert-devices self-check fail"
-grep 'LOADED_PLUGINS' "$compose" | grep -q 'TELEGRAM' \
+grep -q 'TELEGRAM' < <(grep 'LOADED_PLUGINS' "$compose") \
   && die "netalertx compose TELEGRAM plugin duruyor"
 grep -q 'notify-outbox.py' "$PROJECT_DIR/scripts/lib/openbot-notify.sh" \
   || die "openbot-notify does not use the durable outbox"

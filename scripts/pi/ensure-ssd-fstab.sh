@@ -66,8 +66,8 @@ find_ssd_partition() {
     [[ "$root" == *"$base"* ]] && continue
     part="${dev}1"
     [[ -b "$part" ]] || continue
-    blkid -o value -s LABEL "$part" 2>/dev/null | grep -qx "$LABEL" || continue
-    blkid -o value -s TYPE "$part" 2>/dev/null | grep -qx ext4 || continue
+    grep -qx "$LABEL" < <(blkid -o value -s LABEL "$part" 2>/dev/null) || continue
+    grep -qx ext4 < <(blkid -o value -s TYPE "$part" 2>/dev/null) || continue
     echo "$part"
     return 0
   done
@@ -78,8 +78,8 @@ find_ssd_partition() {
     [[ "$root" == *"$base"* ]] && continue
     part="${dev}p1"
     [[ -b "$part" ]] || continue
-    blkid -o value -s LABEL "$part" 2>/dev/null | grep -qx "$LABEL" || continue
-    blkid -o value -s TYPE "$part" 2>/dev/null | grep -qx ext4 || continue
+    grep -qx "$LABEL" < <(blkid -o value -s LABEL "$part" 2>/dev/null) || continue
+    grep -qx ext4 < <(blkid -o value -s TYPE "$part" 2>/dev/null) || continue
     echo "$part"
     return 0
   done

@@ -15,14 +15,13 @@ log() { echo "[crowdsec-diary] $*"; }
 
 if [[ "${1:-}" == "--self-check" ]]; then
   [[ -f "$FORMAT_PY" ]] || exit 1
-  printf '[{"value":"203.0.113.1","scenario":"test/http-scan"}]' \
-    | python3 "$FORMAT_PY" | grep -q 'Yerel aktif engelleme' || exit 1
+  grep -q 'Yerel aktif engelleme' < <(printf '[{"value":"203.0.113.1","scenario":"test/http-scan"}]' | python3 "$FORMAT_PY") || exit 1
   [[ -z "$(printf '[{"value":"198.51.100.2","origin":"CAPI","scenario":"crowdsecurity/ssh-bf"}]' | python3 "$FORMAT_PY")" ]] || exit 1
   log "self-check OK"
   exit 0
 fi
 
-docker ps --format '{{.Names}}' | grep -qx crowdsec || exit 0
+grep -qx crowdsec < <(docker ps --format '{{.Names}}') || exit 0
 
 errf="$(mktemp)"
 if ! raw="$(docker exec crowdsec cscli decisions list -o json 2>"$errf")"; then

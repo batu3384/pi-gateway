@@ -15,8 +15,8 @@ die() { log "HATA: $*"; exit 1; }
 
 root_src="$(findmnt -n -o SOURCE / || true)"
 [[ -n "$root_src" ]] || die "root mount okunamadi"
-echo "$root_src" | grep -q mmcblk && die "root hala SD ($root_src) — once ssd-root boot dogrula"
-echo "$root_src" | grep -qE '/dev/sd|/dev/nvme|/dev/vd' || {
+grep -q mmcblk <<<"$root_src" && die "root hala SD ($root_src) — once ssd-root boot dogrula"
+grep -qE '/dev/sd|/dev/nvme|/dev/vd' <<<"$root_src" || {
   log "WARN: root beklenmedik cihaz: $root_src — devam (ssd-root varsayimi)"
 }
 

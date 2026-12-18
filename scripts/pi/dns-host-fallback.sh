@@ -33,8 +33,7 @@ agh_rewrite_ok() {
   local ip="${PI_STATIC_IP:-127.0.0.1}"
   local domain="${LAN_DOMAIN:-home}"
   # TCP: UDP'yi fallback calmissa bile AGH'yi gor. UDP probe kilitler.
-  timeout 2 dig +tcp +time=1 +tries=1 +short @"$ip" "gateway.${domain}" A 2>/dev/null \
-    | grep -qx "$ip"
+  grep -qx "$ip" < <(timeout 2 dig +tcp +time=1 +tries=1 +short @"$ip" "gateway.${domain}" A 2>/dev/null)
 }
 
 # Overlay SSD'de: mount ölü/degraded iken AGH hâlâ cevaplıyor olabilir — fallback'i kesme.

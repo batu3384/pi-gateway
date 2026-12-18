@@ -60,9 +60,9 @@ validate_external_whole_disk() {
   local label="$1" disk="$2" min_gb="$3" max_gb="$4" info gb
   [[ "$disk" =~ ^/dev/disk[0-9]+$ ]] || die "$label: whole disk yolu bekleniyor: $disk"
   info="$(diskutil info "$disk" 2>/dev/null)" || die "$label: diskutil info basarisiz: $disk"
-  echo "$info" | grep -qE '^   Whole: +Yes$' || die "$label: whole disk degil: $disk"
-  echo "$info" | grep -qE '^   Device Location: +External$' || die "$label: external disk degil: $disk"
-  echo "$info" | grep -qE '^   Media Read-Only: +No$' || die "$label: salt-okunur veya bilinmeyen disk: $disk"
+  grep -qE '^   Whole: +Yes$' <<<"$info" || die "$label: whole disk degil: $disk"
+  grep -qE '^   Device Location: +External$' <<<"$info" || die "$label: external disk degil: $disk"
+  grep -qE '^   Media Read-Only: +No$' <<<"$info" || die "$label: salt-okunur veya bilinmeyen disk: $disk"
   gb="$(disk_size_gb "$disk")"
   [[ -n "$gb" && "$gb" -ge "$min_gb" && "$gb" -le "$max_gb" ]] || \
     die "$label: boyut ${gb:-?}GB, beklenen ${min_gb}-${max_gb}GB: $disk"
@@ -92,7 +92,7 @@ find_disks_by_size() {
   local disk gb
   while read -r disk; do
     [[ -z "$disk" ]] && continue
-    diskutil info "$disk" 2>/dev/null | grep -q "Internal" && continue
+    grep -q "Internal" < <(diskutil info "$disk" 2>/dev/null) && continue
     gb="$(disk_size_gb "$disk")"
     [[ -n "$gb" ]] || continue
     if [[ "$gb" -ge "$min_gb" && "$gb" -le "$max_gb" ]]; then

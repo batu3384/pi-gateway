@@ -15,7 +15,7 @@ save_pre_state() {
   sudo mkdir -p "$STATE_DIR"
   {
     echo "started=$(date -Iseconds)"
-    echo "root_rw=$(findmnt -n -o OPTIONS / | tr ',' '\n' | grep -qx ro && echo no || echo yes)"
+    echo "root_rw=$(grep -qx ro < <(findmnt -n -o OPTIONS / | tr ',' '\n') && echo no || echo yes)"
     systemctl is-active docker 2>/dev/null || true
     systemctl show pi-gateway-recover-ro.service -p Result --value 2>/dev/null || true
   } | sudo tee "$STATE_DIR/pre-state.txt" >/dev/null
@@ -24,7 +24,7 @@ save_pre_state() {
 wait_for_recover() {
   local waited=0
   while (( waited < 360 )); do
-    if systemctl is-failed pi-gateway-recover-ro.service 2>/dev/null | grep -q failed; then
+    if grep -q failed < <(systemctl is-failed pi-gateway-recover-ro.service 2>/dev/null); then
       log "HATA: pi-gateway-recover-ro failed"
       systemctl status pi-gateway-recover-ro.service --no-pager || true
       return 1
@@ -48,7 +48,7 @@ verify_post() {
   sleep 30
   wait_for_recover
   run_check_root_rw() {
-    ! findmnt -n -o OPTIONS / | tr ',' '\n' | grep -qx ro
+    ! grep -qx ro < <(findmnt -n -o OPTIONS / | tr ',' '\n')
   }
   if run_check_root_rw; then
     log "OK: root read-write"

@@ -88,8 +88,7 @@ else
 fi
 
 for _ in $(seq 1 30); do
-  if docker inspect adguard --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' 2>/dev/null \
-    | grep -qx healthy; then
+  if grep -qx healthy < <(docker inspect adguard --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' 2>/dev/null); then
     log "OK adguard healthy"
     exit 0
   fi

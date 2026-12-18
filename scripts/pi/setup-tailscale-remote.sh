@@ -33,7 +33,7 @@ if [[ -f /etc/default/ufw ]] && grep -q '^DEFAULT_FORWARD_POLICY=' /etc/default/
   fi
 fi
 # Sadece tailscale0 -> LAN gateway/DNS/sync portları; genel forward kapalı.
-while sudo ufw status numbered 2>/dev/null | grep -F 'pi-gateway ts-subnet' | grep -q .; do
+while grep -q . < <(sudo ufw status numbered 2>/dev/null | grep -F 'pi-gateway ts-subnet'); do
   num="$(sudo ufw status numbered 2>/dev/null | sed -n 's/^[[:space:]]*\[[[:space:]]*\([0-9]*\)\].*pi-gateway ts-subnet.*/\1/p' | head -1)"
   [[ -n "$num" ]] || break
   sudo ufw --force delete "$num" >/dev/null 2>&1 || break

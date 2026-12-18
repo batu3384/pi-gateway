@@ -11,7 +11,7 @@ if [[ -f "$_PG_ENV_LIB" ]]; then
   read_remote_dotenv || true
 fi
 
-docker ps --format '{{.Names}}' | grep -qx 'crowdsec' || exit 0
+grep -qx 'crowdsec' < <(docker ps --format '{{.Names}}') || exit 0
 command -v ufw >/dev/null 2>&1 || exit 0
 
 LOCK_FILE="/run/pi-gateway/crowdsec-ufw.lock"

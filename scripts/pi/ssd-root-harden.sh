@@ -20,7 +20,7 @@ source "${_PG_ENV_LIB:?}"
 read_remote_dotenv || { echo "[${PG_SCRIPT_NAME:-script}] HATA: .env dotenv parser hatasi" >&2; exit 1; }
 root_src="$(findmnt -n -o SOURCE / || true)"
 [[ -n "$root_src" ]] || die "root mount okunamadi"
-if echo "$root_src" | grep -q mmcblk; then
+if grep -q mmcblk <<<"$root_src"; then
   die "root hala SD ($root_src). Cutover basarisiz — SD+SSD Mac'te verify-ssd-root calistir"
 fi
 ok "root SSD uzerinde: $root_src"
@@ -28,16 +28,16 @@ if [[ "$STORAGE_TYPE" != "ssd-root" && "$STORAGE_TYPE" != "ssd" ]]; then
   log "WARN: STORAGE_TYPE=$STORAGE_TYPE — .env'de ssd-root yap"
 fi
 # Root RW
-if findmnt -n -o OPTIONS / | tr ',' '\n' | grep -qx ro; then
+if grep -qx ro < <(findmnt -n -o OPTIONS / | tr ',' '\n'); then
   die "root read-only"
 fi
 ok "root read-write"
 # EEPROM
 if command -v rpi-eeprom-config >/dev/null 2>&1; then
   eeprom="$(sudo rpi-eeprom-config 2>/dev/null || true)"
-  if echo "$eeprom" | grep -qE '^BOOT_ORDER=0xf41$'; then
+  if grep -qE '^BOOT_ORDER=0xf41$' <<<"$eeprom"; then
     ok "EEPROM BOOT_ORDER SD-oncelikli gorunuyor"
-  elif echo "$eeprom" | grep -q 'BOOT_ORDER='; then
+  elif grep -q 'BOOT_ORDER=' <<<"$eeprom"; then
     order="$(echo "$eeprom" | grep BOOT_ORDER= | head -1)"
     log "WARN: $order — A mimarisi icin BOOT_ORDER=0xf41 onerilir (SD once)"
   else

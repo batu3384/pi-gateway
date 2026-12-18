@@ -124,8 +124,7 @@ grep -q 'dns_coverage_state_age_seconds' "$PROJECT_DIR/scripts/pi/export-gateway
   || die "export coverage evidence age metric yok"
 grep -q 'dns_coverage_protocol_unknown' "$PROJECT_DIR/scripts/pi/export-gateway-state.sh" \
   || die "export protocol unknown metric yok"
-grep -A3 'if protocol_unknown:' "$PROJECT_DIR/scripts/pi/audit-dns-coverage.sh" \
-  | grep -q 'finish("ok"' \
+grep -q 'finish("ok"' < <(grep -A3 'if protocol_unknown:' "$PROJECT_DIR/scripts/pi/audit-dns-coverage.sh") \
   || die "protocol_unknown coverage warn zorlamasin"
 grep -q 'ipv6_rdnss_configured' "$PROJECT_DIR/scripts/pi/export-gateway-state.sh" \
   || die "export IPv6 RDNSS config metric yok"
@@ -333,7 +332,7 @@ grep -q 'tls://dns.adguard-dns.com' "$PROJECT_DIR/scripts/pi/apply-adguard-dns.s
   || die "apply-adguard-dns AdGuard DoT fallback yok"
 grep -q 'tls://9.9.9.9' "$PROJECT_DIR/scripts/pi/apply-adguard-dns.sh" \
   || die "apply-adguard-dns Quad9 DoT fallback yok"
-grep 'desired\["fallback_dns"\]' "$PROJECT_DIR/scripts/pi/apply-adguard-dns.sh" | grep -q '1.1.1.1' \
+grep -q '1.1.1.1' < <(grep 'desired\["fallback_dns"\]' "$PROJECT_DIR/scripts/pi/apply-adguard-dns.sh") \
   && die "apply-adguard-dns fallback hâlâ 1.1.1.1"
 grep -q 'docker logs adguard --since' "$PROJECT_DIR/scripts/pi/health-check.sh" \
   || die "health-check adguard logs full dump"
@@ -419,7 +418,7 @@ grep -q 'INPUT :53 (FORWARD filtre yetmez) / DHCP DNS2' "$PROJECT_DIR/scripts/pi
   || die "diagnose modem LAN resolver leak yok"
 grep -q 'dest bos kural eksik' "$PROJECT_DIR/scripts/pi/diagnose-dns-bypass.sh" \
   || die "diagnose 8.8.4.4 acik dest-bos FAIL yok"
-awk '/^adguard-tune:/,/^recover-stack:/' "$PROJECT_DIR/Makefile" | grep -q 'adguard-tune.sh' \
+grep -q 'adguard-tune.sh' < <(awk '/^adguard-tune:/,/^recover-stack:/' "$PROJECT_DIR/Makefile") \
   || die "Makefile adguard-tune.sh cagirmiyor"
 [[ -f "$PROJECT_DIR/scripts/pi/adguard-tune.sh" ]] || die "adguard-tune.sh yok"
 grep -q 'force-recreate --no-deps unbound' "$PROJECT_DIR/scripts/pi/adguard-tune.sh" \
@@ -452,11 +451,11 @@ grep -q 'unbound_conf_stale' "$PROJECT_DIR/scripts/pi/canary-compose-update.sh" 
   || die "canary unbound her deploy recreate"
 grep -q 'condition: service_started' "$PROJECT_DIR/compose/docker-compose.yml" \
   || die "adguard depends_on unbound service_started yok (WAN drop healthcheck)"
-awk '/^  unbound:/,/^  adguard:/' "$PROJECT_DIR/compose/docker-compose.yml" | grep -q 'disable: true' \
+grep -q 'disable: true' < <(awk '/^  unbound:/,/^  adguard:/' "$PROJECT_DIR/compose/docker-compose.yml") \
   || die "unbound healthcheck disable yok (WAN drop recover dongusu)"
-grep -A3 'FIX_LIGHT" == "true"' "$PROJECT_DIR/scripts/pi/ensure-adguard-blocking.sh" | grep -q heal_light \
+grep -q heal_light < <(grep -A3 'FIX_LIGHT" == "true"' "$PROJECT_DIR/scripts/pi/ensure-adguard-blocking.sh") \
   || die "ensure-adguard --fix-light diagnose-once heal yok"
-! grep -A8 '^heal_light()' "$PROJECT_DIR/scripts/pi/ensure-adguard-blocking.sh" | grep -q 'apply-adguard-filters.sh' \
+! grep -q 'apply-adguard-filters.sh' < <(grep -A8 '^heal_light()' "$PROJECT_DIR/scripts/pi/ensure-adguard-blocking.sh") \
   || die "heal_light filter apply cache_clear yapiyor"
 grep -q 'GATEWAY_VIDEO_DNS_PROBE' "$PROJECT_DIR/scripts/lib/gateway-probes.py" \
   || die "gateway probes video DNS toggle yok"
@@ -673,7 +672,7 @@ grep -q 'privileged-adguard-filters-sync' "$PROJECT_DIR/scripts/pi/smoke-test.sh
   || die "smoke privileged-adguard-filters-sync yok"
 grep -q 'adguard-no-popup-stack' "$PROJECT_DIR/scripts/pi/smoke-test.sh" \
   || die "smoke adguard-no-popup-stack yok"
-grep -A25 'agh_no_popup_stack()' "$PROJECT_DIR/scripts/pi/smoke-test.sh" | grep -q 'trap ' \
+grep -q 'trap ' < <(grep -A25 'agh_no_popup_stack()' "$PROJECT_DIR/scripts/pi/smoke-test.sh") \
   && die "agh_no_popup_stack RETURN trap set -u kirar"
 [[ -f "$PROJECT_DIR/scripts/pi/export-adguard-metrics.sh" ]] || die "export-adguard-metrics.sh yok"
 [[ -f "$PROJECT_DIR/scripts/lib/adguard-metrics.py" ]] || die "adguard-metrics.py yok"

@@ -36,15 +36,15 @@ find_pi_ssd() {
   while read -r disk; do
     [[ -z "$disk" ]] && continue
     info=$(diskutil info "$disk" 2>/dev/null) || continue
-    echo "$info" | grep -q "Internal" && continue
+    grep -q "Internal" <<<"$info" && continue
     size=$(echo "$info" | awk -F': *' '/Disk Size/ {print $2}' | head -1)
-    echo "$size" | grep -qE "T|1000" && continue
-    if diskutil list "$disk" 2>/dev/null | grep -qE "bootfs|Linux"; then
+    grep -qE "T|1000" <<<"$size" && continue
+    if grep -qE "bootfs|Linux" < <(diskutil list "$disk" 2>/dev/null); then
       echo "$disk"
       return 0
     fi
     name=$(echo "$info" | awk -F': *' '/Device \/ Media Name/ {print $2}' | head -1)
-    echo "$name" | grep -qiE "yongzhen|samsung|ssd" && { echo "$disk"; return 0; }
+    grep -qiE "yongzhen|samsung|ssd" <<<"$name" && { echo "$disk"; return 0; }
   done < <(diskutil list external physical 2>/dev/null | awk '/^\/dev\/disk[0-9]+ \(external/ {print $1}' | tr -d ':')
   return 1
 }
@@ -251,7 +251,7 @@ log "4. HDMI 0 + Ethernet + resmi 5V/3A guc (baska USB cihaz YOK)"
 log "5. Ac — ilk acilis 5-10 dk (resize + cloud-init). quiet kapali, log gorunmeli."
 log "6. ssh ${PI_USER}@<PI_IP>"
 log ""
-if echo "$NAME" | grep -qi yongzhen; then
+if grep -qi yongzhen <<<"$NAME"; then
   log "UYARI: YongzhenWeiye = JMicron JMS583. HDMI hala duserse adaptör/güç sorunu."
   log "       Kalici: ASMedia chipsetli kutu (UGREEN/Sabrent) veya guclu USB hub."
 fi

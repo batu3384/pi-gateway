@@ -84,7 +84,7 @@ disk_is_blank() {
 
 ensure_ext4_partition() {
   local disk="$1" part="$2" size_gb
-  if blkid -o value -s TYPE "$part" 2>/dev/null | grep -q ext4; then
+  if grep -q ext4 < <(blkid -o value -s TYPE "$part" 2>/dev/null); then
     local current_label
     current_label="$(blkid -o value -s LABEL "$part" 2>/dev/null || true)"
     if [[ "$current_label" != "$LABEL" ]]; then
@@ -98,7 +98,7 @@ ensure_ext4_partition() {
   if [[ -z "$size_gb" || "$size_gb" -lt 8 ]]; then
     die "Disk cok kucuk veya okunamadi (${size_gb:-?}GB): $disk"
   fi
-  if findmnt -n "$part" "$disk" 2>/dev/null | grep -q .; then
+  if grep -q . < <(findmnt -n "$part" "$disk" 2>/dev/null); then
     die "Disk/partition mount durumda — format iptal: $disk $part"
   fi
   local existing_fs existing_pt
@@ -222,7 +222,7 @@ main() {
   local disk part mounted_part
   if mountpoint -q "$MOUNT" 2>/dev/null; then
     mounted_part="$(findmnt -n -o SOURCE "$MOUNT" 2>/dev/null || true)"
-    if [[ -n "$mounted_part" ]] && blkid -o value -s TYPE "$mounted_part" 2>/dev/null | grep -q ext4; then
+    if [[ -n "$mounted_part" ]] && grep -q ext4 < <(blkid -o value -s TYPE "$mounted_part" 2>/dev/null); then
       log "SSD zaten mount: $mounted_part -> $MOUNT"
       ensure_fstab "$mounted_part"
       prepare_data_tree
@@ -238,7 +238,7 @@ main() {
   fi
   disk="$(find_usb_data_disk)" || die "USB veri diski bulunamadi (SSD takili mi?)"
   part="$(partition_for_disk "$disk")"
-  if ! blkid -o value -s TYPE "$part" 2>/dev/null | grep -q ext4; then
+  if ! grep -q ext4 < <(blkid -o value -s TYPE "$part" 2>/dev/null); then
     part="$(ensure_ext4_partition "$disk" "$part")"
   fi
   mount_ssd "$part"

@@ -47,7 +47,7 @@ install_packages() {
 purge_fail2ban_leftover() {
   sudo systemctl disable --now fail2ban 2>/dev/null || true
   sudo rm -f /etc/fail2ban/jail.d/pi-gateway.local 2>/dev/null || true
-  if dpkg -l fail2ban 2>/dev/null | grep -q '^ii'; then
+  if grep -q '^ii' < <(dpkg -l fail2ban 2>/dev/null); then
     log "fail2ban kaldiriliyor (CrowdSec yeterli)"
     sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq fail2ban 2>/dev/null || true
   fi
@@ -193,7 +193,7 @@ setup_ufw() {
     log "Tailscale arayuzu yok — tailscale0 kurali eklenmedi"
   fi
   ufw_reconcile sweep
-  sudo ufw status | grep -q '^Status: active' || sudo ufw --force enable
+  grep -q '^Status: active' < <(sudo ufw status) || sudo ufw --force enable
   sudo ufw status numbered
   log "UFW aktif"
 }

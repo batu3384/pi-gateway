@@ -41,7 +41,7 @@ wait_dns_core() {
     REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/wait-adguard-dns.sh" || return 1
   fi
   if command -v dig >/dev/null 2>&1; then
-    dig +time=3 +tries=2 "@${ip}" cloudflare.com A +short | grep -qE '^[0-9.]+$' || return 1
+    grep -qE '^[0-9.]+$' < <(dig +time=3 +tries=2 "@${ip}" cloudflare.com A +short) || return 1
   fi
   return 0
 }

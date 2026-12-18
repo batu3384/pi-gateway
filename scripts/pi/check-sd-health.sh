@@ -18,7 +18,7 @@ log() {
   echo "[sd-health] $*"
 }
 root_readonly() {
-  findmnt -n -o OPTIONS / 2>/dev/null | tr ',' '\n' | grep -qx 'ro'
+  grep -qx 'ro' < <(findmnt -n -o OPTIONS / 2>/dev/null | tr ',' '\n')
 }
 run_recover() {
   [[ "$SD_HEALTH_AUTO_RECOVER" == "true" ]] || return 1

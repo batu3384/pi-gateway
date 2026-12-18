@@ -49,7 +49,7 @@ X11Forwarding no
 EOF
   if [[ -f "$dropin" ]] && cmp -s "$tmp_ssh" "$dropin" \
     && [[ ! -e /etc/ssh/sshd_config.d/99-pi-gateway.conf ]] \
-    && ! sudo sshd -T 2>/dev/null | grep -qi '^passwordauthentication yes$'; then
+    && ! grep -qi '^passwordauthentication yes$' < <(sudo sshd -T 2>/dev/null); then
     rm -f "$tmp_ssh"
     log "SSH PasswordAuthentication=no zaten aktif"
     return 0
@@ -64,7 +64,7 @@ EOF
     return 1
   fi
   sudo systemctl restart ssh 2>/dev/null || sudo systemctl restart sshd 2>/dev/null || true
-  if sudo sshd -T 2>/dev/null | grep -qi '^passwordauthentication yes$'; then
+  if grep -qi '^passwordauthentication yes$' < <(sudo sshd -T 2>/dev/null); then
     log "HATA: sshd hâlâ PasswordAuthentication yes — reload/Include sırası"
     return 1
   fi
@@ -106,7 +106,7 @@ apply_kernel_and_nm_tuning() {
     fi
   fi
   if [[ "$(cat "/sys/class/net/${eth_iface}/carrier" 2>/dev/null || echo 0)" == "1" ]] \
-    && ip -4 addr show dev "$eth_iface" scope global 2>/dev/null | grep -q 'inet ' \
+    && grep -q 'inet ' < <(ip -4 addr show dev "$eth_iface" scope global 2>/dev/null) \
     && command -v nmcli >/dev/null 2>&1; then
     if [[ "$(LC_ALL=C nmcli radio wifi 2>/dev/null || true)" == "enabled" ]]; then
       sudo LC_ALL=C nmcli radio wifi off >/dev/null 2>&1 || true
@@ -194,7 +194,7 @@ set_service_ctype() {
     log "service LC_CTYPE=C.UTF-8 (system.conf.d)"
   fi
   # Runtime manager environment: applies to new service processes without a reexec.
-  systemctl show-environment 2>/dev/null | grep -qx 'LC_CTYPE=C.UTF-8' \
+  grep -qx 'LC_CTYPE=C.UTF-8' < <(systemctl show-environment 2>/dev/null) \
     || sudo systemctl set-environment LC_CTYPE=C.UTF-8
 }
 

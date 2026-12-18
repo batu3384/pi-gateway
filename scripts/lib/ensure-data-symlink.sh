@@ -87,7 +87,7 @@ ensure_tree_on() {
 }
 
 ssd_data_has_payload() {
-  find "${DATA_ROOT}" -type f -print -quit 2>/dev/null | grep -q .
+  grep -q . < <(find "${DATA_ROOT}" -type f -print -quit 2>/dev/null)
 }
 
 # Degraded SD agacini kenara al — SSD uzerine rsync YOK

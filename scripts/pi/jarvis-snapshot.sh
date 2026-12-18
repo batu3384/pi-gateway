@@ -85,11 +85,11 @@ oom_24h="$(journalctl -k --since '24 hours ago' --no-pager 2>/dev/null | grep -c
 # DNS :53 & Unbound :5335
 dns53="fail"
 if command -v dig >/dev/null 2>&1; then
-  if dig +time=2 +tries=1 @127.0.0.1 -p 53 "gateway.${LAN_DOMAIN:-home}" A 2>/dev/null | grep -q 'status: NOERROR'; then
+  if grep -q 'status: NOERROR' < <(dig +time=2 +tries=1 @127.0.0.1 -p 53 "gateway.${LAN_DOMAIN:-home}" A 2>/dev/null); then
     dns53="ok"
   fi
   dns5335="fail"
-  if dig +time=3 +tries=1 @127.0.0.1 -p 5335 cloudflare.com A 2>/dev/null | grep -q 'status: NOERROR'; then
+  if grep -q 'status: NOERROR' < <(dig +time=3 +tries=1 @127.0.0.1 -p 5335 cloudflare.com A 2>/dev/null); then
     dns5335="ok"
   fi
 else

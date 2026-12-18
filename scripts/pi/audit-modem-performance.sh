@@ -97,7 +97,7 @@ else
 fi
 
 echo "=== Pi DNS ==="
-[[ -n "$PI_IP" ]] && dig +time=2 +tries=1 @"$PI_IP" google.com A +short | head -1 | grep -q '.' \
+[[ -n "$PI_IP" ]] && grep -q '.' < <(dig +time=2 +tries=1 @"$PI_IP" google.com A +short | head -1) \
   || note_fail "pi-dns"
 
 [[ "$fail" -eq 0 ]] && log "Tamam" && exit 0

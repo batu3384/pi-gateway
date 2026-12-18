@@ -9,7 +9,7 @@ PG_SCRIPT_NAME="$(basename "$0")"
 source "${_PG_ENV_LIB:?}"
 read_remote_dotenv || { echo "[${PG_SCRIPT_NAME:-script}] HATA: .env dotenv parser hatasi" >&2; exit 1; }
 log() { echo "[crowdsec-bouncer] $*"; }
-docker ps --format '{{.Names}}' | grep -q '^crowdsec$' || {
+grep -q '^crowdsec$' < <(docker ps --format '{{.Names}}') || {
   log "crowdsec container yok — atlandi"
   exit 0
 }

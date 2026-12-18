@@ -44,8 +44,8 @@ tailscale_ports="$ROOT/scripts/pi/setup-tailscale-panel-ports.sh"
 
 # C1: force-recreate fail must not finish_ok / cooldown
 tail_force="$(tail -n 25 "$compose_up")"
-echo "$tail_force" | grep -qE 'finish_fail|exit 1' || die "C1: force-recreate fail exit yok"
-if echo "$tail_force" | grep -A2 'force-recreate' | grep -q '^finish_ok$'; then
+grep -qE 'finish_fail|exit 1' <<<"$tail_force" || die "C1: force-recreate fail exit yok"
+if grep -q '^finish_ok$' < <(echo "$tail_force" | grep -A2 'force-recreate'); then
   die "C1: force-recreate sonrasi kosulsuz finish_ok"
 fi
 grep -q 'finish_fail' "$compose_up" || die "C1: finish_fail yok"
@@ -60,7 +60,7 @@ grep -q 'stage_root\|atomic' "$pull" || die "C2: backup-pull staging yok"
 grep -q 'snapshot\|refuse\|REINIT\|fewer\|az\|reinit/shrink' "$pull" || die "C2: pull shrink/reinit gate yok"
 grep -q 'check_restic_repo' "$pull" || die "C2: backup-pull restic check yok"
 grep -q 'RESTIC_IMAGE' "$pull" || die "C2: backup-pull RESTIC_IMAGE yok"
-grep -A8 '^check_restic_repo' "$pull" | grep -q 'docker run' \
+grep -q 'docker run' < <(grep -A8 '^check_restic_repo' "$pull") \
   || die "C2: backup-pull docker-first restic check yok"
 grep -q 'check --no-lock' "$restore" || die "C2: read-only restore-check lock acmaya calisiyor"
 grep -q 'command -v restic' "$restore" || die "C2: native restic fallback yok"
@@ -75,8 +75,8 @@ ok "C2b config drift canonical hash"
 
 # C3: ensure_ssd_mounted no clear on mountpoint alone
 ensure_fn="$(grep -A25 '^ensure_ssd_mounted()' "$recover")"
-echo "$ensure_fn" | grep -q 'ssd_mount_healthy' || die "C3: ensure_ssd_mounted ssd_mount_healthy kullanmiyor"
-if echo "$ensure_fn" | grep -q 'clear_storage_degraded'; then
+grep -q 'ssd_mount_healthy' <<<"$ensure_fn" || die "C3: ensure_ssd_mounted ssd_mount_healthy kullanmiyor"
+if grep -q 'clear_storage_degraded' <<<"$ensure_fn"; then
   die "C3: ensure_ssd_mounted hala clear_storage_degraded cagiriyor"
 fi
 ok "C3 ensure_ssd_mounted no premature clear"
@@ -95,17 +95,17 @@ ok "C4 hotplug clear-after-recover"
 if grep -E 'run_step_soft.*(CrowdSec|Tailscale ACL)|(CrowdSec|Tailscale ACL).*run_step_soft' "$post"; then
   die "C5: CrowdSec/ACL hala soft-fail"
 fi
-grep 'Tailscale ACL' "$post" | grep -qE 'run_step_optional|run_step_critical' \
+grep -qE 'run_step_optional|run_step_critical' < <(grep 'Tailscale ACL' "$post") \
   || die "C5: Tailscale ACL optional/critical degil"
-grep 'CrowdSec"' "$post" | grep -qE 'run_step_optional|run_step_critical' \
+grep -qE 'run_step_optional|run_step_critical' < <(grep 'CrowdSec"' "$post") \
   || die "C5: CrowdSec optional/critical degil"
 ok "C5 security steps not soft"
 
 # C6: symlink timer must not auto-enter degraded without --fallback-sd / existing flag
 main_fb="$(grep -A25 'if ! ssd_ready_for_symlink' "$symlink")"
-echo "$main_fb" | grep -q 'FALLBACK_SD' || die "C6: FALLBACK_SD gate yok"
-echo "$main_fb" | grep -q 'STORAGE_DEGRADED_FLAG' || die "C6: existing-flag gate yok"
-grep -A12 '^repair_symlink()' "$symlink" | grep -qE 'STORAGE_DEGRADED_FLAG|clear_storage' \
+grep -q 'FALLBACK_SD' <<<"$main_fb" || die "C6: FALLBACK_SD gate yok"
+grep -q 'STORAGE_DEGRADED_FLAG' <<<"$main_fb" || die "C6: existing-flag gate yok"
+grep -qE 'STORAGE_DEGRADED_FLAG|clear_storage' < <(grep -A12 '^repair_symlink()' "$symlink") \
   && die "C6: repair_symlink hala degraded flag siliyor"
 grep -q 'SYMLINK_LOCK_FILE\|flock.*SYMLINK_LOCK' "$symlink" \
   || die "C6: symlink writer lock yok"
@@ -124,10 +124,10 @@ ok "C7 degraded restore cannot early-exit"
 
 # C8: recover path must not clobber SSD symlink with SD fallback
 recover_data="$(grep -A35 '^ensure_data_symlink()' "$recover")"
-echo "$recover_data" | grep -q 'storage_restore_pending' \
+grep -q 'storage_restore_pending' <<<"$recover_data" \
   || die "C8: recover data path lacks SSD health gate"
-echo "$recover_data" | grep -q 'elif REMOTE_DIR' \
-  && echo "$recover_data" | grep -q -- '--fallback-sd' \
+grep -q 'elif REMOTE_DIR' <<<"$recover_data" \
+  && grep -q -- '--fallback-sd' <<<"$recover_data" \
   || die "C8: fallback must be conditional"
 ok "C8 restore keeps SSD data symlink"
 
@@ -136,7 +136,7 @@ grep -q 'scripts/pi/recover-stack.sh' "$install_priv" || die "C9: recover-stack 
 ok "C9 recover-stack privileged install"
 
 # C10: SSD mount failure must fail closed (no || true swallow)
-grep -A6 '^mount_ssd()' "$ssd_setup" | grep -q 'mount .*|| true' && \
+grep -q 'mount .*|| true' < <(grep -A6 '^mount_ssd()' "$ssd_setup") && \
   die "C10: mount_ssd mount hatasini yutuyor"
 grep -q 'mountpoint -q "\$MOUNT"' "$ssd_setup" \
   || die "C10: mountpoint dogrulamasi yok"
@@ -150,7 +150,7 @@ ok "C11 Docker fallback stale-mount safe"
 grep -Fq 'existing Restic repository unavailable; automatic repair refused' "$restic" \
   || die "C12: corrupt repo recovery gate yok"
 if grep -q 'if ! run_restic snapshots' "$restic" && \
-  grep -A4 'if ! run_restic snapshots' "$restic" | grep -q 'run_restic init'; then
+  grep -q 'run_restic init' < <(grep -A4 'if ! run_restic snapshots' "$restic"); then
   die "C12: corrupt snapshot failure still directly init"
 fi
 ok "C12 Restic corrupt-repo gate"
@@ -222,7 +222,7 @@ grep -q 'stack-watchdog.sh' "$ROOT/scripts/pi/install-privileged-scripts.sh" \
 ok "C19b stack-watchdog/netalertx-names removed"
 
 # C20: every compose image is digest pinned
-if grep -E '^[[:space:]]+image: ' "$compose" | grep -vq '@sha256:'; then
+if grep -vq '@sha256:' < <(grep -E '^[[:space:]]+image: ' "$compose"); then
   die "C20: mutable compose image tag"
 fi
 awk '/^[[:space:]]+image: .*@sha256:/ {
@@ -245,7 +245,7 @@ grep -q 'tag:pi-gateway:8080' "$tailscale_acl" \
   || die "C21: ACL TS_PANEL :8080 yok (UFW+DNAT ile hiza)"
 grep -q '"src": \["group:owners", "tag:owner-device"\]' "$tailscale_acl" \
   || die "C21: ACL src group:owners (tagsiz telefon) yok"
-grep -c '"src": \["group:owners", "tag:owner-device"\]' "$tailscale_acl" | grep -qE '^[23]$' \
+grep -qE '^[23]$' < <(grep -c '"src": \["group:owners", "tag:owner-device"\]' "$tailscale_acl") \
   || die "C21: ACL src group:owners en az 2 kuralda (pi ports + LAN/ssh)"
 grep -q 'tailnet/-' "$ROOT/scripts/pi/setup-tailscale-dns.sh" \
   || die "C21: DNS API tailnet/- (email kesme 404) yok"
@@ -351,22 +351,22 @@ grep -q 'LC_ALL=C' "$env_loader" \
 ok "C27 dotenv locale stability"
 
 # W1: offsite missing/stale journal+Telegram; DNS birimi exit 0 (ADR-004 optional)
-grep -A25 'last-offsite-backup' "$health" | grep -q 'offsite-backup-missing' \
+grep -q 'offsite-backup-missing' < <(grep -A25 'last-offsite-backup' "$health") \
   || die "W1: offsite-backup-missing note_fail yok"
 exit_case="$(awk '/exit_code=0/,/^exit /' "$health")"
-echo "$exit_case" | grep -q 'optional-\*)' || die "W1: optional soft-exit yok"
-echo "$exit_case" | grep -q 'offsite-\*' || die "W1: offsite SLA soft-exit yok"
+grep -q 'optional-\*)' <<<"$exit_case" || die "W1: optional soft-exit yok"
+grep -q 'offsite-\*' <<<"$exit_case" || die "W1: offsite SLA soft-exit yok"
 ok "W1 offsite SLA notify, no systemd fail"
 
 # W3: deploy remove-orphans
 grep -E 'up -d.*--remove-orphans|--remove-orphans.*up -d|up -d --remove-orphans' "$deploy" \
-  || grep '\-\-remove-orphans' "$deploy" | grep -q 'up' \
+  || grep -q 'up' < <(grep '\-\-remove-orphans' "$deploy") \
   || die "W3: deploy --remove-orphans yok"
 ok "W3 deploy remove-orphans"
 
 # W5: restore-check fail if no repo when restic enabled
 grep -q 'die\|exit 1' "$restore" || die "W5: restore-check die yok"
-grep -A3 'repo yok' "$restore" | grep -q 'exit 0' && die "W5: repo yok hala exit 0"
+grep -q 'exit 0' < <(grep -A3 'repo yok' "$restore") && die "W5: repo yok hala exit 0"
 ok "W5 restore-check fail-closed"
 
 # W5b: Kuma heartbeat HTTP failures remain observable
@@ -381,7 +381,7 @@ ok "W7 env merge"
 
 # W8: SSD health restores when SSD healthy while degraded (former stack-watchdog duty)
 ssd_health="$ROOT/scripts/pi/ssd-health.sh"
-grep -A20 'storage_degraded' "$ssd_health" | grep -q 'ssd_mount_healthy' \
+grep -q 'ssd_mount_healthy' < <(grep -A20 'storage_degraded' "$ssd_health") \
   || die "W8: degraded+SSD healthy restore yok"
 ok "W8 ssd-health SSD restore"
 
@@ -390,10 +390,10 @@ grep -q 'ENABLE_RESTIC:-true' "$restic" || die "W9: restic default true degil"
 ok "W9 RESTIC default"
 
 # W10: smoke fails on CHANGE_ME auth skip for enabled caddy
-grep -A15 'CADDY_AUTH_PASSWORD\|auth_pass' "$smoke" | grep -q 'CHANGE_ME' \
+grep -q 'CHANGE_ME' < <(grep -A15 'CADDY_AUTH_PASSWORD\|auth_pass' "$smoke") \
   || die "W10: CHANGE_ME check yok"
 # Must fail-check when placeholder (run_check fail or die)
-grep -A20 'ENABLE_CADDY' "$smoke" | grep -q 'caddy-auth-configured\|CHANGE_ME\|placeholder' \
+grep -q 'caddy-auth-configured\|CHANGE_ME\|placeholder' < <(grep -A20 'ENABLE_CADDY' "$smoke") \
   || die "W10: placeholder fail path yok"
 ok "W10 smoke placeholder fail"
 
@@ -414,28 +414,28 @@ ok "W4 lib hash verify"
 
 # C28: recover-ro must restore Docker SSD (watchdog/health path, not only hotplug)
 grep -q 'setup-docker-ssd.sh' "$recover" || die "C28: recover-ro setup-docker-ssd yok"
-grep -A20 'ensure_data_symlink' "$recover" | grep -q 'ENABLE_DOCKER_SSD' \
+grep -q 'ENABLE_DOCKER_SSD' < <(grep -A20 'ensure_data_symlink' "$recover") \
   || die "C28: recover-ro docker SSD gate yok"
-grep -A20 'ensure_data_symlink' "$recover" | grep -q 'recover_mode.*full' \
+grep -q 'recover_mode.*full' < <(grep -A20 'ensure_data_symlink' "$recover") \
   || die "C28: recover-ro full-mode docker SSD gate yok"
 ok "C28 recover-ro docker SSD restore"
 
 # C29: hotplug must not restart docker after setup-docker-ssd (script restarts internally)
-if grep -A3 'setup-docker-ssd.sh' "$hotplug" | grep -q 'systemctl restart docker'; then
+if grep -q 'systemctl restart docker' < <(grep -A3 'setup-docker-ssd.sh' "$hotplug"); then
   die "C29: hotplug kosulsuz docker restart"
 fi
 ok "C29 hotplug no redundant docker restart"
 
 # C30: prune-sd skips docker prune when storage degraded
 grep -q 'STORAGE_DEGRADED_FLAG' "$prune_sd_space" || die "C30: prune degraded flag yok"
-grep -A20 'prune_safe' "$prune_sd_space" | grep -q 'degraded' \
+grep -q 'degraded' < <(grep -A20 'prune_safe' "$prune_sd_space") \
   || die "C30: prune degraded docker guard yok"
 grep -q 'docker image prune -a' "$prune_sd_space" \
   && die "C30: prune -a pinli restic imajini siler"
 ok "C30 prune degraded docker guard"
 
 # C28b: recover-ro uses SKIP_COMPOSE_UP (no double compose with setup-docker-ssd)
-grep -A6 'setup-docker-ssd.sh' "$recover" | grep -q 'SKIP_COMPOSE_UP=true' \
+grep -q 'SKIP_COMPOSE_UP=true' < <(grep -A6 'setup-docker-ssd.sh' "$recover") \
   || die "C28b: recover-ro SKIP_COMPOSE_UP yok"
 ok "C28b recover-ro SKIP_COMPOSE_UP"
 
@@ -490,7 +490,7 @@ grep -q 'start --wait-die' "$hotplug" \
 grep -q -- '--wait-die' "$ROOT/scripts/pi/dns-host-fallback.sh" \
   || die "C32: dns-host-fallback --wait-die yok"
 cmd_start_body="$(awk '/^cmd_start\(/,/^cmd_ensure\(/' "$ROOT/scripts/pi/dns-host-fallback.sh")"
-echo "$cmd_start_body" | grep -q 'cmd_stop' \
+grep -q 'cmd_stop' <<<"$cmd_start_body" \
   && die "C32: cmd_start rewrite-ok stop (USB arm yok)"
 grep -q 'docker_overlay_at_risk' "$ROOT/scripts/pi/dns-host-fallback.sh" \
   || die "C32: overlay_at_risk yok (ensure waiter'i oldurur)"

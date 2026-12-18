@@ -23,7 +23,7 @@ ULA_ADDR="${ULA_CIDR%%/*}"
 log() { echo "[ipv6-ula] $*"; }
 
 has_ula() {
-  ip -6 addr show dev "$PI_IFACE" scope global 2>/dev/null | grep -qw "$ULA_ADDR"
+  grep -qw "$ULA_ADDR" < <(ip -6 addr show dev "$PI_IFACE" scope global 2>/dev/null)
 }
 
 install_systemd_unit() {

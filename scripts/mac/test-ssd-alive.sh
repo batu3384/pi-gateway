@@ -143,8 +143,7 @@ grep -q 'ssd_usb_storage_rebind' "$SSD_ALIVE" || die "usb-storage rebind yok"
 grep -q 'SSD_USB_CYCLE_ON_HANG' "$SSD_ALIVE" || die "CYCLE_ON_HANG yok"
 grep -q 'usbcore.quirks=' "$SSD_ALIVE" || die "usbcore NO_LPM quirk kontrol yok"
 grep -q 'os.fsync' "$SSD_ALIVE" || die "probe fsync yok"
-if awk '/^ssd_usb_port_disable_cycle\(\)/,/^ssd_xhci_rebind\(\)/' "$SSD_ALIVE" \
-  | grep -q 'for port_sys in "${ports[@]}"; do'; then
+if grep -q 'for port_sys in "${ports[@]}"; do' < <(awk '/^ssd_usb_port_disable_cycle\(\)/,/^ssd_xhci_rebind\(\)/' "$SSD_ALIVE"); then
   die "port cycle hâlâ tum portlari ayni anda kesiyor"
 fi
 ok "port disable + merdiven + injection guard"
@@ -205,7 +204,7 @@ rmdir "$_lock_tmp"
 ok "soft-reset mkdir lock"
 
 # storage_degraded auto-clear YOK
-if grep -A6 '^storage_degraded()' "$STACK_HEALTH" | grep -q 'clear_storage_degraded'; then
+if grep -q 'clear_storage_degraded' < <(grep -A6 '^storage_degraded()' "$STACK_HEALTH"); then
   die "storage_degraded hâlâ auto-clear yapiyor"
 fi
 ok "storage_degraded no auto-clear"
@@ -216,7 +215,7 @@ grep -q 'STORAGE_DEGRADED_FLAG' "$HOTPLUG" || die "hotplug degraded early-exit g
 ! grep -q 'umount -l' "$HOTPLUG" || die "hotplug kilitsiz umount"
 grep -q 'ssd_ready_for_symlink\|ssd_mount_healthy' "$SYMLINK" || die "symlink stale-mount korumasi yok"
 grep -q 'ssd_under_voltage' "$SSD_HEALTH" || die "ssd-health undervolt helper kullanmiyor"
-if awk '/ssd_under_voltage/,/if storage_degraded/' "$SSD_HEALTH" | grep -q ssd_usb_disable_autosuspend; then
+if grep -q ssd_usb_disable_autosuspend < <(awk '/ssd_under_voltage/,/if storage_degraded/' "$SSD_HEALTH"); then
   die "ssd-health saglikli poll USB sysfs poke"
 fi
 grep -q 'PathChanged=' "$PROJECT_DIR/host/systemd/pi-ssd-watch.path" || die "PathChanged yok"
@@ -280,10 +279,10 @@ for hook in post-deploy-code.sh post-deploy.sh; do
   grep -q 'verify-openbot-fleet.sh' "$PROJECT_DIR/scripts/pi/$hook" || die "$hook missing read-only verification"
 done
 ok "deploy preserves operator-owned agents"
-PANEL_PROTOCOL='' ENABLE_TLS=true LAN_DOMAIN=home PI_STATIC_IP=192.168.1.50 \
-  python3 "$PROJECT_DIR/scripts/lib/panel-links.py" panels_json \
-  | grep -q 'https://gateway.home' \
-  || die "panel-links home URL https olmali (ENABLE_TLS)"
+grep -q 'https://gateway.home' < <(
+  PANEL_PROTOCOL='' ENABLE_TLS=true LAN_DOMAIN=home PI_STATIC_IP=192.168.1.50 \
+    python3 "$PROJECT_DIR/scripts/lib/panel-links.py" panels_json
+) || die "panel-links home URL https olmali (ENABLE_TLS)"
 PANEL_PROTOCOL='' ENABLE_TLS=true LAN_DOMAIN=home PI_STATIC_IP=192.168.1.50 \
   python3 "$PROJECT_DIR/scripts/lib/panel-links.py" self_check \
   || die "panel-links self_check fail"
@@ -306,8 +305,8 @@ _tmp_cmd="$(mktemp)"
 printf '%s\n' 'usb-storage.quirks=152d:0583:u root=PARTUUID=abcd-02 rootfstype=ext4 rootwait console=tty1 rootfstype=ext4 rootwait' >"$_tmp_cmd"
 apply_jmicron_cmdline_file "$_tmp_cmd" "152d:0583:u" >/dev/null
 _got="$(tr -d '\n' <"$_tmp_cmd")"
-echo "$_got" | grep -q 'usbcore.quirks=152d:0583:k' || die "cmdline NO_LPM yok"
-echo "$_got" | grep -q 'usbcore.autosuspend=-1' || die "cmdline autosuspend yok"
+grep -q 'usbcore.quirks=152d:0583:k' <<<"$_got" || die "cmdline NO_LPM yok"
+grep -q 'usbcore.autosuspend=-1' <<<"$_got" || die "cmdline autosuspend yok"
 c_wait="$(echo "$_got" | grep -o 'rootwait' | wc -l | tr -d ' ')"
 [[ "$c_wait" == "1" ]] || die "rootwait dedupe fail: $c_wait"
 [[ ! -e "${_tmp_cmd}.tmp-jmicron" ]] || die "cmdline tmp leftover"
@@ -322,8 +321,8 @@ got="$(normalize_storage_quirk '152d:0583')"
 printf '%s\n' 'root=PARTUUID=abcd-02 rootwait' >"$_tmp_cmd"
 apply_jmicron_cmdline_file "$_tmp_cmd" "152d:0583" >/dev/null
 _got="$(tr -d '\n' <"$_tmp_cmd")"
-echo "$_got" | grep -q 'usb-storage.quirks=152d:0583:u' || die "normalize :u cmdline yok"
-echo "$_got" | grep -q 'usbcore.quirks=152d:0583:k' || die "normalize :k cmdline yok"
+grep -q 'usb-storage.quirks=152d:0583:u' <<<"$_got" || die "normalize :u cmdline yok"
+grep -q 'usbcore.quirks=152d:0583:k' <<<"$_got" || die "normalize :k cmdline yok"
 ssd_usb_port_path_ok "/tmp/evil" && die "port path /tmp kabul"
 ssd_usb_port_path_ok "/sys/class/net/eth0" && die "port path eth0 kabul"
 rm -f "$_tmp_cmd"

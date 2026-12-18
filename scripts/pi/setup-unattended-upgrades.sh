@@ -8,7 +8,7 @@ export LC_ALL=C.UTF-8
 log() { echo "[auto-updates] $*"; }
 run_root() { if [[ "${EUID}" -eq 0 ]]; then "$@"; else sudo "$@"; fi; }
 
-if ! dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null | grep -q 'install ok installed'; then
+if ! grep -q 'install ok installed' < <(dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null); then
   log "installing unattended-upgrades"
   run_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq unattended-upgrades
 fi

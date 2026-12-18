@@ -37,10 +37,10 @@ verify_pi4_boot_archives "$BOOT_SD" || die "SD kernel/initramfs bozuk"
 ok "SD boot archive"
 
 SD_CMD="$(tr -d '\n' < "$BOOT_SD/cmdline.txt")"
-echo "$SD_CMD" | grep -q "root=PARTUUID=${SD_ROOT_PARTUUID}" || die "SD root PARTUUID yanlis (beklenen ${SD_ROOT_PARTUUID})"
-echo "$SD_CMD" | grep -q 'usb-storage.quirks=' || die "quirks yok"
-echo "$SD_CMD" | grep -qE 'rootdelay=[0-9]+' && die "rootdelay hybrid SD root'ta olmamali"
-echo "$SD_CMD" | grep -qE '(^| )resize( |$)' && die "resize hybrid SD root'ta olmamali"
+grep -q "root=PARTUUID=${SD_ROOT_PARTUUID}" <<<"$SD_CMD" || die "SD root PARTUUID yanlis (beklenen ${SD_ROOT_PARTUUID})"
+grep -q 'usb-storage.quirks=' <<<"$SD_CMD" || die "quirks yok"
+grep -qE 'rootdelay=[0-9]+' <<<"$SD_CMD" && die "rootdelay hybrid SD root'ta olmamali"
+grep -qE '(^| )resize( |$)' <<<"$SD_CMD" && die "resize hybrid SD root'ta olmamali"
 ok "SD cmdline hybrid"
 
 [[ -f "$BOOT_SD/ssh" ]] || die "SD ssh yok"
@@ -51,7 +51,7 @@ ok "SD cloud-init SSD setup"
 
 if [[ -n "$PI_SSD_DISK" ]]; then
   info="$(diskutil list "$PI_SSD_DISK" 2>/dev/null || true)"
-  if echo "$info" | grep -qiE 'Linux|bootfs|Windows_FAT_32'; then
+  if grep -qiE 'Linux|bootfs|Windows_FAT_32' <<<"$info"; then
     die "SSD hala Pi OS partition — CONFIRM_WIPE_SSD=yes ile restore-hybrid calistir"
   fi
   ok "SSD bos veya veri diski hazir"

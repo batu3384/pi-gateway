@@ -35,7 +35,7 @@ else:
   else
     pass "Subnet route: ${ROUTES} (admin onayi gerekebilir)"
   fi
-  if tailscale serve status 2>/dev/null | grep -qE "443|https"; then
+  if grep -qE "443|https" < <(tailscale serve status 2>/dev/null); then
     pass "tailscale serve aktif (guvenilir HTTPS)"
   else
     fail "tailscale serve yok — telefon mkcert *.home guvenmez"
@@ -50,19 +50,19 @@ else:
     fi
   fi
   # INPUT tailscale0 :53 — Pi local dig @TS_IP bu yolu dogrulamaz (local delivery).
-  if sudo ufw status 2>/dev/null | grep -F 'pi-gateway tailscale-53' | grep -qi udp; then
+  if grep -qi udp < <(sudo ufw status 2>/dev/null | grep -F 'pi-gateway tailscale-53'); then
     pass "UFW tailscale0 :53/udp (global NS INPUT)"
   else
     fail "UFW tailscale0 :53/udp yok — setup-firewall.sh (TS bagliyken)"
   fi
-  if ss -ulnH 2>/dev/null | grep -qE '(:53 |[.:]53 )'; then
+  if grep -qE '(:53 |[.:]53 )' < <(ss -ulnH 2>/dev/null); then
     pass "host :53/udp dinliyor"
   else
     warn "ss :53/udp yok — AdGuard ayakta mi"
   fi
-  if tailscale debug prefs 2>/dev/null | grep -q '"CorpDNS": false'; then
+  if grep -q '"CorpDNS": false' < <(tailscale debug prefs 2>/dev/null); then
     pass "Pi accept-dns=false"
-  elif tailscale debug prefs 2>/dev/null | grep -q '"CorpDNS": true'; then
+  elif grep -q '"CorpDNS": true' < <(tailscale debug prefs 2>/dev/null); then
     fail "Pi accept-dns=true — MagicDNS Pi resolv kirar"
   else
     warn "Pi accept-dns (CorpDNS) okunamadi"
@@ -75,7 +75,7 @@ else:
 else
   fail "Tailscale bagli degil"
 fi
-if dig +short @"${PI_IP}" "gateway.${LAN_DOMAIN}" A 2>/dev/null | grep -qx "${PI_IP}"; then
+if grep -qx "${PI_IP}" < <(dig +short @"${PI_IP}" "gateway.${LAN_DOMAIN}" A 2>/dev/null); then
   pass "AdGuard rewrite gateway.${LAN_DOMAIN} -> ${PI_IP}"
 else
   warn "gateway.${LAN_DOMAIN} rewrite beklenen ${PI_IP} degil"

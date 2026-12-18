@@ -28,7 +28,7 @@ warn() { echo "[WARN] $*"; }
 test_blocked() {
   local domain="$1" a aaaa
   a="$(dig +time=2 +tries=1 @"${PI_IP}" "$domain" A 2>/dev/null || true)"
-  echo "$a" | grep -Eq '0\.0\.0\.0|127\.0\.0\.0|NXDOMAIN' || return 1
+  grep -Eq '0\.0\.0\.0|127\.0\.0\.0|NXDOMAIN' <<<"$a" || return 1
   aaaa="$(dig +time=2 +tries=1 +short @"${PI_IP}" "$domain" AAAA 2>/dev/null || true)"
   aaaa="${aaaa%%$'\n'*}"
   [[ -z "$aaaa" || "$aaaa" == "::" || "$aaaa" == "::1" ]]
@@ -56,7 +56,7 @@ if grep -qiE 'timed out|no servers could be reached|communications error' <<<"$_
   else
     warn "8.8.4.4 karsilastirma belirsiz"
   fi
-elif dig +short @8.8.8.8 doubleclick.net A 2>/dev/null | grep -qv '0.0.0.0'; then
+elif grep -qv '0.0.0.0' < <(dig +short @8.8.8.8 doubleclick.net A 2>/dev/null); then
   fail "8.8.8.8 :53 acik — dest bos kural yok"
 else
   warn "Google DNS 0.0.0.0 veya bos — beklenmeyen"
@@ -178,7 +178,7 @@ elif ! ip -6 addr show | grep -F "$ULA" >/dev/null; then
   fail "ULA $ULA hostta yok — ensure-ipv6-ula.sh calistir"
 elif dns_positive_a_ok "$ULA"; then
   pass "ULA DNS cevap veriyor ($ULA)"
-  if dig +time=2 +tries=1 @"$ULA" dns.google A 2>/dev/null | grep -Eq '0\.0\.0\.0|127\.0\.0\.0|NXDOMAIN'; then
+  if grep -Eq '0\.0\.0\.0|127\.0\.0\.0|NXDOMAIN' < <(dig +time=2 +tries=1 @"$ULA" dns.google A 2>/dev/null); then
     pass "ULA uzerinden DoH host engelleniyor"
   else
     warn "ULA acik ama dns.google engellenmedi (filtre henuz yenilenmemis olabilir)"

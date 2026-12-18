@@ -55,8 +55,7 @@ fi
 _agh_rewrite_ok() {
   local _ip="${PI_STATIC_IP:-127.0.0.1}"
   local _dom="${LAN_DOMAIN:-home}"
-  timeout 2 dig +tcp +time=1 +tries=1 +short @"$_ip" "gateway.${_dom}" A 2>/dev/null \
-    | grep -qx "$_ip"
+  grep -qx "$_ip" < <(timeout 2 dig +tcp +time=1 +tries=1 +short @"$_ip" "gateway.${_dom}" A 2>/dev/null)
 }
 
 _compose_up_svcs() {
@@ -113,8 +112,7 @@ _wait_agh_rewrite() {
   local _dom="${LAN_DOMAIN:-home}"
   local _i
   for _i in $(seq 1 "${AGH_REWRITE_WAIT_SEC:-60}"); do
-    if timeout 2 dig +tcp +time=1 +tries=1 +short @"$_ip" "gateway.${_dom}" A 2>/dev/null \
-      | grep -qx "$_ip"; then
+    if grep -qx "$_ip" < <(timeout 2 dig +tcp +time=1 +tries=1 +short @"$_ip" "gateway.${_dom}" A 2>/dev/null); then
       return 0
     fi
     sleep 1
@@ -139,7 +137,7 @@ finish_ok() {
     && [[ -f "$SCRIPT_DIR/setup-firewall.sh" ]]; then
     local _cs
     _cs="$(docker network inspect compose_default -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' 2>/dev/null || true)"
-    if [[ -n "$_cs" ]] && ! sudo -n ufw status 2>/dev/null | grep -Fq "$_cs"; then
+    if [[ -n "$_cs" ]] && ! grep -Fq "$_cs" < <(sudo -n ufw status 2>/dev/null); then
       echo "[recover-compose] compose_default subnet degisti ($_cs) — UFW guncelleniyor" >&2
       REMOTE_DIR="$REMOTE_DIR" bash "$SCRIPT_DIR/setup-firewall.sh" >/dev/null 2>&1 || true
     fi
@@ -189,7 +187,7 @@ if (( ${#down_svc[@]} == 0 )); then
   finish_ok
 fi
 echo "[recover-compose] son care force-recreate: ${down_svc[*]}" >&2
-if printf '%s\n' "${down_svc[@]}" | grep -qx adguard; then
+if grep -qx adguard < <(printf '%s\n' "${down_svc[@]}"); then
   dns_fallback stop --force
   _dns_force_stopped=1
 fi

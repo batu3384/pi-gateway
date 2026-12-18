@@ -64,7 +64,7 @@ find_by_size() {
   local min_gb="$1" max_gb="$2" disk gb
   while read -r disk; do
     [[ -z "$disk" ]] && continue
-    diskutil info "$disk" 2>/dev/null | grep -q "Internal" && continue
+    grep -q "Internal" < <(diskutil info "$disk" 2>/dev/null) && continue
     gb="$(disk_size_gb "$disk")"
     [[ -n "$gb" ]] || continue
     if [[ "$gb" -ge "$min_gb" && "$gb" -le "$max_gb" ]]; then
@@ -80,9 +80,9 @@ pick_disk() {
   if [[ -n "$forced" ]]; then
     [[ -b "$forced" ]] || die "$label disk yok: $forced"
     info="$(diskutil info "$forced" 2>/dev/null)" || die "$label diskutil info basarisiz: $forced"
-    echo "$info" | grep -qE '^   Whole: +Yes$' || die "$label whole disk degil: $forced"
-    echo "$info" | grep -qE '^   Device Location: +External$' || die "$label external disk degil: $forced"
-    echo "$info" | grep -qE '^   Media Read-Only: +No$' || die "$label disk salt-okunur: $forced"
+    grep -qE '^   Whole: +Yes$' <<<"$info" || die "$label whole disk degil: $forced"
+    grep -qE '^   Device Location: +External$' <<<"$info" || die "$label external disk degil: $forced"
+    grep -qE '^   Media Read-Only: +No$' <<<"$info" || die "$label disk salt-okunur: $forced"
     gb="$(disk_size_gb "$forced")"
     [[ -n "$gb" && "$gb" -ge "$min_gb" && "$gb" -le "$max_gb" ]] || \
       die "$label boyutu gecersiz: ${gb:-?}GB"
@@ -148,11 +148,11 @@ fi
 
 # Quirks / rootdelay (SD zorunlu — kernel SD'den)
 SD_CMD="$(tr -d '\n' < "$BOOT_SD/cmdline.txt")"
-echo "$SD_CMD" | grep -q 'usb-storage.quirks=' || die "SD cmdline quirks yok"
-echo "$SD_CMD" | grep -qE 'rootdelay=[0-9]+' || die "SD cmdline rootdelay yok"
+grep -q 'usb-storage.quirks=' <<<"$SD_CMD" || die "SD cmdline quirks yok"
+grep -qE 'rootdelay=[0-9]+' <<<"$SD_CMD" || die "SD cmdline rootdelay yok"
 ok "SD quirks + rootdelay"
 
-echo "$SD_CMD" | grep -qE '(^| )resize( |$)' || die "SD cmdline resize yok — partition genislemez"
+grep -qE '(^| )resize( |$)' <<<"$SD_CMD" || die "SD cmdline resize yok — partition genislemez"
 
 # SD boot = firmware kaynagi; cloud-init dosyalari SD'de olmali
 [[ -f "$BOOT_SD/ssh" ]] || die "SD bootfs ssh dosyasi yok (cloud-init SD'den okunur)"
@@ -165,7 +165,7 @@ done
 ok "SD/SSD cloud-init ayni"
 
 SSD_CMD="$(tr -d '\n' < "$BOOT_SSD/cmdline.txt")"
-echo "$SSD_CMD" | grep -q 'usb-storage.quirks=' || log "WARN: SSD cmdline quirks yok"
+grep -q 'usb-storage.quirks=' <<<"$SSD_CMD" || log "WARN: SSD cmdline quirks yok"
 
 # cloud-init kullanici
 if [[ -f "$BOOT_SSD/user-data" ]]; then

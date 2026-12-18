@@ -75,7 +75,7 @@ run_smart() {
 }
 
 smart_health_passed() {
-  printf '%s\n' "$1" | grep -qiE 'SMART overall-health self-assessment test result:[[:space:]]*(PASSED|OK)|SMART Health Status:[[:space:]]*OK'
+  grep -qiE 'SMART overall-health self-assessment test result:[[:space:]]*(PASSED|OK)|SMART Health Status:[[:space:]]*OK' <<<"$1"
 }
 
 if [[ -n "${SSD_SMART_DEVICE_TYPE:-}" ]]; then

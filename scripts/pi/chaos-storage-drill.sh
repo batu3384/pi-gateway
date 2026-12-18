@@ -38,7 +38,7 @@ live_drill() {
     die "core-dns compose basarisiz"
   fi
   command -v dig >/dev/null 2>&1 \
-    && dig +time=3 +tries=2 "@${IP}" cloudflare.com A +short | grep -qE '^[0-9.]+$' \
+    && grep -qE '^[0-9.]+$' < <(dig +time=3 +tries=2 "@${IP}" cloudflare.com A +short) \
     || die "DNS cevap vermiyor (degraded sonrasi)"
 
   log "live: degraded temizle + full recover"

@@ -12,9 +12,9 @@ PI_SD_DISK="${PI_SD_DISK:-}"
 [[ "$(uname)" == "Darwin" ]] || { echo "Sadece macOS" >&2; exit 1; }
 
 [[ "$PI_SD_DISK" =~ ^/dev/disk[0-9]+$ ]] || { echo "whole disk yolu bekleniyor: $PI_SD_DISK" >&2; exit 1; }
-diskutil info "$PI_SD_DISK" 2>/dev/null | grep -qE '^   Whole: +Yes$' || { echo "whole disk degil: $PI_SD_DISK" >&2; exit 1; }
-diskutil info "$PI_SD_DISK" 2>/dev/null | grep -qE '^   Device Location: +External$' || { echo "external SD degil: $PI_SD_DISK" >&2; exit 1; }
-diskutil info "$PI_SD_DISK" 2>/dev/null | grep -qE '^   Media Read-Only: +No$' || { echo "SD salt-okunur: $PI_SD_DISK" >&2; exit 1; }
+grep -qE '^   Whole: +Yes$' < <(diskutil info "$PI_SD_DISK" 2>/dev/null) || { echo "whole disk degil: $PI_SD_DISK" >&2; exit 1; }
+grep -qE '^   Device Location: +External$' < <(diskutil info "$PI_SD_DISK" 2>/dev/null) || { echo "external SD degil: $PI_SD_DISK" >&2; exit 1; }
+grep -qE '^   Media Read-Only: +No$' < <(diskutil info "$PI_SD_DISK" 2>/dev/null) || { echo "SD salt-okunur: $PI_SD_DISK" >&2; exit 1; }
 part="${PI_SD_DISK}s1"
 diskutil mount "$part" >/dev/null 2>&1 || true
 mp="$(diskutil info "$part" 2>/dev/null | awk -F': *' '/Mount Point/ {print $2; exit}')"

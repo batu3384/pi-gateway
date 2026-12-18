@@ -40,8 +40,8 @@ validate_disk() {
   local label="$1" disk="$2" min_gb="$3" max_gb="$4" info gb
   [[ "$disk" =~ ^/dev/disk[0-9]+$ ]] || die "$label: whole disk gerekli: $disk"
   info="$(diskutil info "$disk" 2>/dev/null)" || die "$label diskutil fail: $disk"
-  echo "$info" | grep -qE '^   Whole: +Yes$' || die "$label whole disk degil"
-  echo "$info" | grep -qE '^   Device Location: +External$' || die "$label external degil"
+  grep -qE '^   Whole: +Yes$' <<<"$info" || die "$label whole disk degil"
+  grep -qE '^   Device Location: +External$' <<<"$info" || die "$label external degil"
   gb="$(echo "$info" | awk -F': *' '/Disk Size/ {print $2}' | grep -oE '[0-9]+' | head -1)"
   [[ -n "$gb" && "$gb" -ge "$min_gb" && "$gb" -le "$max_gb" ]] || die "$label boyut gecersiz: ${gb:-?}GB"
 }
