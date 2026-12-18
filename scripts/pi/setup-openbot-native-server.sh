@@ -42,6 +42,9 @@ MemoryHigh=2300M
 MemoryMax=2600M
 MemorySwapMax=768M
 OOMScoreAdjust=300
+Environment=TMPDIR=/mnt/ssd/openbot-native/tmp
+Environment=TMP=/mnt/ssd/openbot-native/tmp
+Environment=TEMP=/mnt/ssd/openbot-native/tmp
 EOF
 fi
 unset _mem_src

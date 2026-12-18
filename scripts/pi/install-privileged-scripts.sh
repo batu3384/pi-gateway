@@ -320,6 +320,11 @@ if [[ "$(systemctl show -p LoadState --value openbot.service 2>/dev/null)" == "l
   unset _stall_src _stall_dst
   _mem_src="${REMOTE_DIR}/host/systemd/openbot.service.d/pi-gateway.conf"
   _mem_dst=/etc/systemd/system/openbot.service.d/pi-gateway.conf
+  _ob_root="${OPENBOT_DATA_ROOT:-/mnt/ssd/openbot-native}"
+  if [[ -d "$_ob_root" ]]; then
+    run_root install -d -o "$_pi_state_user" -g "$_pi_state_user" -m 0700 "${_ob_root}/tmp"
+  fi
+  unset _ob_root
   _mem_changed=0
   if [[ -f "$_mem_src" ]] && ! run_root cmp -s "$_mem_src" "$_mem_dst" 2>/dev/null; then
     run_root install -o root -g root -m 644 -D "$_mem_src" "$_mem_dst"

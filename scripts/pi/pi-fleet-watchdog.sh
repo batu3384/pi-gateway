@@ -95,6 +95,20 @@ check telemetry "OpenBot ölçümleri eksik" "$observer"
 oom_recent="$(journalctl -k --since '10 minutes ago' --no-pager 2>/dev/null | grep -ciE 'out of memory|oom-killer|killed process' || true)"
 check oom "Bellek yetersizliği (OOM)" "$( [[ "${oom_recent:-0}" -gt 0 ]] && echo "Son 10 dakikada ${oom_recent} OOM olayı")"
 
+tmpfs_detail=""
+tmp_pct="$(df -P /tmp 2>/dev/null | awk 'NR==2{gsub(/%/,"",$5); print $5}')"
+[[ "$tmp_pct" =~ ^[0-9]+$ ]] || tmp_pct=0
+if (( tmp_pct >= 75 )); then
+  tmpfs_detail="/tmp tmpfs %${tmp_pct} dolu"
+fi
+agents_shmem="$(awk '/^shmem /{print $2}' /sys/fs/cgroup/system.slice/openbot.service/agents/memory.stat 2>/dev/null || echo 0)"
+[[ "$agents_shmem" =~ ^[0-9]+$ ]] || agents_shmem=0
+if (( agents_shmem >= 536870912 )); then
+  shmem_mib=$(( agents_shmem / 1048576 ))
+  tmpfs_detail="${tmpfs_detail:+${tmpfs_detail}; }openbot agents shmem ${shmem_mib} MiB"
+fi
+check tmpfs "OpenBot /tmp (RAM) şişmesi" "$tmpfs_detail"
+
 # Keep a failed schedule visible until a later scheduled success, not just for 20 minutes.
 failed_routines=""
 if [[ -f "$OB_DB" ]] && failed_routines="$(python3 - "$OB_DB" <<'PY' 2>/dev/null

@@ -109,7 +109,15 @@ class OpenBotRendererGuardTests(unittest.TestCase):
         dropin = (ROOT / "host/systemd/openbot.service.d/pi-gateway.conf").read_text(encoding="utf-8")
         setup = (ROOT / "scripts/pi/setup-openbot-native-server.sh").read_text(encoding="utf-8")
         sysctl = (ROOT / "host/sysctl/99-pi-gateway.conf").read_text(encoding="utf-8")
-        for line in ("MemoryHigh=2300M", "MemoryMax=2600M", "MemorySwapMax=768M", "OOMScoreAdjust=300"):
+        for line in (
+            "MemoryHigh=2300M",
+            "MemoryMax=2600M",
+            "MemorySwapMax=768M",
+            "OOMScoreAdjust=300",
+            "Environment=TMPDIR=/mnt/ssd/openbot-native/tmp",
+            "Environment=TMP=/mnt/ssd/openbot-native/tmp",
+            "Environment=TEMP=/mnt/ssd/openbot-native/tmp",
+        ):
             self.assertIn(line, dropin)
             self.assertIn(line, setup)
         self.assertIn("vm.swappiness = 60", sysctl)
