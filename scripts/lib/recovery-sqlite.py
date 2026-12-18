@@ -108,15 +108,18 @@ def main():
         if args.action == "stage":
             target = args.stage / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            deadline = time.monotonic() + 60
+            timeout_sec = max(30, int(os.environ.get("SQLITE_BACKUP_TIMEOUT_SEC", "180")))
+            deadline = time.monotonic() + timeout_sec
 
-            def check_deadline(_status, _remaining, _total):
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("SQLite backup deadline exceeded")
+            def check_deadline(_status, _remaining, _total, rel=relative, limit=deadline):
+                if time.monotonic() >= limit:
+                    raise TimeoutError(f"SQLite backup deadline exceeded: {rel}")
 
             with closing(read(source)) as src, closing(sqlite3.connect(target)) as dst:
-                src.backup(dst, pages=256, progress=check_deadline)
+                dst.execute("PRAGMA synchronous=OFF")
+                src.backup(dst, pages=1024, sleep=0.05, progress=check_deadline)
                 dst.execute("PRAGMA journal_mode=DELETE")
+                dst.execute("PRAGMA synchronous=FULL")
         else:
             target = source
         verify(target, expected)
