@@ -38,7 +38,9 @@ end = "# END DIRECT IP PANELS"
 upstream = pi_ip or ts_ip
 def is_tailscale_ip(ip: str) -> bool:
     return ip.startswith("100.")
-def path_proxy(prefix: str, backend: str) -> str:
+def path_proxy(prefix: str, backend: str, enabled: bool = True) -> str:
+    if not enabled:
+        return f"\thandle /{prefix}* {{\n\t\trespond 404\n\t}}"
     # strip prefix; rewrite root-relative Location. Absolute https://… redirects
     # may still escape /p/ — apps that emit absolute URLs need app-level root_url.
     return f"""\thandle /{prefix}* {{
@@ -56,13 +58,13 @@ def panel_block(ip: str, with_auth: bool, auth: str) -> str:
         f"{site_addr} {{",
         "\timport security_headers",
         auth_line,
-        path_proxy("p/status", "gatus:8080"),
-        path_proxy("p/logs", "dozzle:8080"),
+        path_proxy("p/status", "gatus:8080", (os.getenv("ENABLE_GATUS") or "true") == "true"),
+        path_proxy("p/logs", "dozzle:8080", os.getenv("ENABLE_DOZZLE") == "true"),
         path_proxy("p/dns", f"{upstream}:{agh_port}"),
     ]
     parts.extend([
-        path_proxy("p/devices", f"{nax_host}:{nax_port}"),
-        path_proxy("p/grafana", "grafana:3000"),
+        path_proxy("p/devices", f"{nax_host}:{nax_port}", (os.getenv("ENABLE_NETALERTX") or "true") == "true"),
+        path_proxy("p/grafana", "grafana:3000", os.getenv("ENABLE_GRAFANA") == "true"),
         "\thandle {",
         "\t\treverse_proxy glance:8080",
         "\t}",

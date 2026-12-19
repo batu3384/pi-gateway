@@ -30,6 +30,20 @@ class CaddyPrometheusProbesTest(unittest.TestCase):
     def test_missing_account_preserves_config(self):
         self.assertEqual(POLICY["add_probe_policy"](self.config, self.account), self.config)
 
+    def test_disabled_sites_skip_only_their_own_probe_policy(self):
+        self.account.write_text("$2a$14$" + "X" * 53)
+        self.account.chmod(0o600)
+        config = POLICY["filter_panel_sites"](self.config, "home", {})
+        result = POLICY["add_probe_policy"](config, self.account)
+        self.assertEqual(result.count("prometheus $"), 3)
+        self.assertNotIn("dozzle:8080", result)
+        self.assertNotIn("grafana:3000", result)
+        self.assertIn("host status.home", result)
+        with self.assertRaises(ValueError):
+            POLICY["add_probe_policy"](config.replace("status.home", "wrong.home"), self.account)
+        with self.assertRaises(ValueError):
+            POLICY["add_probe_policy"](self.config + "\n# Disabled panel: logs.home\n", self.account)
+
     def test_only_exact_https_routes_receive_the_account(self):
         self.account.write_text("$2a$14$" + "X" * 53)
         self.account.chmod(0o600)

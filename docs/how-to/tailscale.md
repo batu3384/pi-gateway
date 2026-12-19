@@ -2,7 +2,7 @@
 
 ## Two jobs (same app)
 
-1. **Panels** — `http://100.x/p/…` (alert links). MagicDNS not required.
+1. **Panels** — use the HTTPS hostname from `tailscale serve status`.
 2. **DNS filter away from home** — Tailscale tunnel to Pi AdGuard `:53`. Without this, cellular DNS is the ISP; ads return.
 
 Pi itself: `--accept-dns=false` (MagicDNS would break Pi `resolv.conf`). Clients: Use Tailscale DNS **on**.
@@ -73,7 +73,16 @@ make test-remote
 REMOTE_DIR=~/pi-gateway bash scripts/pi/diagnose-remote-access.sh
 ```
 
-**Security:** Caddy serves `100.x:80/443` (path `/p/`); with `TS_PANEL_DIRECT_PORTS=true` (default **false**) `100.x:PORT` is DNATed to the panels. Panel TCP ports are open on UFW `tailscale0` and in the ACL `tag:pi-gateway:3001,3030,3040,8080,9999,20211` for `group:owners` only. `:53` is AdGuard DNS, not an admin UI. The ACL is the only authentication for the `100.x` Caddy block (no basic auth there).
+**Serve routes:** `/` is Glance, `/panel/` is Spider, `/p/dns/` is AdGuard and
+`/p/devices/` is NetAlertX. Vaultwarden uses `:8443`. `/p/status/` redirects to
+`:8444` so Gatus can load its root-relative scripts and stylesheets. Grafana
+(`:8445`) and Dozzle (`:8446`) are off by default. Check the ACL, UFW and real
+assets from an owner device after enabling a panel. Pi-local probes alone do
+not verify access from another tailnet device.
+
+**Security:** Keep `TS_PANEL_DIRECT_PORTS=false` unless direct HTTP ports are
+explicitly needed. Serve uses HTTPS and forwards to loopback; direct DNAT
+ports bypass Caddy authentication. `:53` is AdGuard DNS, not an admin UI.
 
 **Auth tradeoff:** `http://100.x.x.x` Caddy block has **no basic_auth** (in-app browsers cannot do Basic Auth). LAN `192.x` keeps basic_auth. Anyone on your tailnet who can reach the Pi can open panels without a password — **ACL is the only gate**. Direct ports and Serve stay disabled until the ACL has been published (verified marker). Do not invite untrusted devices.
 

@@ -112,7 +112,10 @@ modem password after the first successful check.
 | `SYNC_SERVICE_PASSWORDS` | `true` | Re-sync the GUI passwords after deploy |
 | `ENABLE_GATUS` / `GATUS_PORT` | `true` / `3001` | Status and SLO page (`status.home`) |
 | `GATUS_PUSH_TOKEN_STORAGE` / `_OFFSITE` / `_DRILL` | generated | Created by `make secrets` |
-| `ENABLE_MONITORING` | `true` | VictoriaMetrics + Grafana + node-exporter (`grafana.home`) |
+| `ENABLE_MONITORING` | `true` | VictoriaMetrics + node-exporter |
+| `ENABLE_GRAFANA` | `false` | Optional charts (`grafana.home`); disabling does not delete dashboard data |
+| `ENABLE_DOZZLE` | `false` | Optional live logs (`logs.home`) and Docker socket proxy |
+| `GATUS_TS_PORT` / `GRAFANA_TS_PORT` / `DOZZLE_TS_PORT` | `8444` / `8445` / `8446` | Tailscale Serve HTTPS ports for enabled panels, not raw admin ports |
 | `ENABLE_CANARY_COMPOSE_UPDATE` | `true` | Deploy brings DNS up first, waits, then edge and apps. Keep it on in this home (Unbound recreate + WAN `:53` drop). |
 | `CANARY_DNS_WAIT_SEC` | `10` | Extra wait after `wait_dns_core` |
 | `UFW_ADMIN_EXPOSURE` | `caddy-only` | `caddy-only` (panels only through `*.home` / Tailscale) or `full` |

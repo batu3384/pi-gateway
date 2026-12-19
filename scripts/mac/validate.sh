@@ -129,10 +129,12 @@ for f in \
   "$PROJECT_DIR/config/adguard/user-rules.txt" \
   "$PROJECT_DIR/config/adguard/filter-lists.json" \
   "$PROJECT_DIR/config/glance/glance.yml" \
-  "$PROJECT_DIR/config/gatus/config.yaml" \
   "$PROJECT_DIR/config/unbound/unbound.conf"; do
   [[ -f "$f" ]] || die "Missing rendered file: $f"
 done
+if [[ "${ENABLE_GATUS:-true}" == "true" ]]; then
+  [[ -s "$PROJECT_DIR/config/gatus/config.yaml" ]] || die "Missing rendered Gatus config"
+fi
 grep -q '__FILTER_LISTS_YAML__' "$PROJECT_DIR/config/adguard/AdGuardHome.yaml.template" \
   || die "AdGuard template __FILTER_LISTS_YAML__ marker yok"
 grep -q '__FILTER_LISTS_YAML__' "$PROJECT_DIR/config/adguard/AdGuardHome.yaml" \

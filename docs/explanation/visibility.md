@@ -9,19 +9,23 @@ How the current state and the history of the gateway are shown, at a glance and 
 | Glance widget | https://gateway.home | `state.json`: SSD, DNS latency, backup, restore drill |
 | Gatus | https://status.home | Service health, DNS probes (AdGuard and Unbound), SLO push heartbeats |
 | VictoriaMetrics | `127.0.0.1:9090` (loopback) | Lightweight PromQL store (128 MB memory cap) |
-| Grafana | https://grafana.home | DNS availability (24 h / 30 d SLI), CPU, disk, DNS latency, AdGuard, backup and SLO panels |
-| Dozzle | https://logs.home | Live container logs (through `docker-socket-proxy`) |
+| Grafana (optional) | https://grafana.home | DNS availability (24 h / 30 d SLI), CPU, disk, DNS latency, AdGuard, backup and SLO panels |
+| Dozzle (optional) | https://logs.home | Live container logs (through `docker-socket-proxy`) |
 
 ## Enable or disable
 
 ```bash
 # .env
-ENABLE_MONITORING=true   # default: victoriametrics + grafana + node-exporter
+ENABLE_MONITORING=true   # VictoriaMetrics + node-exporter
+ENABLE_GRAFANA=false     # optional chart UI
+ENABLE_DOZZLE=false      # optional live logs + Docker socket proxy
 GRAFANA_ADMIN_PASSWORD=  # empty -> AGH_ADMIN_PASSWORD with UNIFIED_LOGIN
-make deploy              # first install of the monitoring profile (later changes: make deploy-code)
+make deploy              # apply Compose profile changes
 ```
 
-`ENABLE_MONITORING=false` turns the monitoring profile off to save RAM.
+Disabling Grafana leaves metrics collection and existing dashboard data intact.
+Log Digest and Network Intelligence run from the gateway jobs, without separate
+long-running containers. Run `make test-remote` after changing profiles.
 
 ## Grafana
 

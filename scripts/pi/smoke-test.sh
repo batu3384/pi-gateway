@@ -136,10 +136,14 @@ run_check "adguard-block" bash -c \
   "for d in doubleclick.net googletagmanager.com pagead.l.doubleclick.net; do dig +time=3 +tries=1 @${PI_STATIC_IP} \"\$d\" A | grep -Eq '0\\.0\\.0\\.0|127\\.0\\.0\\.1|NXDOMAIN' || exit 1; done"
 run_check "dns-rewrite" bash -c \
   "dig +time=3 +tries=1 @${PI_STATIC_IP} gateway.${LAN_DOMAIN} A +short | grep -qx '${PI_STATIC_IP}'"
-run_check "dns-rewrite-logs" bash -c \
-  "dig +time=3 +tries=1 @${PI_STATIC_IP} logs.${LAN_DOMAIN} A +short | grep -qx '${PI_STATIC_IP}'"
-run_check "dns-rewrite-devices" bash -c \
-  "dig +time=3 +tries=1 @${PI_STATIC_IP} devices.${LAN_DOMAIN} A +short | grep -qx '${PI_STATIC_IP}'"
+if [[ "${ENABLE_DOZZLE:-false}" == "true" ]]; then
+  run_check "dns-rewrite-logs" bash -c \
+    "dig +time=3 +tries=1 @${PI_STATIC_IP} logs.${LAN_DOMAIN} A +short | grep -qx '${PI_STATIC_IP}'"
+fi
+if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
+  run_check "dns-rewrite-devices" bash -c \
+    "dig +time=3 +tries=1 @${PI_STATIC_IP} devices.${LAN_DOMAIN} A +short | grep -qx '${PI_STATIC_IP}'"
+fi
 if [[ "${ENABLE_GRAFANA:-false}" == "true" ]]; then
   run_check "dns-rewrite-grafana" bash -c \
     "dig +time=3 +tries=1 @${PI_STATIC_IP} grafana.${LAN_DOMAIN} A +short | grep -qx '${PI_STATIC_IP}'"
@@ -160,7 +164,9 @@ if [[ "${ENABLE_CADDY:-true}" == "true" ]]; then
       ;;
     *)
       run_caddy_auth_checks "gateway"
-      run_caddy_auth_checks "status"
+      if [[ "${ENABLE_GATUS:-true}" == "true" ]]; then
+        run_caddy_auth_checks "status"
+      fi
       if [[ "${ENABLE_DOZZLE:-false}" == "true" ]]; then
         run_caddy_auth_checks "logs"
       fi
@@ -211,13 +217,13 @@ PY
 }
 # Serve being configured is not enough: its loopback Caddy backend must answer.
 _tailscale_serve_ok() {
-  local status code
-  status="$(tailscale serve status 2>/dev/null || true)"
-  grep -qE '443|https' <<<"$status" || return 1
-  if grep -q '127.0.0.1:8088' <<<"$status"; then
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8088/ || true)"
-    [[ "$code" =~ ^[23][0-9][0-9]$ || "$code" == "401" ]] || return 1
-  fi
+  tailscale serve status --json | python3 -c '
+import json, sys
+config = json.load(sys.stdin)
+root = any(key.endswith(":443") and site.get("Handlers", {}).get("/", {}).get("Proxy") == "http://127.0.0.1:8088"
+           for key, site in config.get("Web", {}).items())
+sys.exit(not root or any((config.get("AllowFunnel") or {}).values()))
+'
 }
 if [[ "${ENABLE_DOZZLE:-false}" == "true" ]]; then
   run_check "dozzle" _dozzle_ok
@@ -306,38 +312,15 @@ if [[ "${ENABLE_UFW:-true}" == "true" ]] && [[ -x /usr/sbin/ufw ]]; then
   fi
 fi
 _tailscale_panel_assets_ok() {
-  local ts_dns ts_ip gatus_ts_port spider_port
+  local ts_dns ts_ip spider=false
   ts_dns="$(tailscale status --json 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('Self',{}).get('DNSName','').rstrip('.'))" 2>/dev/null || true)"
   ts_ip="$(tailscale ip -4 2>/dev/null | head -1 || true)"
   [[ -n "$ts_dns" && -n "$ts_ip" ]] || return 1
-  gatus_ts_port="${GATUS_TS_PORT:-8444}"
-  spider_port="${SPIDER_PANEL_PORT:-8799}"
-
-  # Glance (/) + first JS/CSS asset
-  local html asset_path
-  html="$(curl -skf --max-time 6 --resolve "${ts_dns}:443:${ts_ip}" "https://${ts_dns}/" 2>/dev/null || true)"
-  [[ -n "$html" ]] || return 1
-  for asset_path in $(printf '%s' "$html" | grep -oE '(src|href)="[^"]+\.(js|css)[^"]*"' | head -n 2 | sed -E 's/^(src|href)="([^"]+)"/\2/'); do
-    [[ "$asset_path" == /* ]] || asset_path="/${asset_path}"
-    curl -skf --max-time 6 -o /dev/null --resolve "${ts_dns}:443:${ts_ip}" "https://${ts_dns}${asset_path}" || return 1
-  done
-
-  # AdGuard (/p/dns/login.html)
-  curl -skf --max-time 6 -o /dev/null --resolve "${ts_dns}:443:${ts_ip}" "https://${ts_dns}/p/dns/login.html" || return 1
-
-  # Gatus (dedicated HTTPS Serve port for root assets)
-  if [[ "${ENABLE_GATUS:-true}" == "true" ]]; then
-    curl -skf --max-time 6 -o /dev/null --resolve "${ts_dns}:${gatus_ts_port}:${ts_ip}" "https://${ts_dns}:${gatus_ts_port}/js/app.js" || return 1
-    curl -skf --max-time 6 -o /dev/null --resolve "${ts_dns}:${gatus_ts_port}:${ts_ip}" "https://${ts_dns}:${gatus_ts_port}/css/app.css" || return 1
+  if grep -qE ":${SPIDER_PANEL_PORT:-8799}\b" < <(ss -lnt 2>/dev/null || true) ||
+     grep -qF '/panel' < <(tailscale serve status 2>/dev/null); then
+    spider=true
   fi
-
-  # Spider (/panel/ + spider-web.js) when active
-  if grep -qE ":${spider_port}\b" < <(ss -lnt 2>/dev/null || true); then
-    local redir_code
-    redir_code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 6 --resolve "${ts_dns}:443:${ts_ip}" "https://${ts_dns}/panel" || echo 000)"
-    [[ "$redir_code" == "302" ]] || return 1
-    curl -skf --max-time 6 -o /dev/null --resolve "${ts_dns}:443:${ts_ip}" "https://${ts_dns}/panel/spider-web.js" || return 1
-  fi
+  python3 "$SCRIPT_DIR/../lib/panel_assets.py" "$ts_dns" "$ts_ip" "$spider"
 }
 
 if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then

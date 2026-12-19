@@ -73,16 +73,16 @@ password in `.env`.
 |-----|---------|------------|-----------|
 | https://gateway.home (`panel.home`) | Glance + gateway widget | yes | — |
 | https://status.home | Gatus (status, SLO) | yes | — |
-| https://logs.home | Dozzle | yes | same |
+| https://logs.home | Dozzle (`ENABLE_DOZZLE=true`) | yes | same |
 | https://dns.home | AdGuard Home | yes | same |
-| https://grafana.home | Grafana | yes | same |
+| https://grafana.home | Grafana (`ENABLE_GRAFANA=true`) | yes | same |
 | https://devices.home | NetAlertX | no (API loop) | same |
 
 The Glance "Gateway Durumu" widget reads `state.json` (SSD, DNS latency, backup and
 drill metrics). Panel structure: [Visibility](../explanation/visibility.md).
 
-Remote access: with Tailscale connected, panels are at `http://100.x/p/…` (MagicDNS not
-required). Ad filtering away from home needs Tailscale DNS
+Remote access: use the tailnet-only HTTPS URL from `tailscale serve status`.
+`/p/status/` redirects to Gatus on `:8444` by default. Ad filtering away from home needs Tailscale DNS
 ([Tailscale](tailscale.md)). On the Pi, Tailscale Serve forwards to Caddy's loopback
 listener `127.0.0.1:8088` (no basic auth there; LAN `:80/:443` keep basic auth).
 

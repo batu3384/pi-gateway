@@ -61,10 +61,10 @@ path = Path(caddyfile)
 text = path.read_text()
 start = f"# BEGIN TAILSCALE PANEL {ts_dns}"
 end = f"# END TAILSCALE PANEL {ts_dns}"
-gatus_on = os.environ.get("ENABLE_GATUS", "true").lower() == "true"
-dozzle_on = os.environ.get("ENABLE_DOZZLE", "false").lower() == "true"
-nax_on = os.environ.get("ENABLE_NETALERTX", "true").lower() == "true"
-graf_on = os.environ.get("ENABLE_GRAFANA", "false").lower() == "true"
+gatus_on = os.environ["ENABLE_GATUS"] == "true"
+dozzle_on = os.environ["ENABLE_DOZZLE"] == "true"
+nax_on = os.environ["ENABLE_NETALERTX"] == "true"
+graf_on = os.environ["ENABLE_GRAFANA"] == "true"
 gatus_ts_port = os.environ.get("GATUS_TS_PORT", "8444")
 graf_ts_port = os.environ.get("GRAFANA_TS_PORT", "8445")
 doz_ts_port = os.environ.get("DOZZLE_TS_PORT", "8446")
@@ -134,16 +134,9 @@ serve_target="http://127.0.0.1:8088"
 prev_serve="$(tailscale serve status 2>/dev/null || true)"
 log "tailscale serve -> ${serve_target} (Caddy http://MagicDNS, TLS=Serve)"
 if ! sudo tailscale serve --bg "$serve_target" 2>&1; then
-  # --bg overwrite fail ederse reset+retry; basarisizsa onceki config kaybolmasin diye uyari
-  sudo tailscale serve reset 2>/dev/null || true
-  if ! sudo tailscale serve --bg "$serve_target" 2>&1; then
-    log "HATA: Tailscale Serve baslatilamadi"
-    if [[ -n "$prev_serve" && "$prev_serve" != *"No serve"* ]]; then
-      log "WARN: onceki Serve config reset edilmis olabilir — elle: sudo tailscale serve --bg '${serve_target}'"
-    fi
-    log "Ac: https://login.tailscale.com/f/serve?node=$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get(\"Self\",{}).get(\"ID\",\"\"))' 2>/dev/null || echo '')"
-    exit 0
-  fi
+  # A global reset would also remove the Spider and Vaultwarden handlers.
+  log "HATA: Tailscale Serve baslatilamadi; mevcut yonlendirmeler sifirlanmadi"
+  exit 1
 fi
 # Smoke via Tailscale IP (MagicDNS may not resolve on Pi itself)
 ts_ip="$(tailscale ip -4 2>/dev/null | head -1 || true)"
@@ -190,4 +183,3 @@ serve_port_toggle "${ENABLE_GATUS:-true}" "Gatus" "${GATUS_TS_PORT}" "${GATUS_PO
 serve_port_toggle "${ENABLE_GRAFANA:-false}" "Grafana" "${GRAFANA_TS_PORT}" "${GRAFANA_PORT}" "/api/health"
 serve_port_toggle "${ENABLE_DOZZLE:-false}" "Dozzle" "${DOZZLE_TS_PORT}" "${DOZZLE_PORT}" "/"
 log "Tamamlandi — uzaktan: https://${TS_DNS}/"
-log "Paneller: /p/dns /p/status /p/logs /p/devices /p/grafana /panel/"

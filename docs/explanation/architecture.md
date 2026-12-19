@@ -82,7 +82,7 @@ every device.
   stale one is `UNKNOWN`. The modem's `.1` secondary and positive IPv6 RDNSS lifetimes
   stay `WARN`.
 - **Availability:** Gatus sends real DNS queries to AdGuard (local rewrite and recursive)
-  and Unbound every minute; Grafana charts the 24 h / 30 d SLI against the 99.9 % SLO.
+  and Unbound every minute; optional Grafana charts the 24 h / 30 d SLI against the 99.9 % SLO.
 - **Observability:** `netalert_db_readable` separates an unreadable NetAlertX database
   from zero online devices. The video probe uses the recent query window; ICMP RTT is
   not treated as HTTPS/video evidence.
@@ -94,11 +94,11 @@ every device.
 | DNS filter | AdGuard Home | Ad/tracker blocking, local `*.home` rewrites |
 | DNS resolver | Unbound | DoT forward to Cloudflare malware-blocking (`1.1.1.2` / `1.0.0.2` `:853`); not recursive. DNSSEC validator (AD flag; `dnssec-failed.org` → SERVFAIL) |
 | DNS fallback | `dns-dot-proxy.py` (systemd, dynamic user) | Host `:53` when AdGuard/Docker is down: DoT with session reuse and a TTL cache |
-| Proxy | Caddy | `gateway`, `dns`, `status`, `grafana`, `logs`, `devices` `.home`; Tailscale vhost only on `127.0.0.1:8088` |
+| Proxy | Caddy | `gateway`, `dns` and enabled panel sites under `.home`; Tailscale vhost only on `127.0.0.1:8088` |
 | Dashboard | Glance + `gateway-state` | Dashboard and the read-only `public/state.json` widget (modem inventory excluded) |
-| Logs | Dozzle | Live container logs through the internal `socket_proxy` network |
-| Status and metrics | Gatus, VictoriaMetrics, Grafana, health timer | Uptime, SLO heartbeats, DNS SLI, time series, layer checks |
-| Inventory | NetAlertX | LAN device discovery (`devices.home`), client names for AdGuard |
+| Logs | Log Digest, optional Dozzle | Grouped log signatures; only live viewing requires the socket proxy |
+| Status and metrics | Gatus, VictoriaMetrics, node-exporter, health timer | Uptime, SLO heartbeats, DNS SLI, time series, optional Grafana charts |
+| Inventory | NetAlertX + Network Intelligence | Merge modem, NetAlertX and LAN neighbour observations; discovery does not grant control of clients |
 | Alerts | `notify.sh` → SD outbox → OpenBot Jarvis | State-transition alerts, delivered at least once |
 | Assistant | OpenBot fleet (Jarvis + five Gemini agents) | Sandboxed; privileged actions only through `pi-gateway-ops` |
 | Recovery | `recover-stack.sh`, SSD hotplug handler, `recover-readonly-root.sh` | Stack, SSD and read-only-root recovery |

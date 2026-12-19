@@ -158,9 +158,9 @@ finish_urls() {
   DOMAIN="${LAN_DOMAIN:-home}"
   log "Deploy complete (mode=$DEPLOY_MODE)"
   log "  Gateway : ${proto}://gateway.${DOMAIN}"
-  log "  Status  : ${proto}://status.${DOMAIN}"
-  log "  Grafana : ${proto}://grafana.${DOMAIN}"
-  log "  Logs    : ${proto}://logs.${DOMAIN}"
+  [[ "${ENABLE_GATUS:-true}" == "true" ]] && log "  Status  : ${proto}://status.${DOMAIN}"
+  [[ "${ENABLE_GRAFANA:-false}" == "true" ]] && log "  Grafana : ${proto}://grafana.${DOMAIN}"
+  [[ "${ENABLE_DOZZLE:-false}" == "true" ]] && log "  Logs    : ${proto}://logs.${DOMAIN}"
   log "  DNS     : ${proto}://dns.${DOMAIN}"
   log "  UFW     : ${UFW_ADMIN_EXPOSURE:-caddy-only}"
   if [[ "${NETWORK_MODE:-router-dns}" == "router-dns" ]]; then

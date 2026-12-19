@@ -12,6 +12,25 @@ PROBES = {
     "grafana.home": ("/api/health", "HEAD"),
 }
 MARKER = "# BEGIN PROMETHEUS HEALTH AUTH"
+OPTIONAL_SITES = {
+    "logs": ("ENABLE_DOZZLE", "false"),
+    "grafana": ("ENABLE_GRAFANA", "false"),
+    "status": ("ENABLE_GATUS", "true"),
+    "devices": ("ENABLE_NETALERTX", "true"),
+}
+
+
+def filter_panel_sites(config: str, domain: str, env) -> str:
+    for label, (flag, default) in OPTIONAL_SITES.items():
+        if (env.get(flag) or default) == "true":
+            continue
+        host = f"{label}.{domain}"
+        # Only top-level closing braces are unindented in both templates.
+        site = rf"(?m)^(?:http://)?{re.escape(host)} \{{\n(?:[ \t].*\n|\n)*\}}$"
+        config, count = re.subn(site, f"# Disabled panel: {host}", config)
+        if count != 1:
+            raise ValueError(f"Expected exactly one optional Caddy site: {host}")
+    return config
 
 
 def add_probe_policy(config: str, account_file: Path) -> str:
@@ -26,6 +45,10 @@ def add_probe_policy(config: str, account_file: Path) -> str:
         raise ValueError("Unexpected pre-existing Prometheus auth policy")
 
     for host, (path, methods) in PROBES.items():
+        if host.split(".")[0] in OPTIONAL_SITES and f"# Disabled panel: {host}" in config.splitlines():
+            if re.search(rf"(?m)^{re.escape(host)}[ ,]", config):
+                raise ValueError("Disabled Caddy site still present")
+            continue
         aliases = r"(?:, panel\.home)?" if host == "gateway.home" else ""
         site = re.compile(
             r"(?ms)^(" + re.escape(host) + aliases + r" \{\n(?:(?!^\}).)*?)"

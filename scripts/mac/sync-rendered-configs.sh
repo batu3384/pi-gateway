@@ -26,12 +26,13 @@ if [[ "${SYNC_SKIP_ENV:-false}" != "true" ]]; then
   scp "${SSH_OPTS[@]}" "$PROJECT_DIR/.env" "${PI_USER}@${PI_HOST}:${CFG_STAGE}/pi-gateway.env.new"
 fi
 scp "${SSH_OPTS[@]}" "$PROJECT_DIR/config/adguard/AdGuardHome.yaml" "${PI_USER}@${PI_HOST}:${CFG_STAGE}/AdGuardHome.yaml"
-[[ -f "$PROJECT_DIR/config/caddy/Caddyfile" ]] && \
-  scp "${SSH_OPTS[@]}" "$PROJECT_DIR/config/caddy/Caddyfile" "${PI_USER}@${PI_HOST}:${CFG_STAGE}/Caddyfile" || true
-[[ -f "$PROJECT_DIR/config/glance/glance.yml" ]] && \
-  scp "${SSH_OPTS[@]}" "$PROJECT_DIR/config/glance/glance.yml" "${PI_USER}@${PI_HOST}:${CFG_STAGE}/glance.yml" || true
-[[ -f "$PROJECT_DIR/config/gatus/config.yaml" ]] && \
-  scp "${SSH_OPTS[@]}" "$PROJECT_DIR/config/gatus/config.yaml" "${PI_USER}@${PI_HOST}:${CFG_STAGE}/gatus-config.yaml" || true
+if [[ "${ENABLE_CADDY:-true}" == "true" ]]; then
+  scp "${SSH_OPTS[@]}" "$PROJECT_DIR/config/caddy/Caddyfile" "${PI_USER}@${PI_HOST}:${CFG_STAGE}/Caddyfile"
+fi
+scp "${SSH_OPTS[@]}" "$PROJECT_DIR/config/glance/glance.yml" "${PI_USER}@${PI_HOST}:${CFG_STAGE}/glance.yml"
+if [[ "${ENABLE_GATUS:-true}" == "true" ]]; then
+  scp "${SSH_OPTS[@]}" "$PROJECT_DIR/config/gatus/config.yaml" "${PI_USER}@${PI_HOST}:${CFG_STAGE}/gatus-config.yaml"
+fi
 if [[ "${SYNC_DHCPCD:-}" == full ]]; then
   scp "${SSH_OPTS[@]}" "$PROJECT_DIR/host/dhcpcd/pi-gateway.conf" "${PI_USER}@${PI_HOST}:${CFG_STAGE}/dhcpcd.conf"
 fi

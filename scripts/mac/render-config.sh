@@ -136,6 +136,7 @@ if [[ "${ENABLE_CADDY:-true}" == "true" ]]; then
 
   python3 - "$caddy_tpl" "$PROJECT_DIR/config/caddy/Caddyfile" "$LAN_DOMAIN" "$ADGUARD_WEB_PORT" "$PI_STATIC_IP" "$AUTH_BLOCK" "${NETALERTX_PORT:-20211}" "$PROJECT_DIR/scripts/lib/caddy-prometheus-probes.py" <<'PY'
 from pathlib import Path
+import os
 import runpy
 import sys
 src, dst, domain, port, ip, auth, netalert_port, policy_script = sys.argv[1:]
@@ -147,8 +148,9 @@ text = (text
   .replace("__NETALERTX_PORT__", netalert_port)
   .replace("__CADDY_BASIC_AUTH__", auth))
 caddyfile = Path(dst)
+policy = runpy.run_path(policy_script)
+text = policy["filter_panel_sites"](text, domain, os.environ)
 if Path(src).name == "Caddyfile.tls.template" and domain == "home":
-    policy = runpy.run_path(policy_script)
     text = policy["add_probe_policy"](text, caddyfile.with_name(policy["ACCOUNT_FILE"]))
 caddyfile.write_text(text)
 PY
@@ -169,13 +171,13 @@ from pathlib import Path
 path = Path(sys.argv[1])
 lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
 disabled = []
-if os.environ.get("ENABLE_GATUS", "true").lower() != "true":
+if os.environ["ENABLE_GATUS"] != "true":
     disabled.extend(["Gatus", "/p/status/"])
-if os.environ.get("ENABLE_DOZZLE", "false").lower() != "true":
+if os.environ["ENABLE_DOZZLE"] != "true":
     disabled.extend(["Dozzle", "/p/logs/"])
-if os.environ.get("ENABLE_GRAFANA", "false").lower() != "true":
+if os.environ["ENABLE_GRAFANA"] != "true":
     disabled.extend(["Grafana", "/p/grafana/"])
-if os.environ.get("ENABLE_NETALERTX", "true").lower() != "true":
+if os.environ["ENABLE_NETALERTX"] != "true":
     disabled.extend(["NetAlertX", "Ağ Cihazları", "/p/devices/"])
 if disabled:
     out, skip_indent = [], None
@@ -219,13 +221,13 @@ from pathlib import Path
 path = Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
 disabled = set()
-if os.environ.get("ENABLE_DOZZLE", "false").lower() != "true":
+if os.environ["ENABLE_DOZZLE"] != "true":
     disabled.add("Dozzle")
-if os.environ.get("ENABLE_GRAFANA", "false").lower() != "true":
+if os.environ["ENABLE_GRAFANA"] != "true":
     disabled.add("Grafana")
-if os.environ.get("ENABLE_NETALERTX", "true").lower() != "true":
+if os.environ["ENABLE_NETALERTX"] != "true":
     disabled.add("NetAlertX")
-if os.environ.get("ENABLE_MONITORING", "true").lower() != "true":
+if os.environ["ENABLE_MONITORING"] != "true":
     disabled.update({"VictoriaMetrics", "node-exporter"})
 if disabled:
     lines = text.splitlines(keepends=True)

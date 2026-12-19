@@ -13,10 +13,10 @@ AdGuard + Unbound DNS, Caddy reverse proxy, monitoring — deployed from a Mac w
 | Reverse proxy | Caddy (`*.home` TLS) |
 | Dashboard | Glance (`gateway.home`) |
 | Status & SLO | Gatus (`status.home`) + host health timer |
-| Metrics & charts | VictoriaMetrics + Grafana (`grafana.home`) + `node-exporter` |
-| Logs | Dozzle (`logs.home`, via `docker-socket-proxy`) |
+| Metrics & charts | VictoriaMetrics + `node-exporter`; optional Grafana (`ENABLE_GRAFANA=false`) |
+| Logs | Log Digest; optional Dozzle + `docker-socket-proxy` (`ENABLE_DOZZLE=false`) |
 | Backup | Restic (encrypted on SSD + Mac offsite pull) |
-| Network inventory | NetAlertX (`devices.home`) |
+| Network inventory | NetAlertX (`devices.home`) + Network Intelligence (modem, NetAlertX and LAN neighbours) |
 | Security & remote | UFW + CrowdSec (SSH/kernel journald + `DOCKER-USER`) + Tailscale |
 | Assistant & alerts | OpenBot native 6-agent fleet (Jarvis + 5 Gemini) + low-noise state-transition `notify.sh` |
 
