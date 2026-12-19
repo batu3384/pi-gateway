@@ -68,7 +68,8 @@ git -C "$PROJECT_DIR" ls-files -z | rsync -a --from0 --files-from=- "$PROJECT_DI
 record_release() {
   local marker="$1"
   ssh "${SSH_OPTS[@]}" "$PI_USER@$SSH_HOST" \
-    "set -e; d=/var/lib/pi-gateway; mkdir -p \"\$d\"; p=\$(mktemp \"\$d/.${marker}.XXXXXX\"); printf '%s %s %s\\n' '$DEPLOY_VERSION' '$(date -u +%FT%TZ)' '$DEPLOY_MODE' >\"\$p\"; chmod 644 \"\$p\"; mv -f -- \"\$p\" \"\$d/$marker\""
+    "set -e; d=/var/lib/pi-gateway; mkdir -p \"\$d\"; p=\$(mktemp \"\$d/.${marker}.XXXXXX\"); printf '%s %s %s\\n' '$DEPLOY_VERSION' \"\$(date -u +%FT%TZ)\" '$DEPLOY_MODE' >\"\$p\"; chmod 644 \"\$p\"; mv -f -- \"\$p\" \"\$d/$marker\";
+     printf '%s %s\\n' '$marker' \"\$(cat \"\$d/$marker\")\" >> \"\$d/release-history\""
 }
 record_release deploy-attempted
 rsync -avz --delay-updates --delete-delay --chmod=go-w \

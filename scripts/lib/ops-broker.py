@@ -32,6 +32,7 @@ READ_SCRIPTS = {
     "brief": ["jarvis-health-brief.sh"],
 }
 REPORTS = {
+    "blackbox", "performance", "forecast",
     "dns", "ssd", "backup", "adguard", "turns", "network", "modem", "logs", "internet",
     "overview", "fleet", "routines", "providers", "automation", "resources", "services",
     "incidents", "deliveries", "security", "spider", "dijitaluni", "audit",
@@ -46,6 +47,8 @@ HELP = """pi-gateway-ops commands:
   report dns|ssd|backup|adguard|turns|network|modem|logs|internet
   report overview|fleet|routines|providers|automation|resources|services
   report incidents|deliveries|security|spider|dijitaluni|audit
+  report blackbox|performance|forecast
+  report blackbox <unix-seconds>
   modem status | clients | ping <host>
   modem dhcp-reserve <mac> <ip> <name> | dhcp-unreserve <mac>
   modem guest-wifi on|off | reboot [confirm]
@@ -106,6 +109,8 @@ def plan(tokens: list[str]) -> tuple[list[str], bool]:
         return as_user(READ_SCRIPTS[cmd]), False
     if cmd == "report" and len(args) == 1 and args[0] in REPORTS:
         return as_user(["ops-report.sh", "--stdout"], args[0]), False
+    if cmd == "report" and len(args) == 2 and args[0] == "blackbox" and re.fullmatch("[0-9]{10}", args[1]):
+        return as_user_py("infra_intel.py", *args), False
     if cmd == "modem" and args:
         sub, rest = args[0], args[1:]
         if sub in ("status", "clients") and not rest:

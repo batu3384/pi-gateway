@@ -57,6 +57,7 @@ rollback() {
   printf '%s %s rollback\n' "$(basename "$src")" "$(date -u +%FT%TZ)" >"$marker"
   chmod 644 "$marker"
   mv -f -- "$marker" "$STATE/deployed-version"
+  printf 'deployed-version %s\n' "$(cat "$STATE/deployed-version")" >> "$STATE/release-history"
 }
 
 case "${1:-}" in

@@ -12,6 +12,7 @@ from these files (`scripts/sync-wiki.sh`).
 ## How-to guides — tasks
 
 - [Operations](how-to/operations.md) — daily use, deploy, rollback, notifications, OpenBot fleet
+- [OpenBot planning and observation](how-to/openbot-intel.md) — personal, career and infrastructure reports
 - [Restore](how-to/restore.md) — Restic restore, SSD loss
 - [Troubleshooting](how-to/troubleshooting.md)
 - [SSD incident runbook](how-to/ssd-incident-runbook.md)

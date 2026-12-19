@@ -218,6 +218,8 @@ def probe() -> dict[str, Any]:
 def prom_lines(data: dict[str, Any]) -> str:
     readable = data.get("netalert_db_readable")
     return (
+        "# TYPE pi_gateway_probe_timestamp_seconds gauge\n"
+        f"pi_gateway_probe_timestamp_seconds {int(time.time())}\n"
         "# HELP pi_gateway_dns_latency_ms Local DNS A query latency (-1 fail)\n"
         "# TYPE pi_gateway_dns_latency_ms gauge\n"
         f"pi_gateway_dns_latency_ms {int(data.get('dns_latency_ms', -1))}\n"
@@ -242,6 +244,8 @@ def prom_lines(data: dict[str, Any]) -> str:
         "# HELP pi_gateway_wan_probe_targets_ok Number of reachable independent external targets (0..2)\n"
         "# TYPE pi_gateway_wan_probe_targets_ok gauge\n"
         f"pi_gateway_wan_probe_targets_ok {int(data.get('wan_probe_targets_ok', 0))}\n"
+        "# TYPE pi_gateway_wan_probe_targets_total gauge\n"
+        f"pi_gateway_wan_probe_targets_total {int(data.get('wan_probe_targets_total', 0))}\n"
         "# HELP pi_gateway_internet_quality_status 1 ok, 2 dns_issue, 3 lan_issue, 4 wan_down, 5 isp_degraded\n"
         "# TYPE pi_gateway_internet_quality_status gauge\n"
         f"pi_gateway_internet_quality_status {int(data.get('internet_quality_code', 0))}\n"

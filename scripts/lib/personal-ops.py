@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import runpy
 import sqlite3
+import sys
 import urllib.error
 import uuid
 from zoneinfo import ZoneInfo
@@ -1577,6 +1578,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("init")
+    intel = sub.add_parser("intel", help="Local planning and observation; never sends a notification")
+    intel.add_argument("operation")
+    intel.add_argument("--stdin", action="store_true", help="Read a JSON object from stdin")
 
     rs = sub.add_parser("record-sync")
     rs.add_argument("--source", choices=("gmail", "calendar"), required=True)
@@ -1712,8 +1716,23 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def intelligence(path, operation, payload=None):
+    module = runpy.run_path(str(Path(__file__).with_name("personal_intel.py")))
+    return module["run"](path, operation, {} if payload is None else payload, now_iso())
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    status = execute(args)
+    if args.cmd == "dispatch-events" and args.db.with_name("personal-intel.db").is_file():
+        try:
+            intelligence(args.db, "tick")
+        except (sqlite3.Error, OSError, ValueError, TypeError, OverflowError) as exc:
+            print(f"observation unavailable: {type(exc).__name__}", file=sys.stderr)
+    return status
+
+
+def execute(args) -> int:
     readonly = args.cmd in (
         "task-list", "calendar-conflicts", "brief", "sync-health",
         "due-reminders", "career-stats", "shared-digest", "fleet-report", "run-list",
@@ -1722,6 +1741,13 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"error": "database missing; restore or initialize first"}))
         return 1
     try:
+        if args.cmd == "intel":
+            try:
+                payload = json.load(sys.stdin) if args.stdin else {}
+                print(json.dumps(intelligence(args.db, args.operation, payload), ensure_ascii=False, allow_nan=False))
+                return 0
+            except (TypeError, AttributeError, OverflowError, ArithmeticError) as exc:
+                raise ValueError("invalid input") from exc
         if args.cmd in ("dispatch-reminders", "dispatch-events", "dispatch-handoffs"):
             with closing(connect(args.db, readonly=True)) as snapshot:
                 stamp = now_iso()
@@ -1878,6 +1904,13 @@ def main(argv: list[str] | None = None) -> int:
                 out = fleet_report(con, days=args.days, now_str=args.now)
             elif args.cmd == "brief":
                 out = build_brief(con, hours=args.hours, now_str=args.now)
+                if args.db.with_name("personal-intel.db").is_file():
+                    try:
+                        data = intelligence(args.db, "overview")
+                        out["observation_only"] = {"preflight_count": len(data["preflight"]),
+                                                   "decision_count": len(data["decisions"])}
+                    except (OSError, sqlite3.Error, ValueError):
+                        out["observation_only"] = {"status": "unavailable"}
             elif args.cmd == "sync-health":
                 out = sync_health(con, max_age_min=args.max_age_min, now_str=args.now)
                 print(json.dumps(out, ensure_ascii=False, indent=2))

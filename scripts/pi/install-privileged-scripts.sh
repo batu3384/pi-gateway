@@ -93,6 +93,9 @@ SCRIPTS=(
   scripts/lib/openbot-renderer-guard.py
   scripts/lib/openbot-metrics.py
   scripts/lib/personal-ops.py
+  scripts/lib/personal_intel.py
+  scripts/lib/infra_intel.py
+  scripts/lib/career_intel.py
   scripts/lib/routine-check.py
   scripts/lib/fleet_ops.py
   scripts/pi/tune-hermes-memory.sh

@@ -414,6 +414,9 @@ _cmd_fleet_ops() {
 }
 
 case "$CMD" in
+  blackbox|performance|forecast)
+    report="$(python3 -B "$SCRIPT_DIR/../lib/infra_intel.py" "$CMD")" || { log "Rapor alınamadı: $CMD"; exit 1; }
+    _send "$report" ;;
   adguard|turns|network|modem|logs|internet)
     report="$("_cmd_$CMD")" || { log "Rapor alınamadı: $CMD"; exit 1; }
     _send "$report" ;;

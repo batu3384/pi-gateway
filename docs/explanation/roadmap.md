@@ -18,6 +18,7 @@ Tracked work lives here and in [GitHub Issues](https://github.com/batu3384/pi-ga
 
 | Item | Status | Notes |
 |------|--------|-------|
+| OpenBot and gateway automation | Next | [Observation runbook](../how-to/openbot-intel.md) and [acceptance criteria](openbot-rollout.md); verify coverage before enabling any new delivery path |
 | ADR/docs Docker SSD matrix | Next | Audit CA-002 (`docs/adr/001-storage-hybrid.md`) — document `ENABLE_DOCKER_SSD` restore paths |
 | Issue triage backlog | Next | Use GitHub Issues for bugs; no open issues baseline Aug 2026 |
 

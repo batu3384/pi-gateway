@@ -91,3 +91,11 @@ not update live workspaces, routines or skills.
 
 Structured execution proof for multi-step agent runs is stored in `personal-ops.db`
 (`execution_runs`) via `personal-ops.py record-run --agent ... --workflow ... --status verified|partial|needs_user|uncertain|failed`.
+
+## Optional planning observer
+
+See the [observation runbook](../../docs/how-to/openbot-intel.md). The existing minute
+timer evaluates the separate `personal-intel.db` after normal dispatch when enabled.
+It does not dispatch decisions, suppress an existing reminder, or change routine
+triggers. `shadow_mode` is not a global delivery gate. New specialist skills are
+additive and installed separately; do not regenerate live workspaces from templates.

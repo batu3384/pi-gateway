@@ -19,6 +19,9 @@ DATABASES = {
     "openbot/openbot.db": ("projection_agents", "projection_agent_routines"),
     "openbot-fleet/spider/basvurular/spider.db": ("ilan", "basvuru", "manuel_aday"),
     "openbot-user/Shared/Data/agent-data.db": ("openbot_metadata",),
+    "openbot-user/Shared/Data/personal-intel.db": (
+        "expectations", "attention", "notices", "observations", "observer_state", "daily", "readiness", "items", "sessions",
+    ),
     "openbot-user/Shared/Data/personal-ops.db": ("tasks", "mail_ledger", "calendar_events", "subscriptions", "sync_state"),
     "openbot-hermes/state.db": ("sessions", "messages"),
     "openbot-devin/sessions.db": ("sessions",),
