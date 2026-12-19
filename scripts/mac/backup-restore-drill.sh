@@ -206,17 +206,16 @@ PY
   fi
   exit 0
 fi
-date -Iseconds >"$DRILL_MARKER_LOCAL"
-rm -f "$DRILL_FAILURE_MARKER_LOCAL"
-log "Mac stamp: $DRILL_MARKER_LOCAL"
-
 if [[ -n "$PI_HOST" ]]; then
   if ssh -o ConnectTimeout=15 -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$PI_USER@$PI_HOST" \
     "sudo mkdir -p /var/lib/pi-gateway && sudo chown '$PI_USER:$PI_USER' /var/lib/pi-gateway && date -Iseconds | sudo tee '$DRILL_MARKER_PI' >/dev/null && sudo chmod 644 '$DRILL_MARKER_PI' && sudo rm -f '$DRILL_FAILURE_MARKER_PI'" 2>/dev/null; then
     log "Pi stamp: $DRILL_MARKER_PI"
   else
-    log "WARN: Pi drill stamp yazilamadi (SSH/sudo)"
+    die "Restore verified but Pi drill marker failed; previous generations retained"
   fi
 fi
+date -Iseconds >"$DRILL_MARKER_LOCAL"
+rm -f "$DRILL_FAILURE_MARKER_LOCAL"
+log "Mac stamp: $DRILL_MARKER_LOCAL"
 
 log "Tamamlandi"

@@ -31,6 +31,8 @@ log() { echo "[backup-pull] $*"; }
 export RESTIC_PASSWORD
 [[ "$keep_prev" =~ ^[1-9][0-9]{0,8}$ ]] || die "MAC_BACKUP_KEEP_PREVIOUS must retain at least one generation"
 [[ "$auto_drill" == true || "$auto_drill" == false ]] || die "Invalid RESTIC_AUTO_DRILL"
+drill_interval_sec="${RESTIC_AUTO_DRILL_INTERVAL_SEC:-2160000}"
+[[ "$drill_interval_sec" =~ ^[0-9]{1,9}$ ]] || die "Invalid RESTIC_AUTO_DRILL_INTERVAL_SEC"
 
 umask 077
 mkdir -p "$LOCAL_DEST/config-snapshots"
@@ -212,10 +214,10 @@ then
 fi
 
 drill_marker="$LOCAL_DEST/.last-restore-drill"
-drill_interval_sec="${RESTIC_AUTO_DRILL_INTERVAL_SEC:-2160000}"
 drill_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backup-restore-drill.sh"
 if [[ "$auto_drill" == "true" ]] && {
-  [[ ! -f "$drill_marker" ]] || python3 -c 'import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime(sys.argv[1]) >= int(sys.argv[2]) else 1)' "$drill_marker" "$drill_interval_sec"
+  [[ ! -f "$drill_marker" || -f "$LOCAL_DEST/.last-restore-drill-failure" ]] ||
+    python3 -c 'import os,sys,time; sys.exit(int(0 <= time.time()-os.path.getmtime(sys.argv[1]) < int(sys.argv[2])))' "$drill_marker" "$drill_interval_sec"
 }; then
   log "Aylik otomatik restore drill basliyor..."
   bash "$drill_script" || die "Restore drill failed; previous generations retained"

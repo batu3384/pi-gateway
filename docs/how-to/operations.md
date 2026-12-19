@@ -248,7 +248,10 @@ SLO push heartbeats go to Gatus external endpoints ([SLO](../reference/slo.md)).
    it runs `restic check` with the pinned image or native Restic and records
    the actual snapshot timestamp separately from the transfer time.
 4. Optional true offsite (different physical location) B2/R2 copy with `RESTIC_OFFSITE_ENABLED=true`.
-5. Monthly `make backup-restore-drill`.
+5. Monthly `make backup-restore-drill`. If the Pi cannot record a successful
+   drill, the command fails and the pull keeps earlier generations. A local
+   failure marker forces a retry on the next automated pull, even within the
+   normal 25-day interval.
 
 ## Manual OpenBot maintenance helpers (Pi)
 
@@ -354,8 +357,11 @@ Do not edit the installed binary. Re-evaluate on every upstream update.
   no work is active, activate the drop-in, check the automation API and separately
   verify ACP `initialize`. If activation fails, restore the saved drop-in,
   reload systemd and restart only OpenBot; never roll back the user database.
-- **Resources:** `openbot.service.d/pi-gateway.conf` (`MemoryHigh=2300M`,
-  `MemoryMax=2600M`, `MemorySwapMax=768M`, `OOMScoreAdjust=300`) so DNS always wins while utilizing compressed `zram0` swap without thrashing.
+- **Resources:** Native OpenBot setup provides `openbot.service.d/pi-gateway.conf`
+  (`MemoryHigh=2300M`, `MemoryMax=2600M`, `MemorySwapMax=768M`, `OOMScoreAdjust=300`).
+  Gateway updates report a missing or different drop-in without replacing it,
+  clearing operator overrides or changing live memory limits. Check effective
+  values with `systemctl show openbot.service -p MemoryHigh -p MemoryMax -p MemorySwapMax`.
 - **Hermes low-RAM profile:** `scripts/pi/tune-hermes-memory.sh` (`--check` for
   drift verification) pins unmanaged Hermes on 4 GiB Pi to
   `runtime.malloc_arena_max=2`, `max_concurrent_sessions=2`,

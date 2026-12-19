@@ -329,29 +329,11 @@ if [[ "$(systemctl show -p LoadState --value openbot.service 2>/dev/null)" == "l
     run_root install -d -o "$_pi_state_user" -g "$_pi_state_user" -m 0700 "${_ob_root}/tmp"
   fi
   unset _ob_root
-  _mem_changed=0
-  if [[ -f "$_mem_src" ]] && ! run_root cmp -s "$_mem_src" "$_mem_dst" 2>/dev/null; then
-    run_root install -o root -g root -m 644 -D "$_mem_src" "$_mem_dst"
-    _mem_changed=1
+  # Resource policy belongs to explicit OpenBot setup, not gateway updates.
+  if [[ -f "$_mem_src" ]] && ! run_root cmp -s "$_mem_src" "$_mem_dst"; then
+    log "OpenBot resource settings differ or are unavailable; leaving operator policy unchanged"
   fi
-  # Remove persistent set-property drift under /etc/systemd/system.control so SSOT drop-in wins.
-  for _ctrl_f in /etc/systemd/system.control/openbot.service.d/50-MemoryHigh.conf \
-                 /etc/systemd/system.control/openbot.service.d/50-MemoryMax.conf \
-                 /etc/systemd/system.control/openbot.service.d/50-MemorySwapMax.conf; do
-    if run_root test -e "$_ctrl_f" 2>/dev/null; then
-      run_root rm -f "$_ctrl_f"
-      _mem_changed=1
-    fi
-  done
-  if [[ "$_mem_changed" -eq 1 && -f "$_mem_src" ]]; then
-    run_root systemctl daemon-reload
-    mapfile -t _mem_props < <(grep -E '^(MemoryHigh|MemoryMax|MemorySwapMax)=' "$_mem_src" || true)
-    if [[ "${#_mem_props[@]}" -gt 0 ]]; then
-      run_root systemctl set-property --runtime openbot.service "${_mem_props[@]}" 2>/dev/null || true
-    fi
-    log "OpenBot memory drop-in synced from SSOT and applied runtime (no service restart)"
-  fi
-  unset _mem_src _mem_dst _mem_changed _ctrl_f _mem_props
+  unset _mem_src _mem_dst
 fi
 
 # Keep kernel sysctl (zram swappiness + network tuning) synced with repo SSOT on code deploys.

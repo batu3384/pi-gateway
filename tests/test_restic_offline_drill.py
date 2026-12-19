@@ -42,7 +42,8 @@ case "${!#}" in
         [[ "$MARKER_FAIL" != 1 ]] || exit 1
         stamp="${!#}"; stamp="${stamp#python3 - }"
         sed 's|/var/lib/pi-gateway|.|g' | python3 - "${stamp//\\'/}" ;;
-    true|sudo*) exit 0 ;;
+    sudo*) [[ "$DRILL_MARKER_FAIL" != 1 ]] || exit 1 ;;
+    true) exit 0 ;;
     *) exit 99 ;;
 esac""",
                 "rsync": 'case "${!#}" in */restic/) cp -R "$HOME/pi-repo/." "${!#}" ;; */config/) exit 0 ;; *) exit 99 ;; esac',
@@ -89,7 +90,13 @@ esac""",
             self.assertIn("freshness markers failed", failure.stdout)
             self.assertEqual(stamp, (root / "last-offsite-backup").stat().st_mtime)
             self.assertTrue(previous.is_dir())
-            success = pull("20250103-000000")
+            drill_failed = pull("20250103-000000", DRILL_MARKER_FAIL="1")
+            self.assertNotEqual(drill_failed.returncode, 0)
+            self.assertIn("Pi drill marker failed", drill_failed.stderr)
+            self.assertFalse((backup / ".last-restore-drill").exists())
+            self.assertTrue(previous.is_dir())
+            (backup / ".last-restore-drill").write_text("previous successful drill\n")
+            success = pull("20250104-000000", RESTIC_AUTO_DRILL_INTERVAL_SEC="2160000")
             self.assertEqual(success.returncode, 0, success.stdout + success.stderr)
             self.assertTrue((backup / ".last-restore-drill").is_file())
             self.assertEqual(len(list(backup.glob(".restic-previous.*"))), 1)

@@ -69,6 +69,28 @@ exit 1
             self.assertEqual(db.read_bytes(), b"invalid SQLite data" * 100)
             self.assertEqual(list(db_dir.iterdir()), [db])
 
+    def test_gateway_update_never_replaces_openbot_memory_policy(self):
+        source = self.root / "host/systemd/openbot.service.d/pi-gateway.conf"
+        source.parent.mkdir(parents=True)
+        source.write_text("[Service]\nMemoryMax=2600M\n")
+        script = (PI / "install-privileged-scripts.sh").read_text()
+        block = script[script.index('  _mem_src='):script.index('  unset _mem_src')]
+        harness = """
+set -eu
+_pi_state_user=fixture
+log() { echo "$*"; }
+run_root() {
+    case "$1" in
+        cmp) return 1 ;;
+        test) return 0 ;;
+        *) echo "$1" >> "$REMOTE_DIR/changes" ;;
+    esac
+}
+"""
+        env = dict(self.env, OPENBOT_DATA_ROOT=str(self.root / "not-installed"))
+        subprocess.run(["bash", "-s"], input=harness + block, env=env, check=True, text=True, capture_output=True)
+        self.assertFalse((self.root / "changes").exists())
+
     def test_existing_fleet_is_not_a_template_destination(self):
         workspace = self.root / "fleet/spider"
         workspace.mkdir(parents=True)
