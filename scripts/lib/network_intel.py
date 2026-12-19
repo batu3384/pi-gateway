@@ -237,6 +237,9 @@ def _atomic_write_json(path: Path, payload: dict[str, Any], mode: int = 0o644) -
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
             fh.write("\n")
+        if os.geteuid() == 0:
+            pstat = path.parent.stat()
+            os.chown(tmp, pstat.st_uid, pstat.st_gid)
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
@@ -250,6 +253,9 @@ def _atomic_write_text(path: Path, text: str, mode: int = 0o644) -> None:
         os.fchmod(fd, mode)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
+        if os.geteuid() == 0:
+            pstat = path.parent.stat()
+            os.chown(tmp, pstat.st_uid, pstat.st_gid)
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):

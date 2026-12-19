@@ -17,7 +17,7 @@ MODEM_URL="${MODEM_URL:-https://${LAN_GATEWAY:-192.168.1.1}}"
 REBOOT_CONFIRM_FILE="/run/pi-gateway-ops/modem-reboot.confirm"
 
 if [[ -r "$MODEM_CRED_FILE" ]]; then
-  read_dotenv_file "$MODEM_CRED_FILE" || { echo "[modem-ctl] HATA: modem kimlik dosyası okunamadı" >&2; exit 1; }
+  load_env_file "$MODEM_CRED_FILE" || { echo "[modem-ctl] HATA: modem kimlik dosyası okunamadı" >&2; exit 1; }
 fi
 
 export MODEM_URL MODEM_ALLOW_HTTP MODEM_TLS_INSECURE MODEM_TLS_CA_FILE MODEM_HTTP_TIMEOUT_SEC
