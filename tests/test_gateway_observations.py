@@ -141,7 +141,7 @@ esac''',
 
         # Expired IPv6 NDP entry still resolves via 24h IPv6->MAC cache, and high traffic delta without DNS flags suspect
         dev2_base = dict(dev2, rx_bytes=1000, tx_bytes=1000)
-        self.scan(self.device, dev2_base)
+        self.scan(self.device, dev2_base, seconds=-300)
         (self.root / "neighbors").write_text(
             f"{ip} dev eth0 lladdr {mac} REACHABLE\n"
             f"192.0.2.13 dev eth0 lladdr 02:aa:bb:cc:dd:ff REACHABLE\n"
@@ -154,12 +154,80 @@ esac''',
         self.assertEqual((cached_v6_state["status"], cached_v6_state["using_pi_dns"], cached_v6_state["traffic_bypass_suspect_count"]), ("ok", 2, 0))
 
         dev2_heavy = dict(dev2, rx_bytes=20_000_000, tx_bytes=5_000_000)
-        self.scan(self.device, dev2_heavy)
+        self.scan(self.device, dev2_heavy, seconds=-240)
         (self.root / "queries").write_text(json.dumps({"data": [{"time": now, "client": ip}] * 3}))
+        # Even when ARP is STALE (no Pi ARP traffic), positive modem traffic delta must include device in active_ips
+        (self.root / "neighbors").write_text(
+            f"{ip} dev eth0 lladdr {mac} REACHABLE\n"
+            f"192.0.2.13 dev eth0 lladdr 02:aa:bb:cc:dd:ff STALE\n"
+        )
         res_traffic = subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env, check=True, timeout=8, capture_output=True, text=True)
         self.assertIn("[TRAFFIC_BYPASS_SUSPECT] 192.0.2.13", res_traffic.stdout)
         traffic_state = json.loads(self.coverage.read_text())
-        self.assertEqual((traffic_state["status"], traffic_state["traffic_bypass_suspect_count"]), ("warn", 1))
+        self.assertEqual((traffic_state["status"], traffic_state["active_devices"], traffic_state["traffic_bypass_suspect_count"]), ("warn", 2, 1))
+
+        # Re-running against the exact same modem snapshot must be idempotent (preserve traffic suspect count)
+        subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env, check=True, timeout=8, capture_output=True)
+        repeat_state = json.loads(self.coverage.read_text())
+        self.assertEqual((repeat_state["status"], repeat_state["active_devices"], repeat_state["traffic_bypass_suspect_count"]), ("warn", 2, 1))
+
+        # Newly joined device (online_duration_sec=10) must NOT inherit pre-join queries from prior IP owner
+        dev2_new = dict(dev2, online_duration_sec=10)
+        self.scan(self.device, dev2_new, seconds=-180)
+        (self.root / "neighbors").write_text(
+            f"{ip} dev eth0 lladdr {mac} REACHABLE\n"
+            f"192.0.2.13 dev eth0 lladdr 02:aa:bb:cc:dd:ff REACHABLE\n"
+        )
+        old_q = (self.now - timedelta(seconds=400)).isoformat()
+        (self.root / "queries").write_text(
+            json.dumps({"data": [{"time": now, "client": ip}] * 3 + [{"time": old_q, "client": "192.0.2.13"}] * 4})
+        )
+        subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env, check=True, timeout=8, capture_output=True)
+        prejoin_state = json.loads(self.coverage.read_text())
+        self.assertEqual((prejoin_state["using_pi_dns"], prejoin_state["unverified_devices"]), (1, 1))
+
+        # Old AdGuard /control/clients IPv6 record with different MAC must NOT be credited to current IPv4 owner
+        self.scan(self.device, dev2, seconds=-120)
+        (self.root / "curl").write_text(
+            "#!/bin/sh\n"
+            "case \"$*\" in\n"
+            "  *control/login*) cat >/dev/null ;;\n"
+            "  *control/clients*) echo '{\"clients\":[{\"ids\":[\"192.0.2.13\",\"2001:db8::999\",\"02:aa:bb:cc:dd:99\"]}]}' ;;\n"
+            "  *control/querylog*) cat \"$FIXTURE/queries\" ;;\n"
+            "  *) exit 1 ;;\n"
+            "esac\n"
+        )
+        (self.root / "curl").chmod(0o700)
+        (self.root / "queries").write_text(
+            json.dumps({"data": [{"time": now, "client": ip}] * 3 + [{"time": now, "client": "2001:db8::999"}] * 4})
+        )
+        subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env, check=True, timeout=8, capture_output=True)
+        mismatch_v6_state = json.loads(self.coverage.read_text())
+        self.assertEqual((mismatch_v6_state["using_pi_dns"], mismatch_v6_state["unverified_devices"]), (1, 1))
+
+        # Incomplete modem inventory (all_clients_complete=False) must return unknown, not ok
+        self.scan(self.device, seconds=-60)
+        m_partial = json.loads(self.modem.read_text())
+        m_partial["collection"] = {"all_clients_complete": False}
+        self.modem.write_text(json.dumps(m_partial))
+        (self.root / "neighbors").write_text(f"{ip} dev eth0 lladdr {mac} REACHABLE\n")
+        (self.root / "queries").write_text(json.dumps({"data": [{"time": now, "client": ip}] * 3}))
+        subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env, check=True, timeout=8, capture_output=True)
+        partial_state = json.loads(self.coverage.read_text())
+        self.assertEqual(partial_state["status"], "unknown")
+
+        # Malformed tailscale Peer shape must not crash; malformed querylog must overwrite stale state with unknown
+        self.scan(self.device, seconds=-10)
+        ts_tool.write_text("#!/bin/sh\necho '{\"Peer\":[{}]}'\n")
+        ts_tool.chmod(0o700)
+        subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env, check=True, timeout=8, capture_output=True)
+        self.assertEqual(json.loads(self.coverage.read_text())["status"], "ok")
+
+        (self.root / "queries").write_text("not-json")
+        subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env, check=True, timeout=8, capture_output=True)
+        bad_ql_state = json.loads(self.coverage.read_text())
+        self.assertEqual(bad_ql_state["status"], "unknown")
+        self.assertTrue(bad_ql_state.get("audit_error"))
 
         # AdGuard login failure (e.g. HTTP 429) must overwrite stale state with unknown + api_login_failed
         (self.root / "curl").write_text("#!/bin/sh\necho 429\nexit 0\n")
@@ -169,6 +237,31 @@ esac''',
         failed_state = json.loads(self.coverage.read_text())
         self.assertEqual(failed_state["status"], "unknown")
         self.assertTrue(failed_state.get("api_login_failed"))
+
+    def test_zte_local_dns_cli_fails_closed_on_unverified_result(self):
+        import contextlib
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("zte_h3600p", LIB / "zte-h3600p.py")
+        zte = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(zte)
+        for verification, expected_rc in (("verified", 0), ("mismatch", 1), ("uncertain", 1)):
+            with (
+                patch.object(zte, "ZteH3600P") as client_cls,
+                patch.object(zte, "_modem_session_lock", return_value=contextlib.nullcontext()),
+                patch.object(
+                    sys,
+                    "argv",
+                    ["zte", "--action", "local-dns", "--dns1", "94.140.14.14", "--dns2", "94.140.15.15", "--username", "u", "--password", "p"],
+                ),
+            ):
+                client_cls.return_value.set_local_dns.return_value = {
+                    "dns1": "94.140.14.14",
+                    "dns2": "94.140.15.15",
+                    "domain": "local",
+                    "verification": verification,
+                }
+                self.assertEqual(zte.main(), expected_rc)
 
     def test_paired_scans_compare_mac_sets_not_merged_totals_or_repeated_samples(self):
         self.scan(dict(self.device, band="5 GHz", rssi=-52), seconds=-30)

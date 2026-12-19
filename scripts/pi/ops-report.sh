@@ -87,7 +87,13 @@ using = st.get("using_pi_dns", -1)
 status = st.get("status", "unknown")
 lines = ["<b>DNS kapsam</b>"]
 if pct >= 0:
-    lines.append(f"Doğrulanan: <b>{using}/{active}</b> (%{pct}) — durum <code>{html.escape(str(status))}</code>")
+    extra = []
+    if isinstance(st.get("modem_connected_devices"), int) and st["modem_connected_devices"] > 0:
+        extra.append(f"modem bağlı: <b>{st['modem_connected_devices']}</b>")
+    if isinstance(st.get("traffic_bypass_suspect_count"), int):
+        extra.append(f"trafik şüphesi: <b>{st['traffic_bypass_suspect_count']}</b>")
+    suffix = f" ({', '.join(extra)})" if extra else ""
+    lines.append(f"Doğrulanan: <b>{using}/{active}</b> (%{pct}){suffix} — durum <code>{html.escape(str(status))}</code>")
 else:
     lines.append("DNS kapsam denetimi kapalı." if status == "off" else "Güncel DNS kapsam kanıtı yok.")
 lines.append("")

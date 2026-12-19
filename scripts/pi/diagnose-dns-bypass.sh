@@ -233,12 +233,24 @@ _mod_aaaa="${_mod_aaaa%%$'\n'*}"
 if [[ -n "$_mod_aaaa" && "$_mod_aaaa" != "::" && "$_mod_aaaa" != "::1" ]]; then
   warn "Modem ${GATEWAY_IP} AAAA reklam kaciriyor (${_mod_aaaa})"
 fi
-unset _mod_a _mod_aaaa
+_mod_mask="$(dig +time=2 +tries=1 +short @"$GATEWAY_IP" mask.icloud.com A 2>/dev/null || true)"
+if [[ -n "$_mod_mask" ]]; then
+  warn "Modem ${GATEWAY_IP} ikincil DNS iCloud Private Relay kanaryasini (mask.icloud.com) engellemiyor — ZTE DNS2 siniri"
+fi
+_mod_ff="$(dig +time=2 +tries=1 +short @"$GATEWAY_IP" use-application-dns.net A 2>/dev/null || true)"
+if [[ -n "$_mod_ff" ]]; then
+  warn "Modem ${GATEWAY_IP} ikincil DNS Firefox DoH kanaryasini (use-application-dns.net) engellemiyor"
+fi
+_mod_ddr="$(dig +time=2 +tries=1 +short @"$GATEWAY_IP" _dns.resolver.arpa SVCB 2>/dev/null || true)"
+if [[ -n "$_mod_ddr" ]]; then
+  warn "Modem ${GATEWAY_IP} ikincil DNS DDR (SVCB) ile harici sifreli DNS ilan ediyor"
+fi
+unset _mod_a _mod_aaaa _mod_mask _mod_ff _mod_ddr
 echo ""
 echo "=== Bilinen sinirlar ==="
 echo "  YouTube / Instagram / TikTok feed: DNS ile engellenmez"
 echo "  Cozum: uBlock (tarayici) + router DNS kilidi (ikincil DNS yok)"
-echo "  Pi resolv .1 = AGH-down fallback (bootstrap); modem resolver reklam engellemez"
+echo "  Pi resolv .1 = AGH-down fallback (bootstrap); modem LocalDNS reklam engeller ama Pi ozel politika/DDR uygulamaz"
 echo "  Ethernet+WiFi: kablolu NIC public DNS WAN :53 drop ile olur — Mac: make mac-dns"
 echo "  Modem .1 INPUT :53: IP filtre FORWARD yetmez; istemci Pi-only (Mac: make mac-dns)"
 echo "  ZTE H3600P: adguard-dhcp + relay LAN DISCOVER yutuyor — modem DHCP acik kalsin (docs/how-to/adguard-dhcp.md)"

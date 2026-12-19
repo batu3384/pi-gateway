@@ -1594,6 +1594,12 @@ def main() -> int:
                         except AdapterError as exc:
                             print(f"[zte-h3600p] WARN post-write snapshot refresh failed: {exc}", file=sys.stderr)
                     print(f"[zte-h3600p] LocalDNS ({res['verification']}): dns1={res['dns1']} dns2={res['dns2']}")
+                    if res.get("verification") != "verified":
+                        print(
+                            f"[zte-h3600p] local-dns verification failed: {res.get('verification')}",
+                            file=sys.stderr,
+                        )
+                        return 1
                 elif args.action == "reboot":
                     client.reboot()
                     print("[zte-h3600p] Modem reboot triggered")
