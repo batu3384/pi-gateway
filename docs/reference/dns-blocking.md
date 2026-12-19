@@ -124,8 +124,11 @@ shows as that series going stale.
 `audit-dns-coverage.sh` writes `/var/lib/pi-gateway/dns-coverage-state.json`; the
 dashboard shows `pi_gateway_dns_coverage_percent`, `pi_gateway_dns_coverage_status`
 (1 = OK, 2 = WARN, 3 = FAIL, 4 = UNKNOWN), `pi_gateway_dns_coverage_protocol_unknown`
-and `pi_gateway_ipv6_rdnss_configured`. Evidence older than 600 s turns the status
-UNKNOWN. DNS availability itself is measured by Gatus DNS probes
+and `pi_gateway_ipv6_rdnss_configured`. Evidence older than
+`ADGUARD_DNS_COVERAGE_STATE_MAX_AGE_SEC` (default 1200 s) turns the status
+UNKNOWN. Queries must have a timezone-aware timestamp within the audit window.
+Conflicting modem and neighbor MACs on an active IP make the audit UNKNOWN
+until identity is clear. DNS availability itself is measured by Gatus DNS probes
 ([SLO reference](slo.md)).
 
 ## DNSSEC

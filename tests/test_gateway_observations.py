@@ -46,6 +46,51 @@ class InventoryTests(unittest.TestCase):
             aliases_path=self.aliases, coverage_path=self.coverage, collect_arp=kwargs.pop("collect_arp", False), **kwargs,
         )
 
+    def test_dns_audit_requires_recent_timestamps_and_unambiguous_identity(self):
+        self.scan(self.device)
+        env = dict(PATH=f"{self.root}:{os.environ['PATH']}", REMOTE_DIR=str(self.root),
+                   MODEM_INVENTORY_ENABLED="true", MODEM_INVENTORY_PATH=str(self.modem),
+                   ENABLE_NETALERTX="false", PI_STATIC_IP="192.0.2.2", LAN_SUBNET_CIDR="192.0.2.0/24",
+                   ADGUARD_DNS_COVERAGE_STATE_PATH=str(self.coverage), AGH_ADMIN_PASSWORD="fixture",
+                   ADGUARD_COVERAGE_AUDIT_MODE="warn", FIXTURE=str(self.root))
+        # Keep the real gateway's .env out of the fixture.
+        (self.root / "scripts").mkdir()
+        (self.root / "scripts/lib").symlink_to(LIB)
+        for name, body in {
+            "ip": 'cat "$FIXTURE/neighbors"',
+            "curl": '''case "$*" in
+  *control/login*) cat >/dev/null ;;
+  *control/clients*) echo '{}' ;;
+  *control/querylog*) cat "$FIXTURE/queries" ;;
+  *) exit 1 ;;
+esac''',
+        }.items():
+            tool = self.root / name
+            tool.write_text("#!/bin/sh\n" + body + "\n")
+            tool.chmod(0o700)
+        ip, mac = self.device["ip"], self.device["mac"]
+
+        def audit(times, extra=""):
+            (self.root / "neighbors").write_text(
+                f"{ip} dev eth0 lladdr {mac} REACHABLE\n{extra}")
+            (self.root / "queries").write_text(json.dumps(
+                {"data": [{"time": ts, "client": ip} for ts in times]}))
+            subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env,
+                           check=True, timeout=8, capture_output=True)
+            return json.loads(self.coverage.read_text())
+
+        now = self.now.isoformat()
+        invalid = [None, self.now.replace(tzinfo=None).isoformat(),
+                   (self.now + timedelta(seconds=60)).isoformat(), (self.now - timedelta(hours=1)).isoformat()]
+        self.assertEqual(audit([now, now, *invalid])["using_pi_dns"], 0)
+        other = "02:aa:bb:cc:dd:01"
+        ignored = f"{ip} dev eth0 lladdr {other} FAILED\n{ip} dev docker0 lladdr {other} REACHABLE\n"
+        self.assertEqual(audit([now] * 3, ignored)["verified_clients"], {ip: mac})
+        self.scan(dict(self.device, mac=other))
+        conflict = audit([now] * 3)
+        self.assertEqual((conflict["status"], conflict["unverified_devices"], conflict["verified_clients"]),
+                         ("unknown", 1, {}))
+
     def test_paired_scans_compare_mac_sets_not_merged_totals_or_repeated_samples(self):
         self.scan(dict(self.device, band="5 GHz", rssi=-52), seconds=-30)
         with closing(sqlite3.connect(self.nax)) as db:

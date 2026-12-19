@@ -135,6 +135,11 @@ def parse_neigh():
         if len(parts) < 2:
             continue
         ip, state = parts[0], parts[-1]
+        if state in ("FAILED", "INCOMPLETE") or "dev" not in parts:
+            continue
+        idx = parts.index("dev") + 1
+        if idx >= len(parts) or parts[idx].startswith(("docker", "br-", "veth", "tailscale", "lo")):
+            continue
         llmac = ""
         if "lladdr" in parts:
             ll_idx = parts.index("lladdr") + 1
@@ -163,17 +168,15 @@ modem["ips"] = {
     ip for ip in modem.get("ips", set())
     if in_lan(ip) and ip not in (pi_ip, gateway)
 }
-ipv4_by_mac = {
-    mac.lower(): ipv4
-    for ipv4, mac in modem.get("mac_by_ip", {}).items()
-    if ipv4 in modem["ips"] and mac
-}
-for _v4, _mac in neigh_macs.items():
-    if _mac:
-        ipv4_by_mac[_mac.lower()] = _v4
-
 def mac_for(ip):
-    return neigh_macs.get(ip) or modem["mac_by_ip"].get(ip, "?")
+    neighbor = neigh_macs.get(ip)
+    router = modem["mac_by_ip"].get(ip) if modem["fresh"] else None
+    if router and neighbor and router != neighbor:
+        return "?"
+    return neighbor or router or "?"
+
+conflicts = {ip for ip in modem["ips"] & neigh_macs.keys() if modem["fresh"] and mac_for(ip) == "?"}
+ipv4_by_mac = {mac_for(ip): ip for ip in modem["ips"] | neigh_macs.keys() if mac_for(ip) != "?"}
 
 def load_names():
     agh_ip, agh_mac, agh_v6_to_v4 = {}, {}, {}
@@ -221,10 +224,14 @@ def load_names():
                 f"SELECT devLastIP, devName, devMac, {last_seen_column} FROM Devices"
             ):
                 name = (name or "").strip()
-                if ip and name:
+                if ip and name and not mac:
                     db_ip[ip] = name
                 if mac and name:
                     db_mac[mac.lower()] = name
+                if not ip or not in_lan(ip) or ip in (pi_ip, gateway) or ip in conflicts:
+                    continue
+                if mac and mac_for(ip) not in ("?", mac.lower()):
+                    continue
                 if ip and last_seen:
                     ts = None
                     try:
@@ -268,14 +275,15 @@ def load_names():
 agh_ip, agh_mac, agh_v6_to_v4, db_ip, db_mac, netalert_seen, netalert_db_readable = load_names()
 
 def host_label(ip):
+    if ip in conflicts:
+        return " [MAC uyuşmazlığı]"
     mac = mac_for(ip).lower()
     record = modem_device(modem, mac, ip)
     name = (
         record.get("name") or record.get("label")
         or db_mac.get(mac)
-        or db_ip.get(ip)
         or agh_mac.get(mac)
-        or agh_ip.get(ip)
+        or ((db_ip.get(ip) or agh_ip.get(ip)) if mac == "?" else "")
         or ""
     )
     metadata = []
@@ -305,15 +313,15 @@ now_ts = datetime.now(timezone.utc).timestamp()
 def query_is_recent(row):
     raw_time = row.get("time") or row.get("timestamp")
     if not raw_time:
-        return True
-    try:
-        query_ts = datetime.fromisoformat(
-            str(raw_time).replace("Z", "+00:00")
-        ).timestamp()
-    except (TypeError, ValueError):
         return False
-    age = now_ts - query_ts
-    return -300 <= age <= query_recency_sec
+    try:
+        stamp = datetime.fromisoformat(str(raw_time).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            return False
+        age = now_ts - stamp.timestamp()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return False
+    return 0 <= age <= query_recency_sec
 
 for row in ql.get("data", []):
     if not query_is_recent(row):
@@ -326,7 +334,8 @@ for row in ql.get("data", []):
     if parsed_ip is not None and parsed_ip.version == 6:
         canon6 = str(parsed_ip)
         ipv6_query_clients[canon6] += 1
-        mapped_v4 = ipv4_by_mac.get(ipv6_neigh_macs.get(canon6, "")) or agh_v6_to_v4.get(canon6)
+        mac6 = ipv6_neigh_macs.get(canon6)
+        mapped_v4 = ipv4_by_mac.get(mac6) if mac6 else agh_v6_to_v4.get(canon6)
         if not mapped_v4:
             continue
         ip = mapped_v4
@@ -348,7 +357,7 @@ query_ips = set(clients)
 observed_ips = online_ips | idle_ips
 recent_netalert_ips = {
     ip for ip, seen in netalert_seen.items()
-    if -300 <= now_ts - seen <= netalert_recency_sec
+    if 0 <= now_ts - seen <= netalert_recency_sec
 }
 snapshot_ips = set(modem["ips"])
 if modem["fresh"]:
@@ -368,10 +377,10 @@ else:
         if clients.get(ip, 0) == 0 and ip not in recent_netalert_ips
     )
 
-using_ips = {ip for ip in active_ips if clients.get(ip, 0) >= min_queries}
+using_ips = {ip for ip in active_ips - conflicts if clients.get(ip, 0) >= min_queries}
 low = sorted(ip for ip in active_ips if 0 < clients.get(ip, 0) < min_queries)
 possible_bypass = sorted(ip for ip in active_ips if clients.get(ip, 0) == 0)
-unverified = sorted(set(low) | set(possible_bypass))
+unverified = sorted(active_ips - using_ips)
 report_ips = observed_ips | modem_ips | query_ips | recent_netalert_ips
 total = len(report_ips)
 using = len(using_ips)
@@ -428,7 +437,7 @@ if (os.getenv("ENABLE_NETALERTX") or "true") == "true" and not netalert_db_reada
 print("")
 print("=== Olası nedenler (modem DNS tek basina yetmez) ===")
 print("  1. Modemde WAN DNS degil LAN/DHCP DNS ayarlanmali")
-print("  2. Ikincil DNS 8.8.8.8/1.1.1.1 olmasin (ZTE H3600P panel DNS2 yok sayilir, OFFER yine .1 basar)")
+print("  2. Paneldeki DNS ayarlarını istemciye verilen DHCP teklifiyle karşılaştır")
 print("  3. Cihazlar eski DHCP lease — Wi-Fi kapat/ac veya reboot")
 print("  4. Android Ozel DNS / iOS Private Relay kapali olmali")
 print("  5. IPv6 DNS (modem RDNSS) Pi yerine baska sunucu verebilir")
@@ -505,6 +514,9 @@ if not strict_total:
 inventory_unknown = modem_required and not modem["fresh"]
 if inventory_unknown:
     print("COVERAGE_UNKNOWN: modem snapshot missing or stale")
+    finish("unknown", 12)
+if conflicts & active_ips:
+    print("COVERAGE_UNKNOWN: modem and neighbor MAC addresses disagree")
     finish("unknown", 12)
 if modem_required and modem["fresh"] and unknown_ips:
     print("UNKNOWN_DEVICES:" + ",".join(unknown_ips))
