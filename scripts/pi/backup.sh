@@ -11,8 +11,9 @@ if [[ -z "${REMOTE_DIR:-}" ]]; then
 fi
 STAMP="$(date +%Y%m%d-%H%M%S)"
 DEST="$REMOTE_DIR/backups/$STAMP"
-STAGING="$REMOTE_DIR/backups/.staging-$STAMP-$$"
-mkdir -p "$STAGING"
+umask 077
+mkdir -p "$REMOTE_DIR/backups"
+STAGING="$(mktemp -d "$REMOTE_DIR/backups/.staging-$STAMP.XXXXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # AdGuard container root:root yapabilir — snapshot icin duzelt (deploy/pull ile ayni exclude)
@@ -36,14 +37,8 @@ rsync -a \
 if [[ -f "$REMOTE_DIR/.env" ]]; then
   grep -E '^[A-Z][A-Z0-9_]*=' "$REMOTE_DIR/.env" | cut -d= -f1 | sort > "$STAGING/env-keys.txt"
 fi
-mv "$STAGING" "$DEST"
-# Config snapshot retention (restic forget ayri)
-KEEP="${CONFIG_BACKUP_KEEP:-14}"
-if (( KEEP > 0 )); then
-  while IFS= read -r old; do
-    [[ -n "$old" && -d "$old" ]] && rm -rf "$old"
-  done < <(find "$REMOTE_DIR/backups" -maxdepth 1 -type d -name '20*' 2>/dev/null | sort | head -n "-$KEEP")
-fi
+[[ ! -e "$DEST" && ! -L "$DEST" ]] || { echo "[backup] generation already exists" >&2; exit 1; }
+mv -T -- "$STAGING" "$DEST"
 echo "Backup saved: $DEST (.env, caddy/certs, AdGuardHome.yaml yok; restic sifreli data+certs)"
 # shellcheck source=../lib/notify.sh
 source "$SCRIPT_DIR/../lib/notify.sh"
@@ -67,5 +62,18 @@ if [[ -x "$REMOTE_DIR/scripts/pi/restic-backup.sh" ]]; then
     echo "[backup] WARN: restic hata (bildirim restic-backup icinden yapildi)" >&2
     restic_failed=1
   fi
+fi
+KEEP="${CONFIG_BACKUP_KEEP:-14}"
+[[ "$KEEP" =~ ^(0|[1-9][0-9]{0,8})$ ]] || { echo "[backup] invalid CONFIG_BACKUP_KEEP" >&2; exit 1; }
+if (( restic_failed == 0 && KEEP > 0 )); then
+  generations=()
+  for old in "$REMOTE_DIR"/backups/20*; do
+    [[ "${old##*/}" =~ ^20[0-9]{6}-[0-9]{6}$ && -d "$old" && ! -L "$old" && -f "$old/docker-compose.yml" ]] || continue
+    generations+=("$old")
+  done
+  for ((i=0; i<${#generations[@]}-KEEP; i++)); do
+    [[ "${generations[i]}" < "$DEST" ]] || continue
+    rm -rf -- "${generations[i]}"
+  done
 fi
 exit "$restic_failed"

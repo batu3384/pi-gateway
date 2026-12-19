@@ -13,6 +13,37 @@ REALPATH = shutil.which("grealpath") or shutil.which("realpath")
 
 
 class AuxiliaryBackupTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("rsync"), "Requires rsync")
+    def test_config_retention_waits_for_restic_and_keeps_only_caddy_templates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            previous = root / "backups/20200101-000000"
+            caddy = root / "config/caddy"
+            for path in (previous, caddy, root / "compose", root / "scripts/pi", root / "scripts/lib"):
+                path.mkdir(parents=True)
+            for name in ("pi/backup.sh", "lib/env-file.sh", "lib/notify.sh", "lib/unified-login.sh"):
+                shutil.copy2(ROOT / "scripts" / name, root / "scripts" / name)
+            if shutil.which("gmv"):
+                (root / "mv").symlink_to(shutil.which("gmv"))
+            (root / "compose/docker-compose.yml").write_text("services: {}\n")
+            (root / ".env").write_text("CONFIG_BACKUP_KEEP=1\n")
+            (previous / "docker-compose.yml").write_text("previous\n")
+            for name in ("Caddyfile", "Caddyfile.old", "Caddyfile.template", "Caddyfile.tls.template"):
+                (caddy / name).write_text(name)
+            restic = root / "scripts/pi/restic-backup.sh"
+            restic.write_text('#!/bin/bash\nexit "$RESULT"\n')
+            restic.chmod(0o700)
+            clock = root / "date"
+            clock.write_text('#!/bin/bash\necho "$STAMP_FIXTURE"\n')
+            clock.chmod(0o700)
+            for rc, stamp in ((1, "20250101-000000"), (0, "20250102-000000")):
+                env = dict(PATH=f"{root}:{os.environ['PATH']}", REMOTE_DIR=directory, RESULT=str(rc), STAMP_FIXTURE=stamp)
+                result = subprocess.run(["bash", root / "scripts/pi/backup.sh"], env=env, capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, rc, result.stderr)
+                self.assertEqual(previous.exists(), rc != 0)
+                copied = root / "backups" / stamp / "config/caddy"
+                self.assertEqual({p.name for p in copied.iterdir()}, {"Caddyfile.template", "Caddyfile.tls.template"})
+
     def test_failed_auxiliary_stage_never_falls_back_to_live_files_or_prunes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -45,9 +76,13 @@ class AuxiliaryBackupTests(unittest.TestCase):
             grafana = root / "data/grafana/grafana.db"
             grafana.parent.mkdir()
             grafana.write_bytes(b"not a database")
+            devin = root / "native/devin-cli/sessions.db"
+            devin.parent.mkdir(parents=True)
+            with closing(sqlite3.connect(devin)) as db:
+                db.execute("CREATE TABLE sessions(id)")
             env = dict(PATH=f"{root}:{os.environ['PATH']}", REMOTE_DIR=str(root),
                        RESTIC_IMAGE="fixture", RESTIC_PASSWORD="fixture", PI_USER="root",
-                       OPENBOT_DATA_ROOT=str(root / "native"), ENABLE_VAULTWARDEN="true",
+                       OPENBOT_DATA_ROOT=str(root / "native"), ENABLE_VAULTWARDEN="true", BACKUP_INCLUDE_DEVIN_SESSIONS="false",
                        ENABLE_GATUS="false", ENABLE_NETALERTX="false")
             for enabled in ("true", "false"):
                 with self.subTest(enabled=enabled):
@@ -59,6 +94,9 @@ class AuxiliaryBackupTests(unittest.TestCase):
                     self.assertEqual(result.returncode, int(enabled == "true"), result.stderr)
                     argv = args.read_text().splitlines()
                     self.assertIn("backup", argv)
+                    self.assertEqual("/backup/recovery/sqlite-missing-required.txt" in argv, enabled == "true")
+                    self.assertNotIn("/backup/openbot-devin", argv)
+                    self.assertFalse(any(":/backup/openbot-devin/" in v for v in argv))
                     self.assertNotIn("forget", argv)
                     self.assertTrue(any(v.endswith(":/backup/data/vaultwarden/db.sqlite3:ro") for v in argv))
                     excludes = {val for opt, val in zip(argv, argv[1:]) if opt == "--exclude"}

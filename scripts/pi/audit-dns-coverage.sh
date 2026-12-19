@@ -210,8 +210,8 @@ def load_names():
         pass
     db_ip, db_mac, netalert_seen = {}, {}, {}
     db_readable = False
-    db = os.path.join(os.environ.get("REMOTE_DIR", ""), "data/netalertx/db/app.db")
-    if os.path.isfile(db):
+    db = os.environ.get("NETALERTX_DB") or os.path.join(os.environ.get("REMOTE_DIR", ""), "data/netalertx/db/app.db")
+    if (os.environ.get("ENABLE_NETALERTX") or "true") == "true" and os.path.isfile(db):
         try:
             import sqlite3
             con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -463,6 +463,7 @@ def write_state(status, exit_code):
         "coverage_percent": strict_cov,
         "active_devices": strict_total,
         "using_pi_dns": using,
+        "verified_clients": {ip: mac_for(ip) for ip in sorted(using_ips) if mac_for(ip) != "?"},
         "reported_devices": total,
         "unverified_devices": len(unverified),
         "inventory_fresh": bool(modem["fresh"]),
@@ -478,7 +479,8 @@ def write_state(status, exit_code):
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, ensure_ascii=False)
             fh.write("\n")
-        os.chmod(tmp_path, 0o644)
+        # Device evidence is private; gateway-state exports only aggregate counts.
+        os.chmod(tmp_path, 0o600)
         os.replace(tmp_path, path)
     except OSError as exc:
         if tmp_path:
@@ -486,7 +488,7 @@ def write_state(status, exit_code):
                 os.unlink(tmp_path)
             except OSError:
                 pass
-        print(f"[WARN] DNS coverage state yazilamadi: {exc}", file=sys.stderr)
+        sys.exit(f"DNS coverage state yazilamadi: {exc}")
 
 
 def finish(status, exit_code):
@@ -544,9 +546,9 @@ case "$rc" in
     ;;
   10|11)
     if [[ "$BYPASS_CHECK" == "warn" ]]; then
-      note_warn "DNS kapsami dusuk — bazi cihazlar Pi DNS kullanmiyor"
+      note_warn "DNS kapsamı düşük — bazı cihazların Pi DNS kullanımı doğrulanamadı"
     else
-      note_fail "DNS kapsami dusuk — bazi cihazlar Pi DNS kullanmiyor"
+      note_fail "DNS kapsamı düşük — bazı cihazların Pi DNS kullanımı doğrulanamadı"
       fail=1
     fi
     ;;

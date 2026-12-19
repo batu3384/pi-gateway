@@ -200,7 +200,7 @@ notify_repeat_sec_for() {
     adguard-filters) printf '%s' "$NOTIFY_SLO_REPEAT_SEC" ;;
     restic-ok) printf '%s' "${NOTIFY_BACKUP_OK_COOLDOWN_SEC:-86400}" ;;
     ibb-hki) printf '%s' "${NOTIFY_IBB_REPEAT_SEC:-21600}" ;;
-    netalert-new-device) printf '%s' "${NOTIFY_NEW_DEVICE_REPEAT_SEC:-60}" ;;
+    netalert-new-device|network-intel-new) printf '%s' "${NOTIFY_NEW_DEVICE_REPEAT_SEC:-60}" ;;
     *) printf '%s' "$NOTIFY_REPEAT_SEC" ;;
   esac
 }
@@ -424,7 +424,10 @@ notify_message() {
     cooldown=0
   fi
 
-  notify_enabled || return 0
+  if ! notify_enabled; then
+    [[ "${NOTIFY_STRICT_RETURN:-0}" != "1" ]] || return 2
+    return 0
+  fi
   notify_send_lock_acquire || { [[ "${NOTIFY_STRICT_RETURN:-0}" == "1" ]] && return 2; return 0; }
   if ! notify_rate_ok "$key" "$cooldown"; then
     notify_send_lock_release
@@ -964,12 +967,14 @@ notify_latency_ok() {
 
 notify_ibb_hki_warn() {
   local detail="$1"
-  local body graf
-  graf="$(notify_escape_html "$(notify_panel_url grafana)")"
+  local body graf=""
+  if [[ "${ENABLE_GRAFANA:-false}" == "true" ]]; then
+    graf="Grafik: $(notify_escape_html "$(notify_panel_url grafana)")"
+  fi
   body="$(notify_html_alert \
     "İBB açık veri istasyon ölçümü eşik üstü (${detail})." \
     "• Hassas gruplar dışarıda temkinli olsun." \
-    "Grafik: ${graf}")"
+    "$graf")"
   notify_send_with_transition "ibb-hki" "fail" "📋 Hava Kalitesi Uyarısı (HKI)" "$body" "HTML"
 }
 

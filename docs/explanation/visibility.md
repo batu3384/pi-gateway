@@ -23,9 +23,31 @@ GRAFANA_ADMIN_PASSWORD=  # empty -> AGH_ADMIN_PASSWORD with UNIFIED_LOGIN
 make deploy              # apply Compose profile changes
 ```
 
-Disabling Grafana leaves metrics collection and existing dashboard data intact.
+Grafana requires `ENABLE_MONITORING=true`. Disabling Grafana leaves metrics
+collection and existing dashboard data intact.
 Log Digest and Network Intelligence run from the gateway jobs, without separate
 long-running containers. Run `make test-remote` after changing profiles.
+
+## Evidence and privacy
+
+Glance reads `public/state.json`, not the operator's `state.json`. Device
+names and free-form SSD incident details stay private. The dashboard reads
+OpenBot and Personal Ops counts from the watchdog textfile, not a second
+connection to the live application databases. Missing or expired readings are
+unknown (`-1` for numeric values), not successful checks.
+
+| Evidence | Validity | Interpretation |
+|----------|----------|----------------|
+| OpenBot watchdog | 6 minutes | Service state, agent memory and delivery counters |
+| Inventory and log summaries | 12 minutes | Inventory also needs a fresh source. Log counts are bounded samples, not a complete 24-hour total. |
+| DNS coverage | `ADGUARD_DNS_COVERAGE_STATE_MAX_AGE_SEC` (default 1200) | The device view requires the same IP and MAC. A missing match is not evidence of bypass. |
+
+Only explicit MAC aliases count as trusted. Names and previous IP assignments
+are not authorization. The modem timer writes observations; the gateway exporter
+merges them with NetAlertX and local neighbor evidence. The notification timer
+acknowledges at most five inventory candidates per batch after durable enqueue.
+That acknowledgement prevents repeat alerts; **it is not a delivery receipt**.
+The OpenBot outbox tracks delivery and retries independently.
 
 ## Grafana
 

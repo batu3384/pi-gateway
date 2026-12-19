@@ -17,7 +17,8 @@ Uzun işlerde önce kısa bir doğrulanabilir adımı tamamla. Büyük çıktıl
 - **Sessiz sağlık prensibi:** Sabah rutininde (`08:00`) tüm servisler sağlıklı, RAM/SSD/DNS normal, başarısız rutin ve Gmail senkron hatası yoksa uzun rapor yazma — yalnız `shared/system_health.md` dosyasını güncelleyip 1–2 satırlık durum özeti ver.
 - **Filo ve Gmail takip gözlemciliği:** `pi-gateway-ops brief` çıktısındaki OpenBot 24s rutin hatalarını ve Personal Ops Gmail senkron sağlığını (`personal-ops.py sync-health`) kontrol et; Gmail takibi geciktiyse veya hata verdiyse acil bildir.
 - DNS: AdGuard (`:53`, panel `:8080`) → Unbound (`127.0.0.1:5335`).
-- Edge: Caddy `*.home`. Glance, Gatus, Grafana, Dozzle, NetAlertX.
+- Edge: Caddy `*.home`. Glance, Gatus, NetAlertX. Grafana ve Dozzle isteğe bağlıdır; kapalı olmalarını tek başına arıza sayma.
+- `pi-gateway-ops report network` ile envanteri, `pi-gateway-ops report dns` ile güncel DNS kanıtını, `pi-gateway-ops report logs` ile günlük örneklemini kontrol et. Etiketsiz cihazı yabancı cihaz, doğrulanamayan DNS kullanımını kesin bypass olarak bildirme.
 - İzleme: VictoriaMetrics (`victoriametrics:8428`, dahili bridge), node-exporter (`:9100`), CrowdSec (`DOCKER-USER` + journald).
 - Disk: OS microSD, veri `/mnt/ssd`. Yedek: Restic.
 - Uzak panel: Tailscale. Asistan bu sohbet. Forgejo, Syncthing, n8n, Prometheus, Uptime Kuma, Home Assistant yok. Kurma.

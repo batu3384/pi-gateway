@@ -43,6 +43,28 @@ print(json.load(sys.stdin).get('Self',{}).get('DNSName','').rstrip('.'))
 ")"
 [[ -n "$TS_DNS" ]] || { log "HATA: Tailscale DNS adi alinamadi"; exit 1; }
 log "Tailscale panel: https://${TS_DNS}"
+prev_serve="$(tailscale serve status --json)" || { log "HATA: Serve durumu okunamadı"; exit 1; }
+# Only change a dedicated listener if it is empty or exclusively proxies our backend.
+managed_ports="$(printf '%s' "$prev_serve" | python3 -c '
+import json, sys
+host, *pairs = sys.argv[1:]
+state = json.load(sys.stdin) or {}
+web = state.get("Web") or {}
+used = {443}
+for pair in pairs:
+    port, backend = map(int, pair.split(":"))
+    if port in used or not 1 <= port <= 65535 or not 1 <= backend <= 65535:
+        sys.exit("Invalid or duplicate Serve port")
+    used.add(port)
+    listeners = [addr for addr in web if addr.endswith(f":{port}")]
+    if not listeners and str(port) not in (state.get("TCP") or {}):
+        continue
+    addr = f"{host}:{port}"
+    if listeners != [addr] or web[addr].get("Handlers") != {"/": {"Proxy": f"http://127.0.0.1:{backend}"}}:
+        sys.exit(f"Refusing to replace unrelated Serve listener on {port}")
+    print(port)
+' "$TS_DNS" "${VAULTWARDEN_TS_PORT:-8443}:${VAULTWARDEN_PORT:-8222}" "$GATUS_TS_PORT:$GATUS_PORT" \
+  "$GRAFANA_TS_PORT:$GRAFANA_PORT" "$DOZZLE_TS_PORT:$DOZZLE_PORT")"
 # Caddy: path tabanli uzaktan erisim blogu
 if [[ -f "$CADDYFILE" ]]; then
   ENABLE_GATUS="${ENABLE_GATUS:-true}" \
@@ -54,6 +76,7 @@ if [[ -f "$CADDYFILE" ]]; then
   DOZZLE_TS_PORT="$DOZZLE_TS_PORT" \
   python3 - "$CADDYFILE" "$MARKER" "$TS_DNS" "$LAN_DOMAIN" "$PI_IP" "$ADGUARD_WEB_PORT" "$NETALERTX_PORT" "$NETALERTX_LISTEN_ADDR" <<'PY'
 import os
+import subprocess
 import sys
 from pathlib import Path
 caddyfile, marker, ts_dns, domain, pi_ip, agh_port, nax_port, nax_host = sys.argv[1:9]
@@ -117,21 +140,25 @@ if start in text:
     text = pre.rstrip() + "\n\n" + block + post.lstrip()
 else:
     text = text.rstrip() + "\n\n" + block + "\n"
+check = subprocess.run(["docker", "exec", "-i", "caddy", "caddy", "validate", "--adapter", "caddyfile", "--config", "-"],
+                       input=text, text=True, capture_output=True, timeout=20)
+if check.returncode:
+    sys.exit("Caddy validation failed; keeping the previous configuration")
 path.write_text(text)
 Path(marker).write_text(f"{ts_dns}\n")
 print(f"[tailscale-serve] Caddy blogu guncellendi: {ts_dns}")
 PY
-  docker exec caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null \
-    || docker restart caddy >/dev/null 2>&1 || true
+else
+  log "HATA: Caddyfile yok"
+  exit 1
 fi
 mkdir -p /var/lib/pi-gateway 2>/dev/null || sudo mkdir -p /var/lib/pi-gateway
 sudo chown "${STATE_OWNER}:${STATE_OWNER}" /var/lib/pi-gateway 2>/dev/null || true
 echo "https://${TS_DNS}" | sudo tee /var/lib/pi-gateway/tailscale-panel-url >/dev/null 2>&1 || true
-bash "$(dirname "$0")/setup-caddy-lan-ip.sh" || true
+bash "$SCRIPT_DIR/setup-caddy-lan-ip.sh"
 
 # Caddy binds loopback :8088 for Serve — Serve terminates TLS, proxies HTTP locally (LAN cannot spoof)
 serve_target="http://127.0.0.1:8088"
-prev_serve="$(tailscale serve status 2>/dev/null || true)"
 log "tailscale serve -> ${serve_target} (Caddy http://MagicDNS, TLS=Serve)"
 if ! sudo tailscale serve --bg "$serve_target" 2>&1; then
   # A global reset would also remove the Spider and Vaultwarden handlers.
@@ -142,12 +169,12 @@ fi
 ts_ip="$(tailscale ip -4 2>/dev/null | head -1 || true)"
 code="000"
 if [[ -n "$ts_ip" ]]; then
-  code="$(curl -sk -o /dev/null -w '%{http_code}' --connect-timeout 5 \
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 \
     --resolve "${TS_DNS}:443:${ts_ip}" "https://${TS_DNS}/" 2>/dev/null || echo 000)"
 fi
 case "$code" in
-  000|502|503) log "WARN: Serve smoke https://${TS_DNS}/ -> HTTP ${code}" ;;
-  *) log "Serve smoke OK (HTTP ${code})" ;;
+  200) log "Serve smoke OK (HTTP ${code})" ;;
+  *) log "WARN: Serve smoke https://${TS_DNS}/ -> HTTP ${code}" ;;
 esac
 # Spider panel (/panel): preserve /panel prefix so redirects & spider-web.js resolve cleanly
 if grep -qE ":${SPIDER_PANEL_PORT}\b" < <(ss -lnt 2>/dev/null || true) || grep -q '127.0.0.1:'"${SPIDER_PANEL_PORT}" <<<"$prev_serve"; then
@@ -163,7 +190,7 @@ serve_port_toggle() {
     if sudo tailscale serve --bg --https="${ts_port}" "${target}" 2>&1; then
       local scode="000"
       if [[ -n "$ts_ip" ]]; then
-        scode="$(curl -sk -o /dev/null -w '%{http_code}' --connect-timeout 5 \
+        scode="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 \
           --resolve "${TS_DNS}:${ts_port}:${ts_ip}" "https://${TS_DNS}:${ts_port}${probe_path}" 2>/dev/null || echo 000)"
       fi
       case "$scode" in
@@ -171,10 +198,11 @@ serve_port_toggle() {
         *) log "WARN: ${label} Serve smoke https://${TS_DNS}:${ts_port}${probe_path} -> HTTP ${scode}" ;;
       esac
     else
-      log "WARN: ${label} Tailscale Serve baslatilamadi (port ${ts_port})"
+      log "HATA: ${label} Tailscale Serve baslatilamadi (port ${ts_port})"
+      return 1
     fi
-  elif grep -q ":${ts_port}" <<<"$prev_serve"; then
-    sudo tailscale serve --https="${ts_port}" off >/dev/null 2>&1 || true
+  elif grep -Fxq -- "$ts_port" <<<"$managed_ports"; then
+    sudo tailscale serve --https="${ts_port}" off >/dev/null
     log "${label} Serve kapatildi (port ${ts_port})"
   fi
 }

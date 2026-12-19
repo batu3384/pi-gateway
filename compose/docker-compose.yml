@@ -289,7 +289,7 @@ services:
     mem_limit: 96m
     cpus: "0.5"
     pids_limit: 64
-    profiles: ["monitoring"]
+    profiles: ["monitoring", "grafana"]
     command:
       - --path.procfs=/host/proc
       - --path.sysfs=/host/sys
@@ -314,7 +314,7 @@ services:
     mem_limit: 256m
     cpus: "1.0"
     pids_limit: 128
-    profiles: ["monitoring"]
+    profiles: ["monitoring", "grafana"]
     depends_on:
       node-exporter:
         condition: service_started

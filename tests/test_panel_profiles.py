@@ -1,5 +1,7 @@
+import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -13,6 +15,47 @@ ASSETS = runpy.run_path(str(ROOT / "scripts/lib/panel_assets.py"))
 
 
 class PanelTests(unittest.TestCase):
+    def test_generated_acl_keeps_direct_ports_opt_in_and_profile_scoped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fake = root / "tailscale"
+            fake.write_text("#!/bin/sh\nexit 99\n")
+            fake.chmod(0o700)
+            env = dict(REMOTE_DIR=directory, PATH=f"{root}:{os.environ['PATH']}",
+                       TAILSCALE_ACL_OWNER="owner@example.com", LAN_SUBNET_CIDR="192.0.2.0/24",
+                       ACL_TEMPLATE=str(ROOT / "config/tailscale/acl.hujson.example"))
+
+            def render(**flags):
+                result = subprocess.run(["bash", ROOT / "scripts/pi/setup-tailscale-acl.sh"],
+                                        env={**env, **flags}, capture_output=True, timeout=10)
+                result.check_returncode()
+                text = (root / "config/tailscale/acl.hujson").read_text()
+                acl = json.loads(re.sub(r"(?m)^\s*//.*$", "", text))
+                return {int(v.split(":")[-1]) for v in acl["acls"][0]["dst"]}
+
+            base = {22, 53, 80, 443}
+            self.assertEqual(render(), base | {8444})
+            self.assertEqual(render(TS_PANEL_DIRECT_PORTS="true", ENABLE_GATUS="false", ENABLE_NETALERTX="false",
+                                    ENABLE_DOZZLE="true", DOZZLE_PORT="9091"), base | {3040, 8080, 9091, 8446})
+            with self.assertRaises(subprocess.CalledProcessError):
+                render(ENABLE_GRAFANA="true", GRAFANA_TS_PORT="8444")
+
+    def test_restart_monitoring_reads_pi_flags_before_invoking_docker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "compose").mkdir()
+            docker = root / "docker"
+            docker.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\n')
+            docker.chmod(0o700)
+            env = dict(REMOTE_DIR=directory, PATH=f"{root}:{os.environ['PATH']}")
+            for flags, expected in (("ENABLE_MONITORING=false", "disabled"),
+                                    ("ENABLE_GRAFANA=true", "--profile grafana up -d victoriametrics node-exporter grafana"),
+                                    ("ENABLE_GRAFANA=false", "--profile monitoring up -d victoriametrics node-exporter")):
+                (root / ".env").write_text(flags + "\n")
+                result = subprocess.check_output(["bash", ROOT / "scripts/pi/restart-monitoring-stack.sh"],
+                                                 env=env, text=True, timeout=10)
+                self.assertTrue(result.strip().endswith(expected), result)
+
     def test_assets_require_both_types_and_reject_html_fallback(self):
         html = b"""<link rel="stylesheet" href='css/bundle.css?v=1'>
                    <script src="//elsewhere.invalid/test.js"></script>
@@ -22,7 +65,9 @@ class PanelTests(unittest.TestCase):
         def curl(args, **kwargs):
             url = args[-1]
             calls.append(url)
-            if url.endswith(".js"):
+            if url.endswith(("/p/logs/", "/p/grafana/", "/p/devices/", "/p/status/")):
+                data = b"disabled\n404\ttext/plain\t"
+            elif url.endswith(".js"):
                 data = b"js\n200\ttext/javascript; charset=utf-8\t"
             elif ".css?" in url:
                 data = b"css\n200\ttext/css\t"
@@ -35,6 +80,7 @@ class PanelTests(unittest.TestCase):
                 ASSETS["probe"]("gateway.test", "192.0.2.1", False)
                 self.assertIn("https://gateway.test/p/dns/js/app.js", calls)
                 self.assertIn("https://gateway.test/p/dns/css/bundle.css?v=1", calls)
+                self.assertIn("https://gateway.test/p/grafana/", calls)
                 self.assertTrue(all(url.startswith("https://gateway.test/") for url in calls))
                 html = b"<script src='js/app.js'></script>"
                 with self.assertRaisesRegex(ValueError, "Missing .css"):
@@ -43,6 +89,8 @@ class PanelTests(unittest.TestCase):
                     [], 0, stdout=b"<html/>\n200\ttext/html\t")):
                 with self.assertRaises(ValueError):
                     ASSETS["request"]("gateway.test", "192.0.2.1", "443", "/app.js", {"text/javascript"})
+                with self.assertRaisesRegex(ValueError, "Disabled panel"):
+                    ASSETS["request"]("gateway.test", "192.0.2.1", "443", "/p/logs/", (), disabled=True)
 
     @unittest.skipUnless(shutil.which("envsubst"), "Requires gettext envsubst")
     def test_rendered_panels_follow_compose_profiles(self):
@@ -68,6 +116,12 @@ class PanelTests(unittest.TestCase):
             htpasswd = root / "htpasswd"
             htpasswd.write_text("#!/bin/sh\ncat >/dev/null\necho fixture:fixture-hash\n")
             htpasswd.chmod(0o700)
+            invalid = subprocess.run(["bash", str(root / "scripts/mac/render-config.sh")],
+                                     env=dict(HOME=directory, PATH=f"{root}:{os.environ['PATH']}", CI="true",
+                                              ENABLE_MONITORING="false", ENABLE_GRAFANA="true"),
+                                     capture_output=True, timeout=20)
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertIn(b"requires ENABLE_MONITORING=true", invalid.stdout + invalid.stderr)
             for tls, logs, charts in (("true", False, False), ("true", True, False),
                                       ("false", False, True), ("false", True, True)):
                 env = dict(HOME=directory, PATH=f"{root}:{os.environ['PATH']}", CI="true", ENABLE_TLS=tls)

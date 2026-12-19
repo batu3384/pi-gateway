@@ -17,6 +17,80 @@ DATABASE = "data/netalertx/db/app.db"
 
 @unittest.skipUnless(RESTIC, "Requires native restic")
 class ResticOfflineDrillTests(unittest.TestCase):
+    def test_pull_retains_older_copies_if_drill_or_marker_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            tools, backup, source = root / "bin", root / "mac", root / "source/backup"
+            repo = root / "pi-repo"
+            for path in (tools, backup, source / "config", source / "compose", source / "recovery",
+                         (source / DATABASE).parent, root / "scripts/mac", root / "scripts/lib"):
+                path.mkdir(parents=True, exist_ok=True)
+            for name in ("mac/backup-pull.sh", "mac/backup-restore-drill.sh", "lib/common.sh",
+                         "lib/env-file.sh", "lib/unified-login.sh", "lib/images.sh", "lib/recovery-sqlite.py"):
+                shutil.copy2(ROOT / "scripts" / name, root / "scripts" / name)
+            env = dict(PATH=f"{tools}:{os.environ['PATH']}", HOME=directory, TMPDIR=directory,
+                       MAC_BACKUP_DEST=str(backup), RESTIC_PASSWORD="fixture", RESTIC_IMAGE="fixture",
+                       PI_STATIC_IP="192.0.2.15", MAC_BACKUP_KEEP_PREVIOUS="1", RESTIC_AUTO_DRILL_INTERVAL_SEC="0")
+            # Replace transport only. The pull, repository check and drill run the real programs.
+            for name, body in {
+                "docker": "exit 1",
+                "date": 'if [[ "$1" == "+%Y%m%d-%H%M%S" ]]; then echo "$STAMP_FIXTURE"; else exec /bin/date "$@"; fi',
+                "ssh": """
+case "${!#}" in
+    'test -f '*) exit 1 ;;
+    'python3 - '*)
+        [[ "$MARKER_FAIL" != 1 ]] || exit 1
+        stamp="${!#}"; stamp="${stamp#python3 - }"
+        sed 's|/var/lib/pi-gateway|.|g' | python3 - "${stamp//\\'/}" ;;
+    true|sudo*) exit 0 ;;
+    *) exit 99 ;;
+esac""",
+                "rsync": 'case "${!#}" in */restic/) cp -R "$HOME/pi-repo/." "${!#}" ;; */config/) exit 0 ;; *) exit 99 ;; esac',
+            }.items():
+                tool = tools / name
+                tool.write_text("#!/bin/bash\n" + body + "\n")
+                tool.chmod(0o700)
+            (source / "config/service.conf").write_text("fixture\n")
+            (source / "compose/compose.yaml").write_text("services: {}\n")
+            (source / "recovery/sqlite-manifest.txt").write_text(DATABASE + "\n")
+            with closing(sqlite3.connect(source / DATABASE)) as db:
+                db.executescript("CREATE TABLE Devices(id); CREATE TABLE Settings(id);")
+            subprocess.run([RESTIC, "-r", repo, "init"], env=env, capture_output=True, check=True)
+            previous = backup / ".restic-previous.20200101-000000"
+            shutil.copytree(repo, previous)
+            missing = source / "recovery/sqlite-missing-required.txt"
+            missing.write_text("data/gatus/gatus.db\n")
+
+            def snapshot():
+                subprocess.run([RESTIC, "-r", repo, "backup", "backup"], cwd=source.parent,
+                               env=env, capture_output=True, check=True, timeout=30)
+
+            def pull(stamp, **flags):
+                return subprocess.run(["bash", root / "scripts/mac/backup-pull.sh"], cwd=root,
+                                      env={**env, **flags, "STAMP_FIXTURE": stamp}, capture_output=True, text=True, timeout=60)
+
+            snapshot()
+            shutil.copytree(repo, backup / "restic")
+            failed = pull("20250101-000000")
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("Incomplete snapshot", failed.stderr)
+            self.assertTrue(previous.is_dir())
+            self.assertTrue((backup / ".last-restore-drill-failure").is_file())
+            stamp = (root / "last-offsite-backup").stat().st_mtime
+            self.assertLessEqual(stamp, (root / "last-offsite-pull").stat().st_mtime)
+            missing.unlink()
+            snapshot()
+            failure = pull("20250102-000000", MARKER_FAIL="1")
+            self.assertNotEqual(failure.returncode, 0)
+            self.assertIn("freshness markers failed", failure.stdout)
+            self.assertEqual(stamp, (root / "last-offsite-backup").stat().st_mtime)
+            self.assertTrue(previous.is_dir())
+            success = pull("20250103-000000")
+            self.assertEqual(success.returncode, 0, success.stdout + success.stderr)
+            self.assertTrue((backup / ".last-restore-drill").is_file())
+            self.assertEqual(len(list(backup.glob(".restic-previous.*"))), 1)
+            self.assertFalse(previous.exists())
+
     def test_local_copy_restores_selected_snapshot_without_writing_markers_or_repo(self):
         with tempfile.TemporaryDirectory(prefix="restic-offline-test-") as directory:
             root = Path(directory).resolve()
@@ -82,6 +156,19 @@ class ResticOfflineDrillTests(unittest.TestCase):
             self.assertTrue(report["sqliteManifestPresent"])
             self.assertGreater(report["restoreBytesEstimate"], 0)
             self.assertEqual(repository_hashes(), healthy)
+
+            missing = source / "recovery/sqlite-missing-required.txt"
+            missing.write_text("data/gatus/gatus.db\n")
+            restic("backup", "--host", "fixture", "backup")
+            partial = drill("--json")
+            self.assertNotEqual(partial.returncode, 0)
+            self.assertIn("Incomplete snapshot", partial.stderr)
+            self.assertEqual(partial.stdout, "")
+            (source / "compose/compose.yaml").rename(source / "compose/other.txt")
+            restic("backup", "--host", "fixture", "backup")
+            invalid = drill("--json")
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertIn("compose tanimi", invalid.stderr)
 
             for pack in (repo / "data").glob("*/*"):
                 if pack.is_file():

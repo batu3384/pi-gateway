@@ -162,6 +162,10 @@ Experimental SSD root: [SSD root](../how-to/ssd-root.md) and `scripts/mac/migrat
 | `LOCAL_BACKUP_MAX_AGE_HOURS` | `26` | `0` disables the local snapshot age SLO |
 | `DISK_PRUNE_PCT` / `DISK_PRUNE_FORCE_PCT` | `65` / `70` | SD root prune (`prune-sd-space.sh`); the force level ignores the 24 h cooldown |
 | `MAC_BACKUP_DEST` | `~/Backups/pi-gateway` | `make backup-pull` destination |
+| `MAC_BACKUP_KEEP_PREVIOUS` | `2` | Previous repositories retained after a successful automated `latest` drill; minimum 1 |
+| `RESTIC_AUTO_DRILL` | `true` | `false` skips the automated restore and previous-generation pruning |
+| `RESTIC_AUTO_DRILL_INTERVAL_SEC` | `2160000` | Minimum interval between automated drills (25 days) |
+| `BACKUP_INCLUDE_DEVIN_SESSIONS` | `true` | Include the native Devin session database in the encrypted SQLite backup |
 | `OFFSITE_BACKUP_MAX_AGE_DAYS` | `7` | `0` disables the check |
 | `BACKUP_DRILL_MAX_AGE_DAYS` | `30` | Restore drill SLA (`make backup-restore-drill`); `0` off |
 | `WEAK_BACKUP_OK` | unset | `yes` lets `make doctor` accept a stale offsite copy |

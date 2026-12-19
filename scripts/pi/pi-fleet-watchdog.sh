@@ -223,8 +223,9 @@ fi
 printf '%s\n' "$(date -Is)" >"$HB"
 python3 "${SCRIPT_DIR}/../lib/openbot-metrics.py" \
   --db "$OB_DB" \
+  --personal-ops-db "${PERSONAL_OPS_DB:-${OPENBOT_DATA_ROOT:-/mnt/ssd/openbot-native}/OpenBot/Shared/Data/personal-ops.db}" \
   --url-file "$(dirname "$OB_DB")/automation/url" \
-  --out "/var/lib/pi-gateway/metrics/pi_gateway_openbot.prom" || observer="${observer:+$observer }metrics"
+  --out "${PI_GATEWAY_METRICS_DIR:-/var/lib/pi-gateway/metrics}/pi_gateway_openbot.prom" || observer="${observer:+$observer }metrics"
 check telemetry "OpenBot ölçümleri eksik" "$observer"
 [[ -z "$observer" ]] || exit 1
 exit 0

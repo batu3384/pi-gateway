@@ -74,21 +74,13 @@ PY
 }
 
 _cmd_dns() {
-  local audit="${REMOTE_DIR}/scripts/pi/audit-dns-coverage.sh"
   local state="${ADGUARD_DNS_COVERAGE_STATE_PATH:-/var/lib/pi-gateway/dns-coverage-state.json}"
-  if [[ -x "$audit" ]]; then
-    ADGUARD_COVERAGE_AUDIT_MODE=warn REMOTE_DIR="$REMOTE_DIR" bash "$audit" >/tmp/pi-gw-dns-ops.log 2>&1 || true
-  fi
-  python3 - "$state" <<'PY'
-import html, json, sys
+  python3 - "$state" "$SCRIPT_DIR/../lib" <<'PY'
+import html, sys
 from pathlib import Path
-path = Path(sys.argv[1])
-st = {}
-if path.is_file():
-    try:
-        st = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        pass
+sys.path.insert(0, sys.argv[2])
+from gateway_observations import dns_coverage
+st = dns_coverage(Path(sys.argv[1]))
 pct = st.get("coverage_percent", -1)
 active = st.get("active_devices", -1)
 using = st.get("using_pi_dns", -1)
@@ -97,7 +89,7 @@ lines = ["<b>DNS kapsam</b>"]
 if pct >= 0:
     lines.append(f"Doğrulanan: <b>{using}/{active}</b> (%{pct}) — durum <code>{html.escape(str(status))}</code>")
 else:
-    lines.append("Kanıt yok — audit henüz çalışmadı.")
+    lines.append("DNS kapsam denetimi kapalı." if status == "off" else "Güncel DNS kapsam kanıtı yok.")
 lines.append("")
 lines.append("<i>Bypass:</i> make audit-dns · <i>Kart:</i> /menu")
 print("\n".join(lines))
@@ -305,14 +297,16 @@ Kurtarma şu an çalışıyor."
 
 _cmd_network() {
   local py="${SCRIPT_DIR}/../lib/network_intel.py"
+  local dir
+  dir="$(dirname "${PI_GATEWAY_STATE_JSON:-/var/lib/pi-gateway/state.json}")"
   [[ -f "$py" ]] || py="${REMOTE_DIR}/scripts/lib/network_intel.py"
-  python3 "$py" report
+  python3 "$py" report --summary "$dir/network-intel-summary.json" --db "$dir/network-intel.db"
 }
 
 _cmd_logs() {
   local py="${SCRIPT_DIR}/../lib/log_digest.py"
   [[ -f "$py" ]] || py="${REMOTE_DIR}/scripts/lib/log_digest.py"
-  python3 "$py" report
+  python3 "$py" report --out "$(dirname "${PI_GATEWAY_STATE_JSON:-/var/lib/pi-gateway/state.json}")/log-digest.json"
 }
 
 case "$CMD" in

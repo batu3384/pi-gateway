@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import argparse
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import html
 import ipaddress
 import json
 import os
@@ -25,10 +26,10 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from gateway_observations import dns_coverage  # noqa: E402
 from modem_inventory import load_modem_inventory  # noqa: E402
 
 MAC_RE = re.compile(r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$", re.I)
-NOISE_PREFIXES = ("01:", "33:", "ff:")
 BAD_NAMES = frozenset({"", "?", "(name not found)", "(unknown)", "unknown", "unknown device", "unnamed", "n/a", "-"})
 
 SCHEMA_SQL = """
@@ -66,6 +67,7 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS events_kind_ts ON events(kind, ts, device_key);
 """
 
 
@@ -84,7 +86,7 @@ def _is_privacy_mac(mac: str) -> bool:
 
 
 def _is_noise_mac(mac: str) -> bool:
-    return not mac or mac.startswith(NOISE_PREFIXES)
+    return not mac or mac == "00:00:00:00:00:00" or bool(int(mac[:2], 16) & 1)
 
 
 def _clean_name(raw: Any) -> str:
@@ -104,9 +106,9 @@ def _load_aliases(path: Path) -> dict[str, str]:
         raw = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
             for k, v in raw.items():
-                name = _clean_name(v)
+                name = _clean_name(v) if isinstance(v, str) else ""
                 if k and name:
-                    out[str(k).strip().lower()] = name
+                    out[_norm_mac(k) or str(k).strip().lower()] = name
     except (OSError, json.JSONDecodeError):
         pass
     return out
@@ -119,10 +121,10 @@ def _in_lan_subnet(ip: str, lan_net: ipaddress.IPv4Network | None) -> bool:
         addr = ipaddress.ip_address(ip)
     except ValueError:
         return False
-    if addr.is_loopback or addr.is_multicast or addr.is_link_local:
+    if addr.version != 4 or addr.is_loopback or addr.is_multicast or addr.is_link_local or addr.is_unspecified:
         return False
     if lan_net is not None:
-        return addr in lan_net
+        return addr in lan_net and addr not in {lan_net.network_address, lan_net.broadcast_address}
     return True
 
 
@@ -170,13 +172,23 @@ def _collect_kernel_arp(
     return [], False
 
 
-def _collect_netalert(db_path: Path, gateway_ip: str = "", pi_ip: str = "") -> tuple[list[dict[str, Any]], bool]:
+def _collect_netalert(db_path: Path, gateway_ip: str, pi_ip: str, now: float) -> tuple[list[dict[str, Any]], str]:
     if not db_path.is_file():
-        return [], False
+        return [], ""
     try:
-        with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1.5)) as con:
+        with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1.5)) as con:
+            # The pinned NetAlertX image stores scanDate in UTC; a writable WAL is not a scan.
+            con.execute("BEGIN")
+            scan = con.execute("SELECT scanDate FROM Online_History ORDER BY rowid DESC LIMIT 1").fetchone()
+            if not scan or not scan[0]:
+                return [], ""
+            stamp = datetime.fromisoformat(str(scan[0]).replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            if not -60 <= now - stamp.timestamp() <= 1800:
+                return [], ""
             cols = {r[1] for r in con.execute("PRAGMA table_info(Devices)")}
-            present_col = "devPresentLastScan" if "devPresentLastScan" in cols else ("devPresent" if "devPresent" in cols else "0")
+            present_col = "devPresentLastScan" if "devPresentLastScan" in cols else "devPresent"
             rows = con.execute(
                 f"SELECT devMac, devLastIP, devName, devVendor, COALESCE({present_col}, 0) "
                 "FROM Devices WHERE COALESCE(devIsArchived, 0)=0"
@@ -197,20 +209,16 @@ def _collect_netalert(db_path: Path, gateway_ip: str = "", pi_ip: str = "") -> t
                     "source": "netalertx",
                     "active": True,
                 })
-            return out, True
-    except (sqlite3.Error, OSError):
-        return [], False
+            return out, stamp.isoformat()
+    except (sqlite3.Error, OSError, ValueError, TypeError, OverflowError):
+        return [], ""
 
 
-def _load_dns_coverage_ips(coverage_path: Path) -> set[str]:
-    if not coverage_path.is_file():
+def _load_dns_clients(coverage_path: Path, now: float) -> set[tuple[str, str]]:
+    clients = dns_coverage(coverage_path, now).get("verified_clients")
+    if not isinstance(clients, dict):
         return set()
-    try:
-        raw = json.loads(coverage_path.read_text(encoding="utf-8"))
-        vals = raw.get("using_ips") or []
-        return {str(v).strip() for v in vals if v}
-    except (OSError, json.JSONDecodeError):
-        return set()
+    return {(ip, _norm_mac(mac)) for ip, mac in clients.items() if _norm_mac(mac)}
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any], mode: int = 0o644) -> None:
@@ -240,6 +248,34 @@ def _atomic_write_text(path: Path, text: str, mode: int = 0o644) -> None:
             os.unlink(tmp)
 
 
+def pending_alerts(con: sqlite3.Connection, now: datetime, min_seen: int, cooldown: int,
+                   netalert_enabled: bool = True) -> list[dict[str, Any]]:
+    cutoff = (now - timedelta(seconds=max(0, cooldown))).isoformat(timespec="seconds")
+    fresh_since = (now - timedelta(minutes=12)).isoformat(timespec="seconds")
+    rows = con.execute(
+        "SELECT device_key, mac, ip, vendor, privacy_mac, seen_count, last_source FROM devices "
+        "WHERE trust='unknown' AND state='online' AND seen_count>=? AND last_seen BETWEEN ? AND ? "
+        "AND last_alerted_at<=? ORDER BY last_alerted_at, first_seen, device_key",
+        (max(1, min_seen), fresh_since, now.isoformat(timespec="seconds"), cutoff),
+    )
+    return [
+        {"device_key": key, "mac": mac, "ip": ip or "?", "vendor": vendor, "privacy_mac": bool(priv),
+         "seen_count": seen, "sources": sources.split(",")}
+        for key, mac, ip, vendor, priv, seen, sources in rows
+        if priv or not netalert_enabled or "netalertx" not in sources.split(",")
+    ]
+
+
+def acknowledge(con: sqlite3.Connection, keys: list[str], now: datetime) -> None:
+    if not keys or len(keys) > 5 or not all(isinstance(k, str) and MAC_RE.fullmatch(k) for k in keys):
+        raise ValueError("Expected a bounded list of device keys")
+    with con:
+        con.executemany(
+            "UPDATE devices SET last_alerted_at=? WHERE device_key=? AND trust='unknown'",
+            [(now.isoformat(timespec="seconds"), k) for k in keys],
+        )
+
+
 def sync(
     *,
     db_path: Path,
@@ -255,26 +291,23 @@ def sync(
     min_seen_alert: int = 2,
     alert_cooldown_sec: int = 43200,
     collect_arp: bool = True,
+    modem_enabled: bool = True,
+    netalert_enabled: bool = True,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     now_dt = datetime.now(timezone.utc)
     now_iso = now_dt.isoformat(timespec="seconds")
     now_ts = now_dt.timestamp()
 
-    lan_net: ipaddress.IPv4Network | None = None
-    if lan_subnet:
-        try:
-            net = ipaddress.ip_network(lan_subnet, strict=False)
-            if isinstance(net, ipaddress.IPv4Network):
-                lan_net = net
-        except ValueError:
-            lan_net = None
+    lan_net = ipaddress.IPv4Network(lan_subnet, strict=False) if lan_subnet else None
 
     aliases = _load_aliases(aliases_path)
-    modem = load_modem_inventory(str(modem_path))
+    modem = load_modem_inventory(str(modem_path)) if modem_enabled else {}
     modem_fresh = bool(modem.get("fresh"))
-    nax_rows, nax_ok = _collect_netalert(netalert_db, gateway_ip, pi_ip)
+    nax_rows, nax_scan = (_collect_netalert(netalert_db, gateway_ip, pi_ip, now_ts)
+                          if netalert_enabled else ([], ""))
+    nax_ok = bool(nax_scan)
     arp_rows, arp_ok = _collect_kernel_arp(gateway_ip, pi_ip, lan_net=lan_net) if collect_arp else ([], False)
-    dns_ips = _load_dns_coverage_ips(coverage_path)
+    dns_clients = _load_dns_clients(coverage_path, now_ts)
 
     merged: dict[str, dict[str, Any]] = {}
 
@@ -314,15 +347,19 @@ def sync(
         ingest(d["mac"], d["ip"], d["name"], d["vendor"], "netalertx")
 
     for d in arp_rows:
-        if d.get("active", True) or d["mac"] in merged:
+        if d.get("active", True):
             ingest(d["mac"], d["ip"], d["name"], d["vendor"], "kernel_arp")
 
-    source_fresh = modem_fresh or nax_ok or arp_ok
+    source_fresh = modem_fresh or nax_ok or any("kernel_arp" in item["sources"] for item in merged.values())
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    alerts_due: list[dict[str, Any]] = []
 
     with closing(sqlite3.connect(db_path, timeout=5.0)) as con:
         con.executescript(SCHEMA_SQL)
+        con.execute("BEGIN IMMEDIATE")
+        samples = {"zte_modem": modem.get("fetched_at") if modem_fresh else None, "netalertx": nax_scan}
+        prior_samples = dict(con.execute("SELECT key, value FROM meta"))
+        new_sources = {k for k, v in samples.items() if v and v != prior_samples.get(k)}
+        con.executemany("INSERT OR REPLACE INTO meta VALUES (?, ?)", [(k, v) for k, v in samples.items() if v])
         existing = {
             row[0]: {
                 "device_key": row[0],
@@ -350,12 +387,12 @@ def sync(
         }
 
         if not source_fresh:
-            con.execute("UPDATE devices SET state='stale_source' WHERE online=1")
+            con.execute("UPDATE devices SET state='stale_source', dns_verified=0 WHERE online=1")
         else:
             if lan_net is not None:
                 non_lan = [k for k, v in existing.items() if v["ip"] and not _in_lan_subnet(v["ip"], lan_net)]
                 for k in non_lan:
-                    con.execute("DELETE FROM devices WHERE device_key=?", (k,))
+                    con.execute("UPDATE devices SET online=0, state='out_of_scope', dns_verified=0 WHERE device_key=?", (k,))
                     existing.pop(k, None)
             seen_keys: set[str] = set()
             for mac, item in merged.items():
@@ -366,11 +403,15 @@ def sync(
                 prev = existing.get(key)
                 prev_name = prev["display_name"] if prev and _clean_name(prev["display_name"]) and prev["display_name"] != "Tanımlanmadı" else ""
                 display_name = alias or item["name"] or prev_name or "Tanımlanmadı"
-                trust = prev["trust"] if prev and prev["trust"] in {"trusted", "guest"} else ("trusted" if display_name != "Tanımlanmadı" else "unknown")
-                seen_count = (prev["seen_count"] + 1) if prev else 1
-                dns_ver = 1 if (ip and ip in dns_ips) else (prev["dns_verified"] if prev and not dns_ips else 0)
+                # Hostnames and DHCP addresses are labels, not operator approval.
+                trust = "trusted" if mac in aliases else ("guest" if prev and prev["trust"] == "guest" else "unknown")
+                observed = bool(new_sources.intersection(item["sources"])) or (
+                    "kernel_arp" in item["sources"] and (not prev or prev["last_seen"] != now_iso)
+                )
+                last_seen = now_iso if observed or not prev else prev["last_seen"]
+                seen_count = prev["seen_count"] + int(observed) if prev and prev["online"] else 1
+                dns_ver = int((ip, mac) in dns_clients)
                 src_str = ",".join(item["sources"])
-                last_alerted = prev["last_alerted_at"] if prev else ""
 
                 if prev is None:
                     con.execute(
@@ -396,37 +437,19 @@ def sync(
                         "WHERE device_key=?",
                         (mac, ip or prev["ip"], display_name, trust,
                          item["vendor"] if item["vendor"] != "?" else prev["vendor"],
-                         int(item["privacy_mac"]), now_iso, src_str, seen_count, dns_ver, key),
+                         int(item["privacy_mac"]), last_seen, src_str, seen_count, dns_ver, key),
                     )
-
-                if trust == "unknown" and seen_count >= min_seen_alert:
-                    can_alert = True
-                    if last_alerted:
-                        try:
-                            prev_alert_ts = datetime.fromisoformat(last_alerted.replace("Z", "+00:00")).timestamp()
-                            if now_ts - prev_alert_ts < alert_cooldown_sec:
-                                can_alert = False
-                        except ValueError:
-                            pass
-                    if can_alert:
-                        alerts_due.append({
-                            "device_key": key,
-                            "mac": mac,
-                            "ip": ip or "?",
-                            "vendor": item["vendor"],
-                            "privacy_mac": bool(item["privacy_mac"]),
-                            "seen_count": seen_count,
-                            "sources": item["sources"],
-                        })
-                        con.execute(
-                            "UPDATE devices SET last_alerted_at=? WHERE device_key=?",
-                            (now_iso, key),
-                        )
 
             for key, prev in existing.items():
                 if key not in seen_keys and prev["online"] == 1:
+                    sources = prev["last_source"].split(",")
+                    if not any(source in new_sources for source in sources) and not (
+                        sources == ["kernel_arp"] and arp_ok and (modem_fresh or nax_ok)
+                    ):
+                        con.execute("UPDATE devices SET state='stale_source', dns_verified=0 WHERE device_key=?", (key,))
+                        continue
                     con.execute(
-                        "UPDATE devices SET online=0, state='offline', disconnects_24h=disconnects_24h+1 WHERE device_key=?",
+                        "UPDATE devices SET online=0, state='offline', dns_verified=0 WHERE device_key=?",
                         (key,),
                     )
                     con.execute(
@@ -434,16 +457,22 @@ def sync(
                         (now_iso, key, prev["last_source"]),
                     )
 
+        con.execute(
+            "UPDATE devices SET disconnects_24h=(SELECT count(*) FROM events WHERE kind='disconnected' "
+            "AND ts>=? AND device_key=devices.device_key)",
+            ((now_dt - timedelta(days=1)).isoformat(timespec="seconds"),),
+        )
         rows_now = con.execute(
             "SELECT device_key, mac, ip, display_name, trust, privacy_mac, last_seen, last_source, state, seen_count "
             "FROM devices ORDER BY online DESC, last_seen DESC"
         ).fetchall()
         con.execute("INSERT OR REPLACE INTO meta VALUES ('last_sync', ?)", (now_iso,))
+        alerts_due = pending_alerts(con, now_dt, min_seen_alert, alert_cooldown_sec, netalert_enabled)
         con.commit()
 
     online_rows = [r for r in rows_now if r[8] == "online"]
     stale_rows = [r for r in rows_now if r[8] == "stale_source"]
-    active_rows = online_rows if source_fresh else stale_rows
+    active_rows = online_rows
     unknown_online = [r for r in active_rows if r[4] == "unknown"]
     privacy_unknown_online = [r for r in unknown_online if int(r[5]) == 1]
 
@@ -456,11 +485,12 @@ def sync(
             "kernel_arp": arp_ok,
         },
         "online_total": len(active_rows),
+        "stale_total": len(stale_rows),
         "known_online": len(active_rows) - len(unknown_online),
         "unknown_online": len(unknown_online),
         "privacy_unknown_online": len(privacy_unknown_online),
-        "known_devices_total": sum(1 for r in rows_now if r[4] == "trusted"),
-        "alerts_emitted": len(alerts_due),
+        "known_devices_total": sum(1 for r in rows_now if r[4] == "trusted" and r[8] != "out_of_scope"),
+        "alerts_due": len(alerts_due),
         "devices_preview": [
             {
                 "name": r[3],
@@ -468,11 +498,12 @@ def sync(
                 "privacy_mac": bool(r[5]),
                 "state": r[8],
                 "source": r[7],
+                "confidence": "high" if "," in r[7] else ("low" if r[7] == "kernel_arp" else "medium"),
             }
             for r in active_rows[:12]
         ],
     }
-    _atomic_write_json(summary_path, summary, mode=0o644)
+    _atomic_write_json(summary_path, summary, mode=0o600)
 
     prom_text = (
         "# HELP pi_gateway_net_intel_devices_online Online devices tracked by unified Network Intelligence\n"
@@ -502,6 +533,14 @@ def format_report(summary_path: Path, db_path: Path) -> str:
         s = json.loads(summary_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return "Ağ Zekâsı özeti okunamadı."
+    if not isinstance(s, dict) or s.get("source_fresh") is not True or not isinstance(s.get("sources"), dict):
+        return "Ağ Zekâsı: güncel gözlem yok, çevrimiçi cihaz sayısı bilinmiyor."
+    try:
+        age = datetime.now(timezone.utc).timestamp() - datetime.fromisoformat(s["ts"]).timestamp()
+        if not 0 <= age <= 720:
+            return "Ağ Zekâsı: son ölçüm güncel değil."
+    except (KeyError, ValueError, TypeError, OverflowError):
+        return "Ağ Zekâsı: ölçüm zamanı okunamadı."
     src = s.get("sources") or {}
     src_line = ", ".join(k for k, v in (("Modem", src.get("modem")), ("NetAlertX", src.get("netalertx")), ("ARP", src.get("kernel_arp"))) if v) or "veri yok"
     lines = [
@@ -511,15 +550,16 @@ def format_report(summary_path: Path, db_path: Path) -> str:
     ]
     if db_path.is_file():
         try:
-            with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)) as con:
+            with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0)) as con:
                 rows = con.execute(
                     "SELECT display_name, ip, trust, privacy_mac, state, last_source "
-                    "FROM devices WHERE state IN ('online','stale_source') "
+                    "FROM devices WHERE state='online' "
                     "ORDER BY trust='unknown' DESC, display_name COLLATE NOCASE LIMIT 12"
                 ).fetchall()
                 for name, ip, trust, priv, state, lsrc in rows:
-                    tag = "özel-MAC" if priv else trust
-                    lines.append(f"• {name} ({ip or '?'}) [{tag} · {lsrc}]")
+                    tag = trust + (" · özel-MAC" if priv else "")
+                    label = _clean_name(name) if trust == "trusted" else "Etiketsiz cihaz"
+                    lines.append("• " + html.escape(f"{label} ({ip or '?'}) [{tag} · {lsrc}]"))
         except sqlite3.Error:
             pass
     return "\n".join(lines)
@@ -543,6 +583,7 @@ def _self_check() -> None:
             encoding="utf-8",
         )
         db = root / "net.db"
+        (root / "aliases.json").write_text(json.dumps({"aa:bb:cc:dd:ee:01": "MacBook"}))
         summary = root / "summary.json"
         prom = root / "net.prom"
         # Scan 1: unknown privacy MAC seen once -> tracked, no immediate spam alert; docker bridge 172.19.x filtered
@@ -558,6 +599,9 @@ def _self_check() -> None:
         assert s1["privacy_unknown_online"] == 1, s1
         assert len(a1) == 0, a1
         # Scan 2: persistent unknown privacy MAC -> emits 1 alert
+        snapshot = json.loads(modem_path.read_text())
+        snapshot["fetched_at"] = datetime.now(timezone.utc).isoformat()
+        modem_path.write_text(json.dumps(snapshot))
         s2, a2 = sync(
             db_path=db, summary_path=summary, prom_path=prom,
             modem_path=modem_path, netalert_db=root / "missing.db",
@@ -566,6 +610,8 @@ def _self_check() -> None:
             collect_arp=False,
         )
         assert len(a2) == 1 and a2[0]["privacy_mac"] is True, a2
+        with closing(sqlite3.connect(db)) as con:
+            acknowledge(con, [a2[0]["device_key"]], datetime.now(timezone.utc))
         # Scan 3 (within cooldown): no repeat alert
         _, a3 = sync(
             db_path=db, summary_path=summary, prom_path=prom,
@@ -592,14 +638,14 @@ def _self_check() -> None:
             lan_subnet="192.0.2.0/24",
             collect_arp=False,
         )
-        assert s4["source_fresh"] is False and s4["online_total"] == 2, s4
-        assert "pi_gateway_net_intel_unknown_online 1" in prom.read_text(encoding="utf-8")
+        assert not s4["source_fresh"] and s4["online_total"] == 0 and s4["stale_total"] == 2, s4
+        assert "pi_gateway_net_intel_source_fresh 0" in prom.read_text(encoding="utf-8")
     print("[network-intel] self-check OK")
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Network Intelligence sync & reporting")
-    ap.add_argument("action", nargs="?", default="sync", choices=("sync", "report"))
+    ap.add_argument("action", nargs="?", default="sync", choices=("sync", "report", "pending", "ack"))
     ap.add_argument("--self-check", action="store_true")
     ap.add_argument("--notify", action="store_true")
     ap.add_argument("--remote-dir", default=os.environ.get("REMOTE_DIR", os.path.expanduser("~/pi-gateway")))
@@ -615,20 +661,41 @@ def main(argv: list[str] | None = None) -> int:
         print(format_report(Path(args.summary), Path(args.db)))
         return 0
 
+    min_seen = int(os.environ.get("NET_INTEL_MIN_SEEN") or 2)
+    cooldown = int(os.environ.get("NET_INTEL_ALERT_COOLDOWN_SEC") or 43200)
+    netalert_enabled = (os.getenv("ENABLE_NETALERTX") or "true") == "true"
+    if args.action in {"pending", "ack"}:
+        mode = "ro" if args.action == "pending" else "rw"
+        with closing(sqlite3.connect(Path(args.db).resolve().as_uri() + f"?mode={mode}", uri=True)) as con:
+            now = datetime.now(timezone.utc)
+            if args.action == "ack":
+                acknowledge(con, json.load(sys.stdin)["keys"], now)
+                return 0
+            batch = pending_alerts(con, now, min_seen, cooldown, netalert_enabled)[:5]
+            if batch:
+                lines = [f"Ağda {len(batch)} etiketsiz cihaz gözlendi:"]
+                for item in batch:
+                    tag = "özel MAC" if item["privacy_mac"] else "MAC"
+                    lines.append(f"• {tag} …:{item['mac'][-5:]} · {item['seen_count']} ölçüm")
+                print(json.dumps({"keys": [a["device_key"] for a in batch], "plain": "\n".join(lines)}))
+        return 0
+
     remote = Path(args.remote_dir)
     summary, alerts = sync(
         db_path=Path(args.db),
         summary_path=Path(args.summary),
         prom_path=Path(args.prom),
-        modem_path=Path(os.environ.get("MODEM_INVENTORY_PATH", remote / "data/modem-inventory.json")),
-        netalert_db=Path(os.environ.get("NETALERTX_DB", remote / "data/netalertx/db/app.db")),
+        modem_path=Path(os.environ.get("MODEM_INVENTORY_PATH") or remote / "data/modem-inventory.json"),
+        netalert_db=Path(os.environ.get("NETALERTX_DB") or remote / "data/netalertx/db/app.db"),
+        modem_enabled=os.getenv("MODEM_INVENTORY_ENABLED", "false") == "true",
+        netalert_enabled=netalert_enabled,
         aliases_path=Path(os.environ.get("ADGUARD_CLIENT_ALIASES_PATH", "/var/lib/pi-gateway/client-aliases.json")),
         coverage_path=Path(os.environ.get("ADGUARD_DNS_COVERAGE_STATE_PATH", "/var/lib/pi-gateway/dns-coverage-state.json")),
         gateway_ip=os.environ.get("LAN_GATEWAY", "192.168.1.1"),
         pi_ip=os.environ.get("PI_STATIC_IP", ""),
         lan_subnet=os.environ.get("LAN_SUBNET_CIDR", ""),
-        min_seen_alert=int(os.environ.get("NET_INTEL_MIN_SEEN", "2")),
-        alert_cooldown_sec=int(os.environ.get("NET_INTEL_ALERT_COOLDOWN_SEC", "43200")),
+        min_seen_alert=min_seen,
+        alert_cooldown_sec=cooldown,
     )
     if args.notify and alerts:
         print(json.dumps({"alerts": alerts, "summary": summary}, ensure_ascii=False))

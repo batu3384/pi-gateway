@@ -132,13 +132,17 @@ make rollback                     # restore the snapshot taken before the last d
 | `code` | secrets → render → validate → snapshot → rsync → `post-deploy-code` → smoke | bootstrap and full-stack upgrades |
 
 `post-deploy-code`: privileged scripts and units, AdGuard DNS/filters, IPv6 ULA/RDNSS,
-`fix-config-perms`, SSD SMART timer, OpenBot fleet sync and
-verify/heal.
+`fix-config-perms`, SSD SMART timer and read-only OpenBot fleet verification.
+Neither deployment mode provisions agents or rewrites operator-managed routines.
 
 Deploys refuse uncommitted changes (`ALLOW_DIRTY_DEPLOY=1` overrides) and record the
 commit in `/var/lib/pi-gateway/deployed-version`. The rsync filter
 (`scripts/lib/deploy-rsync.filter`) never touches `.env`, `data/`, rendered configs or
-`user-rules.local.txt`. If a deploy fails, `make verify-data` checks the data symlink.
+`user-rules.local.txt`. Both deploy modes and `make sync-configs` use a separate
+environment merge after staging the rendered files. Missing, empty and placeholder
+values do not clear preserved Pi credentials. Explicit nonempty replacements
+still take effect; review them before rollout. If a deploy fails, `make verify-data`
+checks the data symlink.
 
 ## Security defaults
 
@@ -210,7 +214,8 @@ SLO push heartbeats go to Gatus external endpoints ([SLO](../reference/slo.md)).
 2. Config snapshot by the same timer in `~/pi-gateway/backups/<stamp>/` (compose +
    config + env key names; no secrets, no certificates, no runtime `AdGuardHome.yaml`).
 3. Mac secondary copy with `make backup-pull` (daily `03:15` via `make backup-cron`);
-   it runs `restic check` with the same image and records the actual snapshot timestamp.
+   it runs `restic check` with the pinned image or native Restic and records
+   the actual snapshot timestamp separately from the transfer time.
 4. Optional true offsite (different physical location) B2/R2 copy with `RESTIC_OFFSITE_ENABLED=true`.
 5. Monthly `make backup-restore-drill`.
 
@@ -232,6 +237,13 @@ status without repair or retention. Diagnose repository failures separately
 according to [Restore](restore.md).
 
 ## NetAlertX maintenance
+
+An integrity check failure can also mean a lock, unreadable file or storage
+failure. The access helper leaves `app.db` and journal files in place and
+returns an error instead of starting a new empty database. A recent SQLite
+malformation log is an alert, not permission to stop the service or move its
+history. Check storage and access first, then verify a staged backup before
+planning recovery.
 
 NetAlertX uses the pinned image's own cleanup script. A compatibility wrapper
 supplies the missing application-event retention limit without loading the

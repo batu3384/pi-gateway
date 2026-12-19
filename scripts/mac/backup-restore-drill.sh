@@ -55,18 +55,18 @@ if [[ "$offline" == false && "${ENABLE_RESTIC:-true}" != "true" ]]; then
   exit 0
 fi
 [[ -n "${RESTIC_PASSWORD:-}" ]] || die "RESTIC_PASSWORD .env icinde bos"
+export RESTIC_PASSWORD
+[[ "$DRILL_SUBSET" == latest || "$DRILL_SUBSET" =~ ^[[:xdigit:]]{8,64}$ ]] \
+  || die "snapshot selector must be latest or a hexadecimal snapshot ID"
 [[ -d "$LOCAL_REPO" ]] || die "offsite repo yok — once make backup-pull"
 
 offline_restic() (
-  export RESTIC_PASSWORD
   unset RESTIC_PASSWORD_FILE RESTIC_PASSWORD_COMMAND RESTIC_REPOSITORY RESTIC_REPOSITORY_FILE RESTIC_HOST
   run_with_timeout "$DRILL_TIMEOUT_SEC" restic -r "local:$LOCAL_REPO" --no-lock --no-cache "$@"
 )
 
 if [[ "$offline" == true ]]; then
   command -v restic >/dev/null || die "offline drill requires native restic"
-  [[ "$DRILL_SUBSET" == latest || "$DRILL_SUBSET" =~ ^[[:xdigit:]]{8,64}$ ]] \
-    || die "snapshot selector must be latest or a hexadecimal snapshot ID"
   LOCAL_REPO="$(cd -P -- "$LOCAL_REPO" && pwd)" || die "cannot resolve the local repository"
   scratch_parent="$(cd -P -- "${TMPDIR:-/tmp}" && pwd)" || die "cannot resolve the temporary directory"
   backup_root="$(cd -P -- "$LOCAL_DEST" && pwd)" || die "cannot resolve the backup directory"
@@ -137,7 +137,7 @@ elif docker info >/dev/null 2>&1; then
   fi
 elif command -v restic >/dev/null 2>&1; then
   log "docker yok — native restic"
-  if run_with_timeout "$DRILL_TIMEOUT_SEC" env RESTIC_PASSWORD="$RESTIC_PASSWORD" \
+  if run_with_timeout "$DRILL_TIMEOUT_SEC" \
     restic -r "$LOCAL_REPO" --no-lock restore "$DRILL_SUBSET" --target "$target" --verify; then
     restore_rc=0
   else
@@ -150,6 +150,17 @@ fi
 [[ ! -L "$target/backup" && ! -L "$target/backup/config" && ! -L "$target/backup/compose" && ! -L "$target/backup/data" \
   && -d "$target/backup/config" && -d "$target/backup/compose" && -d "$target/backup/data" ]] \
   || die "restore: config/compose/data eksik (restic_rc=$restore_rc)"
+[[ -n "$(find "$target/backup/config" -type f -size +0c -print -quit)" ]] \
+  || die "restore: config bos"
+compose_ok=false
+for file in docker-compose.yml docker-compose.yaml compose.yml compose.yaml; do
+  candidate="$target/backup/compose/$file"
+  if [[ -f "$candidate" && ! -L "$candidate" && -s "$candidate" ]]; then
+    compose_ok=true
+    break
+  fi
+done
+[[ "$compose_ok" == true ]] || die "restore: compose tanimi eksik veya bos"
 file_count="$(find "$target/backup/data" -type f -print0 | tr -cd '\0' | wc -c | tr -d ' ')"
 [[ "${file_count:-0}" -gt 0 ]] || die "restore: backup/data bos (restic_rc=$restore_rc)"
 if [[ "$restore_rc" -ne 0 ]]; then

@@ -25,18 +25,14 @@ else
   exit 1
 fi
 
-mapfile -t _rem < <(python3 - "$state" "$audit_log" <<'PY'
-import json, re, sys
+mapfile -t _rem < <(python3 - "$state" "$audit_log" "$SCRIPT_DIR/../lib" <<'PY'
+import re, sys
 from pathlib import Path
+sys.path.insert(0, sys.argv[3])
+from gateway_observations import dns_coverage
 
 state_path, audit_log = sys.argv[1], sys.argv[2]
-st = {}
-p = Path(state_path)
-if p.is_file():
-    try:
-        st = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        pass
+st = dns_coverage(Path(state_path))
 log_text = Path(audit_log).read_text(encoding="utf-8", errors="replace")
 bypass = []
 for line in log_text.splitlines():

@@ -60,12 +60,13 @@ try:
 except ValueError as exc:
     sys.exit(f"invalid LAN subnet: {exc}")
 text = text.replace(placeholder, owner).replace("YOUR_TAILSCALE_LAN_SUBNET", lan_subnet)
-if os.environ.get("TS_PANEL_DIRECT_PORTS", "false").lower() != "true":
-    text = text.replace(
-        '"tag:pi-gateway:22", "tag:pi-gateway:80", "tag:pi-gateway:443", "tag:pi-gateway:53", "tag:pi-gateway:3001", "tag:pi-gateway:3030", "tag:pi-gateway:3040", "tag:pi-gateway:8080", "tag:pi-gateway:9999", "tag:pi-gateway:20211"',
-        '"tag:pi-gateway:22", "tag:pi-gateway:80", "tag:pi-gateway:443", "tag:pi-gateway:53"',
-    )
 extra_ports = []
+if os.environ.get("TS_PANEL_DIRECT_PORTS") == "true":
+    extra_ports.extend(["3040", os.getenv("ADGUARD_WEB_PORT") or "8080"])
+    for name, default, port in (("GATUS", "true", "3001"), ("GRAFANA", "false", "3030"),
+                                ("DOZZLE", "false", "9999"), ("NETALERTX", "true", "20211")):
+        if (os.getenv(f"ENABLE_{name}") or default) == "true":
+            extra_ports.append(os.getenv(f"{name}_PORT") or port)
 if os.environ.get("ENABLE_VAULTWARDEN", "false").lower() == "true":
     extra_ports.append(os.environ.get("VAULTWARDEN_TS_PORT", "8443").strip())
 if os.environ.get("ENABLE_GATUS", "true").lower() == "true":
@@ -74,13 +75,17 @@ if os.environ.get("ENABLE_GRAFANA", "false").lower() == "true":
     extra_ports.append(os.environ.get("GRAFANA_TS_PORT", "8445").strip())
 if os.environ.get("ENABLE_DOZZLE", "false").lower() == "true":
     extra_ports.append(os.environ.get("DOZZLE_TS_PORT", "8446").strip())
-for p in extra_ports:
-    if p.isdigit() and f'"tag:pi-gateway:{p}"' not in text:
-        text = text.replace(
-            '"tag:pi-gateway:443"',
-            f'"tag:pi-gateway:443", "tag:pi-gateway:{p}"',
-            1,
-        )
+if any(not p.isascii() or not p.isdigit() or not 1 <= int(p) <= 65535 for p in extra_ports):
+    sys.exit("Invalid panel port")
+base = ["22", "80", "443", "53"]
+ports = base + extra_ports
+if len(set(map(int, ports))) != len(ports):
+    sys.exit("Duplicate panel port")
+def destinations(numbers):
+    return ", ".join(f'"tag:pi-gateway:{p}"' for p in numbers)
+if text.count(f'"dst": [{destinations(base)}]') != 1:
+    sys.exit("Expected the base gateway ACL template without direct panel ports")
+text = text.replace(destinations(base), destinations(ports))
 Path(out).write_text(text, encoding="utf-8")
 PY
 ACL_FILE="$ACL_LOCAL"

@@ -97,12 +97,11 @@ wait_http() {
 _reap_netalert_binds() {
   docker stop netalertx >/dev/null 2>&1 || true
   reap_dead_docker_scopes || true
-  sudo fuser -k "${NETALERTX_PORT}/tcp" >/dev/null 2>&1 || true
-  sudo fuser -k 20214/tcp >/dev/null 2>&1 || true
   sleep 1
 }
 mkdir -p "${DATA_DIR}/config" "${DATA_DIR}/db"
-_na_running="$(docker inspect -f '{{.State.Running}}' netalertx 2>/dev/null || echo false)"
+_na_running="$(docker inspect -f '{{.State.Running}}' netalertx)" || exit 1
+[[ "$_na_running" == true || "$_na_running" == false ]] || exit 1
 if [[ "$_na_running" != "true" ]]; then
   chown -R "20211:$(id -gn)" "${DATA_DIR}" 2>/dev/null \
     || sudo chown -R "20211:$(id -gn)" "${DATA_DIR}" 2>/dev/null || true
@@ -113,7 +112,7 @@ fi
 unset _na_running
 _ensure_db_script="${SCRIPT_DIR}/ensure-netalert-db-access.sh"
 if [[ -x "$_ensure_db_script" ]]; then
-  bash "$_ensure_db_script" || log "WARN: ensure-netalert-db-access (erken)"
+  bash "$_ensure_db_script" || { log "HATA: NetAlertX veritabanı denetimi"; exit 1; }
 fi
 reap_dead_docker_scopes || true
 if ! curl -fsS -L --max-time 3 "http://${NETALERTX_LISTEN_ADDR}:${NETALERTX_PORT}/" >/dev/null 2>&1 \
@@ -275,8 +274,8 @@ else:
 PY
 if [[ "$_nax_py_rc" -eq 10 ]]; then
   _reap_netalert_binds
-  docker start netalertx >/dev/null 2>&1 || true
-  wait_http || true
+  docker start netalertx >/dev/null
+  wait_http
 elif [[ "$_nax_py_rc" -ne 0 ]]; then
   exit "$_nax_py_rc"
 fi
@@ -287,9 +286,8 @@ _pi_gn="$(id -gn)"
 if (( _netalert_gid_changed )); then
   log "NETALERTX_GID=${NETALERTX_GID:-$(id -g)} — container yeniden olusturuluyor"
   _reap_netalert_binds
-  (cd "${REMOTE_DIR}/compose" && docker compose --env-file ../.env --profile netalert up -d --force-recreate netalertx) \
-    || log "WARN: netalertx recreate basarisiz"
-  wait_http || true
+  (cd "${REMOTE_DIR}/compose" && docker compose --env-file ../.env --profile netalert up -d --force-recreate netalertx)
+  wait_http
 fi
 _ensure_db_script="${SCRIPT_DIR}/ensure-netalert-db-access.sh"
 if [[ -x "$_ensure_db_script" ]]; then

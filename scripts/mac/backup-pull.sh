@@ -5,7 +5,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/common.sh
 source "$SCRIPT_DIR/../lib/common.sh"
+keep_prev="${MAC_BACKUP_KEEP_PREVIOUS:-}"
+auto_drill="${RESTIC_AUTO_DRILL:-}"
 load_env
+keep_prev="${keep_prev:-${MAC_BACKUP_KEEP_PREVIOUS:-2}}"
+auto_drill="${auto_drill:-${RESTIC_AUTO_DRILL:-true}}"
 
 PI_USER="${PI_USER:-pi}"
 PI_HOST="$(deploy_host)"
@@ -24,6 +28,9 @@ log() { echo "[backup-pull] $*"; }
 
 [[ "${ENABLE_RESTIC:-true}" == "true" ]] || { log "atlandi (ENABLE_RESTIC=false)"; exit 0; }
 [[ -n "${RESTIC_PASSWORD:-}" ]] || die "RESTIC_PASSWORD .env icinde bos"
+export RESTIC_PASSWORD
+[[ "$keep_prev" =~ ^[1-9][0-9]{0,8}$ ]] || die "MAC_BACKUP_KEEP_PREVIOUS must retain at least one generation"
+[[ "$auto_drill" == true || "$auto_drill" == false ]] || die "Invalid RESTIC_AUTO_DRILL"
 
 umask 077
 mkdir -p "$LOCAL_DEST/config-snapshots"
@@ -40,9 +47,9 @@ repo_snapshot_meta() {
   if [[ -z "$first_entry" ]]; then echo 0; return 0; fi
   local out cfg_id=""
   if command -v restic >/dev/null 2>&1; then
-    out="$(run_with_timeout 120 env RESTIC_PASSWORD="$RESTIC_PASSWORD" \
+    out="$(run_with_timeout 120 \
       restic -r "$repo" --no-lock snapshots --json 2>/dev/null)" || return 1
-    cfg_id="$(run_with_timeout 30 env RESTIC_PASSWORD="$RESTIC_PASSWORD" \
+    cfg_id="$(run_with_timeout 30 \
       restic -r "$repo" --no-lock cat config 2>/dev/null | python3 -c 'import sys,json; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)"
   elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     out="$(run_with_timeout 120 docker run --rm --network none \
@@ -66,6 +73,8 @@ if not cfg_id or not isinstance(d, list) or not d:
 times = [datetime.fromisoformat(s["time"].replace("Z", "+00:00")) for s in d]
 if any(t.tzinfo is None for t in times):
     sys.exit("Snapshot has no UTC offset")
+if max(times) > datetime.now(timezone.utc):
+    sys.exit("Snapshot timestamp is in the future")
 print(len(d), max(times).astimezone(timezone.utc).isoformat(timespec="microseconds"), cfg_id)
 PY
 }
@@ -80,7 +89,7 @@ check_restic_repo() {
       -v "${repo}:/repo:ro" \
       "$RESTIC_IMAGE" -r "local:/repo" --no-lock check >/dev/null
   elif command -v restic >/dev/null 2>&1; then
-    run_with_timeout "$timeout_sec" env RESTIC_PASSWORD="$RESTIC_PASSWORD" \
+    run_with_timeout "$timeout_sec" \
       restic -r "$repo" --no-lock check >/dev/null
   else
     return 1
@@ -102,6 +111,8 @@ done
 if ssh "${SSH_OPTS[@]}" "$PI_USER@$PI_HOST" \
   "test -f '$RESTIC_REINIT_MARKER'" 2>/dev/null; then
   die "Pi restic-reinit marker var ($RESTIC_REINIT_MARKER) — --delete yasak. Corrupt repo inceleyin; marker'i bilinçli silin."
+else
+  [[ "$?" == 1 ]] || die "Pi reinit marker could not be checked; existing copy preserved"
 fi
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
@@ -174,47 +185,52 @@ date -Iseconds >"$LOCAL_DEST/.last-success"
 [[ -n "${remote_latest:-}" ]] && printf '%s\n' "$remote_latest" >"$LOCAL_DEST/.last-snapshot-time"
 log "Stamp: $LOCAL_DEST/.last-success (latest snapshot: ${remote_latest:-unknown})"
 
-# Prune old .restic-previous.* generations after new repository is verified & published.
-keep_prev="${MAC_BACKUP_KEEP_PREVIOUS:-2}"
-if [[ "$keep_prev" =~ ^[0-9]+$ ]]; then
-  prev_dirs=()
-  while IFS= read -r _pdir; do
-    [[ -n "$_pdir" ]] && prev_dirs+=("$_pdir")
-  done < <(find "$LOCAL_DEST" -maxdepth 1 -type d -name '.restic-previous.*' 2>/dev/null | sort -r)
-  if (( ${#prev_dirs[@]} > keep_prev )); then
-    for _old in "${prev_dirs[@]:$keep_prev}"; do
-      log "Eski yedek nesli temizleniyor: $(basename "$_old")"
-      rm -rf -- "$_old" || true
-    done
-  fi
-fi
-
 # Record real snapshot age (not just pull time) on Pi so re-pulling a stale snapshot never resets SLA.
-snap_stamp="${remote_latest:-$(date -Iseconds)}"
-if ssh -o ConnectTimeout=10 -o BatchMode=yes "$PI_USER@$PI_HOST" \
-  "sudo mkdir -p /var/lib/pi-gateway && sudo chown '$PI_USER:$PI_USER' /var/lib/pi-gateway \
-   && printf '%s\n' '$snap_stamp' | sudo tee /var/lib/pi-gateway/last-offsite-backup >/dev/null \
-   && sudo touch -d '$snap_stamp' /var/lib/pi-gateway/last-offsite-backup 2>/dev/null || true \
-   && sudo chmod 644 /var/lib/pi-gateway/last-offsite-backup \
-   && date -Iseconds | sudo tee /var/lib/pi-gateway/last-offsite-pull >/dev/null \
-   && sudo chmod 644 /var/lib/pi-gateway/last-offsite-pull" \
-  2>/dev/null; then
-  log "Pi marker: /var/lib/pi-gateway/last-offsite-backup (snapshot=${snap_stamp})"
-else
-  log "WARN: Pi offsite marker yazilamadi (SSH/sudo) — Mac stamp yine de gecerli"
+if ! ssh "${SSH_OPTS[@]}" "$PI_USER@$PI_HOST" "python3 - '$remote_latest'" <<'PY'
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+root = Path("/var/lib/pi-gateway")
+snapshot = datetime.fromisoformat(sys.argv[1])
+pulled = datetime.now(timezone.utc)
+if snapshot > pulled:
+    sys.exit("Snapshot timestamp is ahead of Pi time")
+for name, stamp in (("last-offsite-pull", pulled), ("last-offsite-backup", snapshot)):
+    with tempfile.NamedTemporaryFile(dir=root, mode="w", delete=False) as tmp:
+        tmp.write(stamp.isoformat() + "\n")
+        tmp.flush()
+        os.fchmod(tmp.fileno(), 0o644)
+        os.utime(tmp.name, (stamp.timestamp(), stamp.timestamp()))
+        os.fsync(tmp.fileno())
+    os.replace(tmp.name, root / name)
+PY
+then
+  die "Mac repository copied; Pi freshness markers failed. Previous generations retained."
 fi
 
 drill_marker="$LOCAL_DEST/.last-restore-drill"
 drill_interval_sec="${RESTIC_AUTO_DRILL_INTERVAL_SEC:-2160000}"
 drill_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backup-restore-drill.sh"
-if [[ "${RESTIC_AUTO_DRILL:-true}" == "true" && -x "$drill_script" ]] && {
+if [[ "$auto_drill" == "true" ]] && {
   [[ ! -f "$drill_marker" ]] || python3 -c 'import os,sys,time; sys.exit(0 if time.time()-os.path.getmtime(sys.argv[1]) >= int(sys.argv[2]) else 1)' "$drill_marker" "$drill_interval_sec"
 }; then
   log "Aylik otomatik restore drill basliyor..."
-  if bash "$drill_script"; then
-    log "Otomatik restore drill tamamlandi"
-  else
-    log "WARN: Otomatik restore drill basarisiz — offsite yedek yine gecerli"
+  bash "$drill_script" || die "Restore drill failed; previous generations retained"
+  # Repository checks alone cannot detect missing application databases.
+  if [[ "${RESTIC_DRILL_SUBSET:-latest}" == latest ]]; then
+    prev_dirs=()
+    for generation in "$LOCAL_DEST"/.restic-previous.*; do
+      [[ -d "$generation" && ! -L "$generation" && -f "$generation/config" ]] || continue
+      [[ "${generation##*/}" =~ ^\.restic-previous\.[0-9]{8}-[0-9]{6}$ ]] || continue
+      prev_dirs+=("$generation")
+    done
+    for ((i=0; i<${#prev_dirs[@]}-keep_prev; i++)); do
+      [[ "${prev_dirs[i]}" < "$previous_restic" ]] || continue
+      rm -rf -- "${prev_dirs[i]}"
+    done
   fi
 fi
 

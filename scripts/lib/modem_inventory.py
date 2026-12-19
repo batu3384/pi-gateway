@@ -96,8 +96,11 @@ def load_modem_inventory(path: str = "", stale_sec: int | None = None) -> dict[s
         fetched_at = datetime.fromisoformat(
             str(data.get("fetched_at", "")).replace("Z", "+00:00")
         )
-        age = max(0, int(datetime.now(timezone.utc).timestamp() - fetched_at.timestamp()))
-    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        delta = datetime.now(timezone.utc).timestamp() - fetched_at.timestamp()
+        if delta < -60:
+            return snapshot
+        age = max(0, int(delta))
+    except (OSError, OverflowError, ValueError, TypeError, json.JSONDecodeError):
         return snapshot
 
     devices: list[dict[str, Any]] = []

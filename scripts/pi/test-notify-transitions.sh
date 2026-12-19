@@ -68,6 +68,9 @@ unset -f notify_send_message
 source "$SCRIPT_DIR/../lib/notify.sh"
 OPENBOT_JARVIS_AUTOMATION=false \
   notify_send_message "kapalı" && fail "kapalı kanal başarılı sayıldı"
+rc=0
+OPENBOT_JARVIS_AUTOMATION=false NOTIFY_STRICT_RETURN=1 notify_message "kapalı" "" "disabled" || rc=$?
+[[ "$rc" == 2 && ! -e "$NOTIFY_STATE_DIR/disabled" ]] || fail "kapalı kanal gönderilmiş sayıldı"
 ok "HTML detail contract"
 
 NOTIFY_REPEAT_SEC=0

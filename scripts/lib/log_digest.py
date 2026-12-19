@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import hashlib
+import html
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,11 @@ import subprocess
 import tempfile
 from typing import Any
 
+from gateway_observations import recent_summary
+
 SECRET_PATTERNS = (
+    re.compile(r"(?i)\b(?:bearer|basic)\s+\S+"),
+    re.compile(r"""(?i)["']?(?:password|token|secret|api[_-]?key|cookie|authorization)["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|\S+)"""),
     re.compile(r"(?i)\b(bearer|token|password|parola|sifre|secret|api[_-]?key)\s*[:=]\s*\S+"),
     re.compile(r"(?i)([?&](?:token|code|key|sig|signature|auth|session)=)[^&\s]+"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
@@ -32,6 +37,22 @@ NORM_PATTERNS = (
 )
 ERROR_LINE_RE = re.compile(r"(?i)\b(error|fatal|panic|oom-killer|killed process|traceback|exception|failed)\b")
 WARN_LINE_RE = re.compile(r"(?i)\b(warn|warning|retry|timeout|throttl)\b")
+SIGNATURE_LABELS = (
+    (r"lookup dozzle\b", "Dozzle DNS çözümlemesi başarısız"),
+    (r"lookup grafana\b", "Grafana DNS çözümlemesi başarısız"),
+    (r"lookup |no such host|name resolution", "DNS çözümlemesi başarısız"),
+    (r"out of memory|oom-killer|killed process", "Bellek baskısı veya süreç sonlandırma"),
+    (r"database is locked|sqlite_busy", "SQLite kilit beklemesi"),
+    (r"no space left|disk full", "Depolama alanı yetersiz"),
+    (r"permission denied", "Erişim izni reddedildi"),
+    (r"connection refused|connection reset|network is unreachable", "Ağ bağlantısı kurulamadı veya kesildi"),
+    (r"timeout|timed out|deadline exceeded", "Zaman aşımı"),
+    (r"certificate|tls handshake", "TLS bağlantısı veya sertifika hatası"),
+)
+
+
+def category(line: str) -> str:
+    return next((label for pattern, label in SIGNATURE_LABELS if re.search(pattern, line, re.I)), "Diğer")
 
 
 def sanitize_line(raw: str, limit: int = 180) -> str:
@@ -48,12 +69,12 @@ def signature_of(source: str, line: str) -> str:
     return hashlib.sha256(f"{source}|{norm}".encode("utf-8")).hexdigest()[:12]
 
 
-def _run_lines(cmd: list[str], timeout: int = 8) -> list[str]:
+def _run_lines(cmd: list[str], timeout: int = 8) -> list[str] | None:
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
-        return proc.stdout.splitlines() if proc.returncode == 0 else []
+        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout, check=False)
+        return proc.stdout.splitlines() if proc.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
-        return []
+        return None
 
 
 def collect(
@@ -68,10 +89,11 @@ def collect(
     buckets: dict[str, dict[str, Any]] = {}
     errors_24h = 0
     warnings_24h = 0
+    unavailable = []
 
     def ingest(source: str, line: str, *, forced_level: str | None = None) -> None:
         nonlocal errors_24h, warnings_24h
-        clean = sanitize_line(line)
+        clean = sanitize_line(line, limit=2048)
         if not clean:
             return
         if forced_level == "error" or ERROR_LINE_RE.search(clean):
@@ -82,7 +104,9 @@ def collect(
             warnings_24h += 1
         else:
             return
-        sig = signature_of(source, clean)
+        # Never persist or relay raw, potentially attacker-controlled log excerpts.
+        label = category(clean)
+        sig = signature_of(source, label if label != "Diğer" else clean[:180])
         entry = buckets.get(sig)
         if entry is None:
             buckets[sig] = {
@@ -90,7 +114,7 @@ def collect(
                 "source": source,
                 "level": level,
                 "count": 1,
-                "sample": clean,
+                "category": label,
             }
         else:
             entry["count"] += 1
@@ -101,31 +125,43 @@ def collect(
         for src, ln in sample_lines:
             ingest(src, ln)
     elif include_system:
-        for line in _run_lines(["systemctl", "--failed", "--no-legend", "--plain"], timeout=5):
+        units = _run_lines(["systemctl", "--failed", "--no-legend", "--plain"], timeout=5)
+        if units is None:
+            unavailable.append("systemd")
+        for line in units or []:
             unit = line.split()[0] if line.split() else ""
             if unit.startswith(("pi-", "openbot")):
                 failed_units.append(unit)
-        for line in _run_lines(
+        journal = _run_lines(
             ["journalctl", "-p", "warning..emerg", "--since", "24 hours ago", "--no-pager", "-n", "400", "-o", "short-iso"],
             timeout=8,
-        ):
+        )
+        if journal is None:
+            unavailable.append("journald")
+        for line in journal or []:
             if any(k in line.lower() for k in ("pi-gateway", "pi-fleet", "openbot", "oom", "ext4", "usb")):
-                ingest("journald", line)
+                ingest("journald", line, forced_level="warn")
         containers = _run_lines(["docker", "ps", "--format", "{{.Names}}"], timeout=5)
-        for name in containers[:16]:
+        if containers is None:
+            unavailable.append("docker")
+        for name in (containers or [])[:16]:
             try:
                 proc = subprocess.run(
                     ["docker", "logs", name, "--since", "24h", "--tail", "250"],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
+                    errors="replace",
                     timeout=5,
                     check=False,
                 )
+                if proc.returncode:
+                    unavailable.append(f"docker:{name}")
+                    continue
                 for ln in proc.stdout.splitlines():
                     ingest(f"docker:{name}", ln)
             except (OSError, subprocess.SubprocessError):
-                continue
+                unavailable.append(f"docker:{name}")
 
     top = sorted(
         buckets.values(),
@@ -135,7 +171,8 @@ def collect(
     payload = {
         "ts": now_iso,
         "failed_units": failed_units,
-        "failed_units_count": len(failed_units),
+        "failed_units_count": -1 if "systemd" in unavailable else len(failed_units),
+        "unavailable": unavailable,
         "errors_24h": errors_24h,
         "warnings_24h": warnings_24h,
         "unique_signatures": len(buckets),
@@ -145,7 +182,7 @@ def collect(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{out_path.name}.", dir=str(out_path.parent))
     try:
-        os.fchmod(fd, 0o644)
+        os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
             fh.write("\n")
@@ -155,15 +192,17 @@ def collect(
             os.unlink(tmp)
 
     prom = (
-        "# HELP pi_gateway_log_errors_24h Deduplicated-source error lines in last 24h window\n"
+        "# HELP pi_gateway_log_errors_24h Error lines in bounded samples from the last 24h\n"
         "# TYPE pi_gateway_log_errors_24h gauge\n"
         f"pi_gateway_log_errors_24h {errors_24h}\n"
-        "# HELP pi_gateway_log_warnings_24h Warning lines in last 24h window\n"
+        "# HELP pi_gateway_log_warnings_24h Warning lines in bounded samples from the last 24h\n"
         "# TYPE pi_gateway_log_warnings_24h gauge\n"
         f"pi_gateway_log_warnings_24h {warnings_24h}\n"
         "# HELP pi_gateway_failed_units_count Currently failed pi-gateway/openbot systemd units\n"
         "# TYPE pi_gateway_failed_units_count gauge\n"
-        f"pi_gateway_failed_units_count {len(failed_units)}\n"
+        f"pi_gateway_failed_units_count {payload['failed_units_count']}\n"
+        "# TYPE pi_gateway_log_collection_incomplete gauge\n"
+        f"pi_gateway_log_collection_incomplete {int(bool(unavailable))}\n"
     )
     prom_path.parent.mkdir(parents=True, exist_ok=True)
     fdp, tmpp = tempfile.mkstemp(prefix=f".{prom_path.name}.", dir=str(prom_path.parent))
@@ -182,19 +221,21 @@ def collect(
 def format_report(digest_path: Path) -> str:
     if not digest_path.is_file():
         return "Hata özeti henüz toplanmadı."
-    try:
-        data = json.loads(digest_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return "Hata özeti okunamadı."
+    data = recent_summary(digest_path)
+    if not data:
+        return "Güncel hata özeti yok."
     lines = [
-        "<b>24 Saatlik Hata & Uyarı Özeti</b>",
+        "<b>Son 24 saatin günlük örneklemi</b>",
         f"Hatalar: <b>{data.get('errors_24h', 0)}</b> · Uyarılar: <b>{data.get('warnings_24h', 0)}</b> · Tekil imza: {data.get('unique_signatures', 0)}",
     ]
+    if data.get("unavailable"):
+        lines.append("Bazı günlük kaynakları okunamadı; sayılar eksik olabilir.")
     failed = data.get("failed_units") or []
     if failed:
-        lines.append("Başarısız birimler: <code>" + ", ".join(failed) + "</code>")
+        lines.append("Başarısız birimler: <code>" + html.escape(", ".join(failed)) + "</code>")
     for item in (data.get("top_signatures") or [])[:5]:
-        lines.append(f"• [{item['source']} ×{item['count']}] {item['sample']}")
+        label = item.get("category") or category(str(item.get("sample", "")))
+        lines.append("• " + html.escape(f"[{item['source']} ×{item['count']}] {label}"))
     return "\n".join(lines)
 
 
@@ -217,7 +258,7 @@ def _self_check() -> None:
         assert data["warnings_24h"] == 1, data
         assert data["unique_signatures"] == 2, data
         assert "secret123" not in out.read_text(encoding="utf-8")
-        assert "[REDACTED]" in out.read_text(encoding="utf-8")
+        assert "sample" not in out.read_text(encoding="utf-8")
         assert "pi_gateway_log_errors_24h 2" in prom.read_text(encoding="utf-8")
     print("[log-digest] self-check OK")
 

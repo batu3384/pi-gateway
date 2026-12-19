@@ -35,38 +35,15 @@ raise SystemExit(0 if row and row[0] == "ok" else 1)
 PY
 }
 
-_quarantine_corrupt_db() {
-  local stamp dest
-  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  dest="${DB_DIR}/corrupt-${stamp}"
-  echo "[ensure-netalert-db] app.db bozuk — karantina ${dest}" >&2
-  docker stop netalertx >/dev/null 2>&1 || true
-  _run mkdir -p "$dest"
-  for f in "$DB_DIR"/app.db "$DB_DIR"/app.db-wal "$DB_DIR"/app.db-shm; do
-    [[ -e "$f" ]] || continue
-    _run mv "$f" "$dest/"
-  done
+_running="$(docker inspect -f '{{.State.Running}}' netalertx)" || {
+  echo "[ensure-netalert-db] Konteyner durumu bilinmiyor; veritabanına dokunulmadı" >&2
+  exit 1
 }
-
-# Crash-loop'ta container hep "running" (entrypoint OUI indirir, sonra sqlite patlar):
-# canli db'ye integrity_check yanlis pozitif verir — kaniti loglardan al.
-_running_db_malformed() {
-  # grep -c (tum girdiyi okur): grep -q + pipefail → docker logs SIGPIPE=141 → yanlis negatif
-  [[ "$(docker logs --since 15m netalertx 2>&1 | grep -c 'database disk image is malformed')" -gt 0 ]]
-}
-
-if [[ -f "$DB_FILE" ]]; then
-  _running="$(docker inspect -f '{{.State.Running}}' netalertx 2>/dev/null || echo false)"
-  if [[ "$_running" != "true" ]]; then
-    if ! _db_integrity_ok "$DB_FILE"; then
-      _quarantine_corrupt_db
-    fi
-  elif _running_db_malformed; then
-    _quarantine_corrupt_db
-    _running="false"
-  fi
-else
-  _running="false"
+[[ "$_running" == "true" || "$_running" == "false" ]] || exit 1
+if [[ "$_running" == false ]] && ! _db_integrity_ok "$DB_FILE"; then
+  # Read failures include permissions and locks. Never replace the operator's history.
+  echo "[ensure-netalert-db] app.db bütünlüğü doğrulanamadı; dosyalar yerinde korundu" >&2
+  exit 1
 fi
 
 # Canlı sqlite chown/chmod = malformed (WAL). Yalnız dururken.
@@ -105,7 +82,9 @@ if [[ -f "$CONF_FILE" ]]; then
   fi
 fi
 
-docker start netalertx >/dev/null 2>&1 || true
+if [[ "$_running" == false ]]; then
+  docker start netalertx >/dev/null
+fi
 
 [[ -f "$DB_FILE" ]] || {
   echo "[ensure-netalert-db] app.db yok — NetAlertX olusturacak"

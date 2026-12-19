@@ -7,6 +7,9 @@ source "$SCRIPT_DIR/../lib/common.sh"
 load_env
 
 require_cmd envsubst python3
+if [[ "${ENABLE_GRAFANA:-false}" == "true" && "${ENABLE_MONITORING:-true}" != "true" ]]; then
+  die "ENABLE_GRAFANA=true requires ENABLE_MONITORING=true (VictoriaMetrics + node-exporter)"
+fi
 
 [[ -n "${AGH_ADMIN_PASSWORD:-}" ]] || die "AGH_ADMIN_PASSWORD must be set in .env"
 [[ -n "${AGH_ADMIN_USER:-}" ]] || die "AGH_ADMIN_USER must be set in .env"

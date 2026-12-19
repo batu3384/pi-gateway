@@ -243,8 +243,9 @@ grep -q 'YOUR_TAILSCALE_LAN_SUBNET:53,80,443' "$tailscale_acl" \
   || die "C21: Tailscale LAN port allowlist yok"
 grep -q 'tag:pi-gateway:53' "$tailscale_acl" \
   || die "C21: Tailscale Pi :53 (global NS) yok"
-grep -q 'tag:pi-gateway:8080' "$tailscale_acl" \
-  || die "C21: ACL TS_PANEL :8080 yok (UFW+DNAT ile hiza)"
+if grep -Eq 'tag:pi-gateway:(3001|3030|3040|8080|9999|20211)"' "$tailscale_acl"; then
+  die "C21: direct panel ports must not be in the base ACL"
+fi
 grep -q '"src": \["group:owners", "tag:owner-device"\]' "$tailscale_acl" \
   || die "C21: ACL src group:owners (tagsiz telefon) yok"
 grep -qE '^[23]$' < <(grep -c '"src": \["group:owners", "tag:owner-device"\]' "$tailscale_acl") \

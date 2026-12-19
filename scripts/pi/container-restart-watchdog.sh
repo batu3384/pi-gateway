@@ -21,8 +21,10 @@ STATE="${CONTAINER_WATCH_STATE_PATH:-/var/lib/pi-gateway/container-watch-state.j
 if [[ -n "${CONTAINER_WATCH_LIST:-}" ]]; then
   WATCH="${CONTAINER_WATCH_LIST}"
 else
-  _watch_list=(victoriametrics adguard unbound caddy glance gatus node-exporter)
-  [[ "${ENABLE_GATUS:-true}" == "true" ]] || _watch_list=(victoriametrics adguard unbound caddy glance node-exporter)
+  _watch_list=(adguard unbound gateway-state glance)
+  [[ "${ENABLE_CADDY:-true}" == "true" ]] && _watch_list+=(caddy)
+  [[ "${ENABLE_GATUS:-true}" == "true" ]] && _watch_list+=(gatus)
+  [[ "${ENABLE_MONITORING:-true}" == "true" ]] && _watch_list+=(victoriametrics node-exporter)
   [[ "${ENABLE_GRAFANA:-false}" == "true" ]] && _watch_list+=(grafana)
   [[ "${ENABLE_DOZZLE:-false}" == "true" ]] && _watch_list+=(dozzle docker-socket-proxy)
   [[ "${ENABLE_CROWDSEC:-true}" == "true" ]] && _watch_list+=(crowdsec)
@@ -36,11 +38,13 @@ log() { echo "[container-watch] $*"; }
 check_panels() {
   local name
   # Docker can report "running" while bind mounts still point to a detached SSD.
-  for name in gateway-state glance caddy; do
+  local -a panels=(glance)
+  [[ "${ENABLE_CADDY:-true}" == "true" ]] && panels+=(caddy)
+  for name in gateway-state "${panels[@]}"; do
     timeout 6 docker exec "$name" cat /etc/resolv.conf /etc/hosts /etc/hostname >/dev/null 2>&1 \
       || { log "$name: Docker ağ dosyaları okunamadı"; return 1; }
   done
-  for name in glance caddy; do
+  for name in "${panels[@]}"; do
     if ! timeout 7 docker exec "$name" wget -T 4 -q -O- http://gateway-state/state.json 2>/dev/null |
       python3 -c 'import json, sys
 raw = sys.stdin.buffer.read(65537)
@@ -241,7 +245,8 @@ try:
                 dns_fallback("start")
             continue
         allow_when_degraded = name in ("adguard", "unbound")
-        if (not running) and status in ("exited", "created", "dead") and (not degraded or allow_when_degraded):
+        # NetAlertX recovery belongs to health-check, which verifies SQLite before starting it.
+        if name != "netalertx" and not running and status in ("exited", "created", "dead") and (not degraded or allow_when_degraded):
             if name == "adguard":
                 if not docker_cli_ok():
                     dns_fallback("start")

@@ -22,6 +22,11 @@ Operational targets (reliability track). Verified by `health-check`, `export-gat
 
 ## Verification commands
 
+`last-offsite-backup` is dated to the newest copied snapshot, not the transfer.
+`last-offsite-pull` records the transfer time. The latter cannot establish
+freshness on its own. A failed export or stale state must not refresh the Gatus
+heartbeat. The offline Mac drill does not change Pi or Mac markers.
+
 ```bash
 # Mac
 make backup-pull

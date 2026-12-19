@@ -75,23 +75,25 @@ def _median_dns_ms(names: tuple[str, ...], samples: int = 3) -> tuple[int, int]:
 
 def _who_home() -> tuple[int, str, bool]:
     remote = os.environ.get("REMOTE_DIR", os.path.expanduser("~/pi-gateway"))
-    db = os.path.join(remote, "data", "netalertx", "db", "app.db")
+    if (os.environ.get("ENABLE_NETALERTX") or "true") != "true":
+        return -1, "", False
+    db = os.environ.get("NETALERTX_DB") or os.path.join(remote, "data", "netalertx", "db", "app.db")
     py = os.path.join(os.path.dirname(__file__), "netalert-devices.py")
     if not os.path.isfile(db) or not os.path.isfile(py):
-        return 0, "", False
+        return -1, "", False
     try:
         import importlib.util
 
         spec = importlib.util.spec_from_file_location("netalert_devices", py)
         if spec is None or spec.loader is None:
-            return 0, "", False
+            return -1, "", False
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         devices = mod.online_devices(db)
         names = [d.get("name") or d.get("ip") or "?" for d in devices]
         return len(names), ", ".join(names[:12]), True
     except Exception:
-        return 0, "", False
+        return -1, "", False
 
 
 def probe() -> dict[str, Any]:

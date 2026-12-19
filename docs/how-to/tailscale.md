@@ -94,7 +94,11 @@ Diagnostics: `bash scripts/pi/diagnose-remote-access.sh`
 
 `make tailscale-acl` — requires `TAILSCALE_ACL_OWNER` in `.env` (Tailscale email).
 Serve is not enabled without the marker that proves the ACL was published through the API.
-After a manual ACL update, set `TS_SERVE_ALLOW_UNVERIFIED_ACL=true` in `.env` to proceed deliberately.
+After a manual ACL update, `TS_SERVE_ALLOW_UNVERIFIED_ACL=true` allows Serve
+only. It does not authorize direct HTTP panel ports. The base ACL template
+contains no direct panel ports. The renderer adds only enabled services and
+rejects port collisions. If a dedicated Serve port already points to another
+backend, resolve ownership before rollout; setup will not reset that listener.
 Template: `config/tailscale/acl.hujson.example` → local `config/tailscale/acl.hujson` (gitignored, do not commit).
 
 Manual: copy template to [Access Controls](https://login.tailscale.com/admin/acls).

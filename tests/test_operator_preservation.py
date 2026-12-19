@@ -47,6 +47,28 @@ esac
         self.assertTrue(all(line.startswith("exec ") for line in
                             (self.root / "calls").read_text().splitlines()))
 
+    def test_netalert_failed_inspection_or_integrity_never_moves_the_database(self):
+        db_dir = self.root / "data/netalertx/db"
+        db_dir.mkdir(parents=True)
+        db = db_dir / "app.db"
+        db.write_bytes(b"invalid SQLite data" * 100)
+        for name in ("docker", "sudo", "chown", "chmod", "setfacl"):
+            tool = self.root / name
+            tool.write_text("""#!/bin/sh
+if [ "$1" = inspect ]; then echo false; exit "$INSPECT_RC"; fi
+echo "$0 $*" >> "$REMOTE_DIR/unexpected"
+exit 1
+""")
+            tool.chmod(0o700)
+        for rc in ("0", "1"):
+            env = dict(PATH=f"{self.root}:{os.environ['PATH']}", REMOTE_DIR=str(self.root), INSPECT_RC=rc)
+            result = subprocess.run(["bash", PI / "ensure-netalert-db-access.sh"], env=env,
+                                    capture_output=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((self.root / "unexpected").exists())
+            self.assertEqual(db.read_bytes(), b"invalid SQLite data" * 100)
+            self.assertEqual(list(db_dir.iterdir()), [db])
+
     def test_existing_fleet_is_not_a_template_destination(self):
         workspace = self.root / "fleet/spider"
         workspace.mkdir(parents=True)
@@ -58,6 +80,21 @@ esac
             self.assertNotEqual(result.returncode, 0)
         self.assertEqual(prompt.read_text(), "personal")
         self.assertEqual(list(workspace.iterdir()), [prompt])
+
+    def test_config_sync_preserves_pi_only_values_without_printing_them(self):
+        stage = self.root / "stage"
+        stage.mkdir()
+        current = self.root / ".env"
+        current.write_text("TAILSCALE_API_KEY=pi-only\nOPENBOT_STATE_DIR=/saved\nENABLE_GRAFANA=true\n")
+        (stage / "pi-gateway.env.new").write_text('TAILSCALE_API_KEY=""\nENABLE_GRAFANA=false\n')
+        script = (ROOT / "scripts/mac/sync-rendered-configs.sh").read_text()
+        remote = script.split("<<'REMOTE'\n", 1)[1].split('if [[ -f "${STAGE}/dhcpcd.conf"', 1)[0]
+        result = subprocess.run(["bash", "-s"], input=remote, text=True, capture_output=True, check=True,
+                                env=dict(PATH=os.environ["PATH"], REMOTE_DIR=str(self.root), CFG_STAGE=str(stage)))
+        self.assertNotIn("pi-only", result.stdout + result.stderr)
+        self.assertEqual(set(current.read_text().splitlines()),
+                         {"TAILSCALE_API_KEY=pi-only", "OPENBOT_STATE_DIR=/saved", "ENABLE_GRAFANA=false"})
+        self.assertEqual(current.stat().st_mode & 0o777, 0o600)
 
     def test_manual_rotation_preserves_shared_aliases(self):
         fleet = self.root / "fleet/shared"

@@ -45,7 +45,7 @@ STAGE="${CFG_STAGE}"
 trap 'rm -rf "$STAGE"' EXIT
 NEW="${STAGE}/pi-gateway.env.new"
 OLD="${R}/.env"
-PRESERVE='CROWDSEC_BOUNCER_KEY CROWDSEC_API_KEY OPENBOT_JARVIS_AUTOMATION NOTIFY_BACKEND OPENBOT_ALERT_MODE OPENBOT_JARVIS OPENBOT_NATIVE OPENBOT_DATA_ROOT OPENBOT_STATE_DIR OPENBOT_USER OPENBOT_SERVER_NAME JARVIS_AGENT_ID NETALERTX_GID'
+PRESERVE='CROWDSEC_BOUNCER_KEY CROWDSEC_API_KEY OPENBOT_JARVIS_AUTOMATION NOTIFY_BACKEND OPENBOT_ALERT_MODE OPENBOT_JARVIS OPENBOT_NATIVE OPENBOT_DATA_ROOT OPENBOT_STATE_DIR OPENBOT_USER OPENBOT_SERVER_NAME JARVIS_AGENT_ID NETALERTX_GID TAILSCALE_API_KEY TAILSCALE_AUTHKEY'
 if [[ "${SYNC_SKIP_ENV:-false}" != "true" && -f "$NEW" ]]; then
 python3 - "$NEW" "$OLD" "$OLD" $PRESERVE <<'PY'
 import os
@@ -67,9 +67,10 @@ def parse(path: Path):
     return data
 
 new, old = parse(new_path), parse(old_path)
+preserve.update(k for k in old if k.endswith(("_TOKEN", "_PASSWORD", "_SECRET", "_KEY", "_AUTHKEY")) or "_TOKEN_" in k)
 for k in preserve:
-    ov = old.get(k, "").strip()
-    nv = new.get(k, "").strip()
+    ov = old.get(k, "").strip().strip("\"'")
+    nv = new.get(k, "").strip().strip("\"'")
     if ov and (not nv or nv.startswith("CHANGE_ME") or nv.startswith("Degistir")):
         new[k] = old[k]
 lines = new_path.read_text(encoding="utf-8").splitlines() if new_path.is_file() else []
@@ -93,8 +94,8 @@ try:
 except Exception:
     try:
         os.unlink(tmp_name)
-    except OSError:
-        pass
+    except FileNotFoundError:
+        print("[env-merge] temporary file already removed", file=sys.stderr)
     raise
 print("[env-merge] ok")
 PY
@@ -124,7 +125,7 @@ import re, sys
 from pathlib import Path
 def strip_blocks(txt: str) -> str:
     txt = re.sub(r"\n?# BEGIN DIRECT IP PANELS.*?# END DIRECT IP PANELS\n?", "\n", txt, flags=re.S)
-    txt = re.sub(r"\n?# BEGIN TAILSCALE PANEL.*?# END TAILSCALE PANEL\n?", "\n", txt, flags=re.S)
+    txt = re.sub(r"\n?# BEGIN TAILSCALE PANEL.*?# END TAILSCALE PANEL[^\n]*\n?", "\n", txt, flags=re.S)
     return txt.strip()
 sys.exit(0 if strip_blocks(Path(sys.argv[1]).read_text(encoding="utf-8")) == strip_blocks(Path(sys.argv[2]).read_text(encoding="utf-8")) else 1)
 PY
@@ -134,7 +135,7 @@ PY
     # failure in a later step can never leave Serve pointing at a missing :8088 site.
     # Written in place: the container bind-mounts the file by inode.
     python3 - "${STAGE}/Caddyfile" "${R}/config/caddy/Caddyfile" <<'PY'
-import re, sys
+import re, shutil, subprocess, sys
 from pathlib import Path
 staged, live = Path(sys.argv[1]), Path(sys.argv[2])
 text = staged.read_text(encoding="utf-8").rstrip() + "\n"
@@ -143,6 +144,11 @@ for begin, end in (("# BEGIN DIRECT IP PANELS", "# END DIRECT IP PANELS"), ("# B
     m = re.search(re.escape(begin) + r".*?" + re.escape(end) + r"[^\n]*", old, flags=re.S)
     if m and begin not in text:
         text += "\n" + m.group(0) + "\n"
+if shutil.which("docker") and "caddy" in subprocess.check_output(["docker", "ps", "--format", "{{.Names}}"], text=True, timeout=10).splitlines():
+    result = subprocess.run(["docker", "exec", "-i", "caddy", "caddy", "validate", "--adapter", "caddyfile", "--config", "-"],
+                            input=text, text=True, capture_output=True, timeout=20)
+    if result.returncode:
+        sys.exit("[sync] Caddy validation failed; previous file preserved")
 with open(live, "w", encoding="utf-8") as fh:
     fh.write(text)
 PY
@@ -175,19 +181,14 @@ if [[ -f "${STAGE}/gatus-config.yaml" ]]; then
   fi
 fi
 REMOTE_DIR="${R}" bash "${R}/scripts/pi/fix-config-perms.sh"
-if [[ "$caddy_changed" == "1" ]]; then
+if [[ "$caddy_changed" == "1" ]] && command -v docker >/dev/null && docker ps --format '{{.Names}}' | grep -qx 'caddy'; then
   if [[ -x "${R}/scripts/pi/setup-caddy-lan-ip.sh" ]]; then
-    REMOTE_DIR="${R}" bash "${R}/scripts/pi/setup-caddy-lan-ip.sh" \
-      || echo "[sync] WARN: setup-caddy-lan-ip atlandi"
+    REMOTE_DIR="${R}" bash "${R}/scripts/pi/setup-caddy-lan-ip.sh"
   fi
   if [[ -f "${R}/config/caddy/.tailscale-serve-block" && -x "${R}/scripts/pi/setup-tailscale-serve.sh" ]]; then
-    REMOTE_DIR="${R}" bash "${R}/scripts/pi/setup-tailscale-serve.sh" \
-      || echo "[sync] WARN: setup-tailscale-serve atlandi"
+    REMOTE_DIR="${R}" bash "${R}/scripts/pi/setup-tailscale-serve.sh"
   fi
-  if docker ps --format '{{.Names}}' | grep -qx 'caddy'; then
-    docker exec caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 \
-      || echo "[sync] WARN: caddy reload basarisiz"
-  fi
+  docker exec caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null
 fi
 if [[ "$glance_changed" == "1" ]] && docker ps --format '{{.Names}}' | grep -qx 'glance'; then
   docker restart glance >/dev/null 2>&1 || echo "[sync] WARN: glance restart basarisiz"

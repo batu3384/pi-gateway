@@ -20,8 +20,8 @@ ad blocking is best effort within what the modem allows.
 | Tier | Services | Role |
 |------|----------|------|
 | **dns-core** | `unbound`, `adguard` (always on) | LAN DNS; stays up from the SD card when the SSD is degraded (plus the host DoT fallback on `:53`) |
-| **panels** | `caddy`, `glance`, `gateway-state`, `gatus`, `dozzle` | `*.home` UIs behind Caddy + TLS; `docker-socket-proxy` isolates the Docker API |
-| **monitoring** | `victoriametrics`, `grafana`, `node-exporter` | Low-RAM metrics store (128 MB cap) and dashboards |
+| **panels** | `caddy`, `glance`, `gateway-state`, `gatus` | `*.home` UIs behind Caddy + TLS; optional Dozzle starts with `docker-socket-proxy` |
+| **monitoring** | `victoriametrics`, `node-exporter` | Low-RAM metrics store (128 MB cap); optional Grafana depends on this tier |
 | **security & LAN** | `netalertx`, `crowdsec` | LAN device inventory; SSH/service ban engine |
 | **edge** | `cloudflared` (token) | Optional public edge |
 | **tools** | `restic`, `htpasswd` | One-shot tool images used by scripts |

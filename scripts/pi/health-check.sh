@@ -167,9 +167,8 @@ else
     if grep -qE '^netalertx ' <<<"$_DOCKER_PS"; then
       _na_logs="$(docker logs netalertx --since 15m --tail 500 2>&1 || true)"
       if [[ -n "$_na_logs" ]] && grep -q 'database disk image is malformed' <<<"$_na_logs"; then
-        logger -t "$LOG_TAG" "netalertx sqlite malformed — stop+karantina"
-        docker stop netalertx >/dev/null 2>&1 || true
-        [[ -x "$heal" ]] && bash "$heal" || true
+        note_fail "optional-netalertx-sqlite-malformed"
+        return 0
       fi
       if [[ "$_na_logs" == *"[DBCLNP]"* ]] && [[ "$_na_logs" == *"sqlite3.OperationalError"* ]]; then
         logger -t "$LOG_TAG" "WARN NetAlertX cleanup database error in recent logs"
@@ -179,9 +178,14 @@ else
     fi
     if [[ -x "$heal" ]]; then
       logger -t "$LOG_TAG" "netalertx down — db integrity + start"
-      bash "$heal" || true
+      if ! bash "$heal"; then
+        note_fail "optional-netalertx-db-check"
+        return 0
+      fi
+    else
+      note_fail "optional-netalertx-db-check-unavailable"
+      return 0
     fi
-    docker start netalertx >/dev/null 2>&1 || true
     sleep 2
     _na_names="$(docker ps --format '{{.Names}}' 2>/dev/null || true)"
     grep -qx 'netalertx' <<<"$_na_names" && return 0
@@ -754,13 +758,11 @@ if [[ "${DOCKER_OK}" == "1" ]] && grep -qx gateway-state <<<"$_DOCKER_ALL"; then
       || logger -t "$LOG_TAG" "WARN gateway-state start basarisiz"
   fi
 fi
-if [[ -x "$_export" ]]; then
-  REMOTE_DIR="$REMOTE_DIR" bash "$_export" >/dev/null 2>&1 \
-    || logger -t "$LOG_TAG" "WARN export-gateway-state failed"
-fi
 _slo="${SCRIPT_DIR}/push-slo-heartbeat.sh"
 [[ -x "$_slo" ]] || _slo="${REMOTE_DIR}/scripts/pi/push-slo-heartbeat.sh"
-if [[ -x "$_slo" ]]; then
+if [[ ! -x "$_export" ]] || ! REMOTE_DIR="$REMOTE_DIR" bash "$_export" >/dev/null 2>&1; then
+  logger -t "$LOG_TAG" "WARN export-gateway-state failed; skipping heartbeat"
+elif [[ -x "$_slo" ]]; then
   REMOTE_DIR="$REMOTE_DIR" bash "$_slo" >/dev/null 2>&1 \
     || logger -t "$LOG_TAG" "WARN SLO heartbeat push failed"
 fi

@@ -16,8 +16,10 @@ Home server: Raspberry Pi 4B 4GB (Hibrit: OS microSD, veri + Docker `/mnt/ssd`).
 ## Stack (güncel SSOT)
 
 **Aktif:** AdGuard Home → Unbound (DoT `:853`), Caddy (`*.home` TLS), Glance (`gateway.home`), Gatus (`status.home`),
-VictoriaMetrics (`victoriametrics:8428`, dahili bridge) + Grafana (`grafana.home`) + node-exporter (`:9100`), Dozzle (`logs.home`),
+VictoriaMetrics (`victoriametrics:8428`, dahili bridge) + node-exporter (`:9100`),
 NetAlertX (`devices.home`), CrowdSec (`DOCKER-USER` + journald) + UFW, Restic, Tailscale, OpenBot Jarvis, deprem + İBB HKI zamanlayıcıları.
+
+**İsteğe bağlı:** Grafana (`grafana.home`) ve Dozzle (`logs.home`) varsayılan olarak kapalıdır. Yalnızca etkinleştirildiklerinde izlenirler.
 
 **Emekli / Yok:** Homepage, Uptime Kuma, Prometheus, n8n (`ENABLE_N8N=false`), Forgejo, Syncthing, Alertmanager, Immich, Nextcloud, Home Assistant.
 
@@ -31,11 +33,14 @@ pi-gateway-ops brief                 # anlık + VictoriaMetrics 7g trend + OpenB
 pi-gateway-ops status                # durum kartı
 pi-gateway-ops report adguard       # panel ve DNS; parola içermez
 pi-gateway-ops report turns         # son yedi günlük tur durumları; mesaj içeriği yok
+pi-gateway-ops report network       # güncel cihaz sayısı ve gözlem kaynakları
+pi-gateway-ops report dns           # son DNS kapsam kanıtı; yeni denetim başlatmaz
+pi-gateway-ops report logs          # son 24 saatten sınırlı hata örneklemi
 pi-gateway-ops ps                    # konteyner durumları
 pi-gateway-ops logs adguard 100      # konteyner logu (en fazla 300 satır)
 pi-gateway-ops journal pi-gateway-health.service 50
 pi-gateway-ops health-check          # derin sağlık taraması (emirle)
-pi-gateway-ops restart grafana       # tek konteyner restart (emirle)
+pi-gateway-ops restart glance        # tek konteyner restart (emirle)
 pi-gateway-ops recover-stack         # stack kurtarma (emirle)
 pi-gateway-ops restart-monitoring    # izleme yığını restart (emirle)
 pi-gateway-ops help                  # izinli komutlar

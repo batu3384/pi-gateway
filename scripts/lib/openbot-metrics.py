@@ -272,7 +272,7 @@ def collect_personal_ops(db_path: Path, now: datetime | None = None) -> dict[str
             active_prefix = f"gmail_{sync_mode}"
             last_ok = _parse_iso_utc(state.get("gmail_last_ok_at") or state.get(f"{active_prefix}_success") or "")
             has_err = bool(state.get("gmail_last_error") or state.get(f"{active_prefix}_error"))
-            fresh = bool(last_ok and (now_dt - last_ok).total_seconds() <= max_age_min * 60)
+            fresh = bool(last_ok and 0 <= (now_dt - last_ok).total_seconds() <= max_age_min * 60)
             out["gmail_ok"] = int(fresh and not has_err)
             out["available"] = 1
         finally:

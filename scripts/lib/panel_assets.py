@@ -30,7 +30,7 @@ class Assets(HTMLParser):
             self.files.setdefault(suffix, path)
 
 
-def request(host, ip, port, path, types, *, redirect=None):
+def request(host, ip, port, path, types, *, redirect=None, disabled=False):
     base = f"https://{host}" + (f":{port}" if port != "443" else "")
     url = urljoin(base + "/", path)
     if not url.startswith(base + "/"):
@@ -42,7 +42,10 @@ def request(host, ip, port, path, types, *, redirect=None):
     )
     body, _, meta = result.stdout.rpartition(b"\n")
     status, mime, location = meta.decode().split("\t")
-    if redirect is not None:
+    if disabled:
+        if status != "404":
+            raise ValueError(f"Disabled panel reachable: {path}")
+    elif redirect is not None:
         if status != "302" or location != redirect:
             raise ValueError("Unexpected panel redirect")
     elif status != "200" or not body or mime.split(";")[0].lower() not in types:
@@ -64,6 +67,10 @@ def probe(host, ip, spider):
 
     page("/")
     page("/p/dns/login.html")
+    for flag, route, default in (("GATUS", "status", "true"), ("NETALERTX", "devices", "true"),
+                                 ("GRAFANA", "grafana", "false"), ("DOZZLE", "logs", "false")):
+        if (os.getenv(f"ENABLE_{flag}") or default) != "true":
+            request(host, ip, "443", f"/p/{route}/", (), disabled=True)
     if (os.getenv("ENABLE_NETALERTX") or "true") == "true":
         page("/p/devices/")
     if (os.getenv("ENABLE_GATUS") or "true") == "true":

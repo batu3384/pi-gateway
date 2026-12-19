@@ -15,8 +15,6 @@ DRILL_MARKER="${DRILL_MARKER:-/var/lib/pi-gateway/last-backup-restore-drill}"
 DRILL_FAILURE_MARKER="${DRILL_FAILURE_MARKER:-/var/lib/pi-gateway/last-backup-restore-drill-failure}"
 OFFSITE_COPY_MARKER="${OFFSITE_COPY_MARKER:-/var/lib/pi-gateway/last-restic-offsite-copy}"
 COVERAGE_STATE_PATH="${ADGUARD_DNS_COVERAGE_STATE_PATH:-/var/lib/pi-gateway/dns-coverage-state.json}"
-COVERAGE_MAX_AGE_SEC="${ADGUARD_DNS_COVERAGE_STATE_MAX_AGE_SEC:-1200}"
-[[ "$COVERAGE_MAX_AGE_SEC" =~ ^[0-9]+$ ]] || COVERAGE_MAX_AGE_SEC=1200
 STATE_OWNER="${PI_USER:-${SUDO_USER:-${USER:-pi}}}"
 # shellcheck source=../lib/stack-health.sh
 source "$SCRIPT_DIR/../lib/stack-health.sh"
@@ -106,7 +104,7 @@ pi_gateway_root_usage_percent ${root_pct:-0}
 # HELP pi_gateway_ssd_usage_percent SSD mount usage percent (-1 if unmounted)
 # TYPE pi_gateway_ssd_usage_percent gauge
 pi_gateway_ssd_usage_percent ${ssd_pct:--1}
-# HELP pi_gateway_offsite_backup_age_days Days since last Mac backup-pull stamp on Pi (-1 missing)
+# HELP pi_gateway_offsite_backup_age_days Age of the latest snapshot copied to the Mac (-1 missing)
 # TYPE pi_gateway_offsite_backup_age_days gauge
 pi_gateway_offsite_backup_age_days ${offsite_age}
 # HELP pi_gateway_backup_restore_drill_age_days Days since last restore drill (-1 missing)
@@ -131,38 +129,18 @@ if [[ -f "$PROBES_PY" ]]; then
     [[ -n "$probe_prom" ]] && printf '%s\n' "$probe_prom" >>"$tmp"
   fi
 fi
-python3 - "$COVERAGE_STATE_PATH" "$COVERAGE_MAX_AGE_SEC" >>"$tmp" <<'PY'
-import json
+python3 - "$COVERAGE_STATE_PATH" "$SCRIPT_DIR/../lib" >>"$tmp" <<'PY'
 import sys
-import time
-from datetime import datetime
+from pathlib import Path
+sys.path.insert(0, sys.argv[2])
+from gateway_observations import dns_coverage
 
-path, max_age = sys.argv[1], int(sys.argv[2])
-state = {}
-try:
-    with open(path, encoding="utf-8") as fh:
-        state = json.load(fh)
-except (OSError, TypeError, ValueError, json.JSONDecodeError):
-    pass
-
+state = dns_coverage(Path(sys.argv[1]))
 status_map = {"off": 0, "ok": 1, "warn": 2, "fail": 3, "unknown": 4}
-status = "unknown"
-age = -1
-try:
-    age = max(0, int(time.time() - datetime.fromisoformat(
-        str(state["ts"]).replace("Z", "+00:00")
-    ).timestamp()))
-    if age <= max_age:
-        status = str(state.get("status", "unknown"))
-except (KeyError, TypeError, ValueError):
-    pass
-valid = status in status_map and age >= 0 and age <= max_age
-if not valid:
-    status = "unknown"
+status = state.get("status", "unknown")
+age = state.get("age_seconds", -1)
 
 def number(key, default):
-    if not valid:
-        return default
     try:
         return int(state.get(key, default))
     except (TypeError, ValueError):
@@ -185,7 +163,7 @@ print("# TYPE pi_gateway_dns_coverage_protocol_unknown gauge")
 print(f"pi_gateway_dns_coverage_protocol_unknown {number('protocol_unknown', -1)}")
 print("# HELP pi_gateway_dns_coverage_state_age_seconds Age of DNS coverage evidence (-1 unknown)")
 print("# TYPE pi_gateway_dns_coverage_state_age_seconds gauge")
-print(f"pi_gateway_dns_coverage_state_age_seconds {age if valid else -1}")
+print(f"pi_gateway_dns_coverage_state_age_seconds {age}")
 PY
 rdnss_configured=0
 if systemctl is-active --quiet radvd 2>/dev/null \
@@ -213,14 +191,14 @@ _ensure_state_dir() {
 }
 
 _install_state_file() {
-  local src="$1" dst="$2" dir stage
+  local src="$1" dst="$2" mode="${3:-644}" dir stage
   dir="$(dirname "$dst")"
   stage="${dir}/.$(basename "$dst").tmp.$$"
   if [[ "${EUID}" -eq 0 ]] || { [[ -d "$dir" && -w "$dir" ]] && [[ ! -e "$dst" || -w "$dst" ]]; }; then
-    install -m 644 "$src" "$stage"
+    install -m "$mode" "$src" "$stage"
     mv -f "$stage" "$dst"
   else
-    run_as_needed install -m 644 "$src" "$stage"
+    run_as_needed install -m "$mode" "$src" "$stage"
     run_as_needed mv -f "$stage" "$dst"
   fi
   if [[ -e "$dst" && "$(_owner_of "$dst")" != "$STATE_OWNER" ]]; then
@@ -243,10 +221,12 @@ if [[ -x "$_agh_export" ]]; then
     || echo "[export-state] WARN export-adguard-metrics failed" >&2
 fi
 
+state_dir="$(dirname "$STATE_JSON")"
 _log_digest_py="${SCRIPT_DIR}/../lib/log_digest.py"
 [[ -f "$_log_digest_py" ]] || _log_digest_py="${REMOTE_DIR}/scripts/lib/log_digest.py"
 if [[ -f "$_log_digest_py" ]]; then
-  python3 "$_log_digest_py" collect >/dev/null 2>&1 || true
+  python3 "$_log_digest_py" collect --out "$state_dir/log-digest.json" \
+    --prom "$METRICS_DIR/pi_gateway_log_digest.prom" || echo "[export-state] WARN log digest failed" >&2
 fi
 
 _net_intel_py="${SCRIPT_DIR}/../lib/network_intel.py"
@@ -254,16 +234,22 @@ _net_intel_py="${SCRIPT_DIR}/../lib/network_intel.py"
 if [[ "${LAN_WATCH_ENABLED:-true}" == "true" && -f "$_net_intel_py" ]]; then
   REMOTE_DIR="$REMOTE_DIR" LAN_GATEWAY="${LAN_GATEWAY:-192.168.1.1}" \
     PI_STATIC_IP="${PI_STATIC_IP:-}" LAN_SUBNET_CIDR="${LAN_SUBNET_CIDR:-}" \
-    python3 "$_net_intel_py" sync >/dev/null 2>&1 || true
+    python3 "$_net_intel_py" sync --db "$state_dir/network-intel.db" \
+      --summary "$state_dir/network-intel-summary.json" --prom "$METRICS_DIR/pi_gateway_net_intel.prom" \
+      || echo "[export-state] WARN network inventory failed" >&2
 fi
 
 json_tmp="$(mktemp)"
+public_tmp="$(mktemp)"
+trap 'rm -f "$json_tmp" "$public_tmp"' EXIT
 python3 - "$json_tmp" "$STATE_JSON" "$ts" "$degraded" "$ssd_ok" "$docker_ssd" "${root_pct:-}" "${ssd_pct:-}" \
-  "$offsite_age" "$drill_age" "$offsite_copy_age" "$probe_json" "$COVERAGE_STATE_PATH" "$COVERAGE_MAX_AGE_SEC" \
-  "$rdnss_configured" "$drill_failed" "$containerd_ssd" "$METRICS_DIR" "$ssd_fs_errors" <<'PY'
-import json, sys
-import time
-from datetime import datetime
+  "$offsite_age" "$drill_age" "$offsite_copy_age" "$probe_json" "$COVERAGE_STATE_PATH" "${OFFSITE_BACKUP_MAX_AGE_DAYS:-7}" \
+  "$rdnss_configured" "$drill_failed" "$containerd_ssd" "$METRICS_DIR" "$ssd_fs_errors" \
+  "$SCRIPT_DIR/../lib" "$public_tmp" "${LAN_WATCH_ENABLED:-true}" <<'PY'
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[20])
+from gateway_observations import dns_coverage, observations, public_state
 tmp, path = sys.argv[1], sys.argv[2]
 prior = {}
 try:
@@ -279,24 +265,9 @@ try:
     extra = json.loads(raw) if raw.strip() else {}
 except json.JSONDecodeError:
     extra = {}
-coverage = {}
-try:
-    with open(sys.argv[13], encoding="utf-8") as fh:
-        coverage = json.load(fh)
-except (OSError, TypeError, ValueError, json.JSONDecodeError):
-    coverage = {}
-coverage_status = "unknown"
-coverage_age = -1
-try:
-    coverage_age = max(0, int(time.time() - datetime.fromisoformat(
-        str(coverage["ts"]).replace("Z", "+00:00")
-    ).timestamp()))
-    if coverage_age <= int(sys.argv[14]):
-        coverage_status = str(coverage.get("status", "unknown"))
-except (KeyError, TypeError, ValueError):
-    coverage_age = -1
-if coverage_status not in {"off", "ok", "warn", "fail"}:
-    coverage_status = "unknown"
+coverage = dns_coverage(Path(sys.argv[13]))
+coverage_status = coverage.get("status", "unknown")
+coverage_age = coverage.get("age_seconds", -1)
 data = {
     "ts": sys.argv[3],
     "storage_degraded": int(sys.argv[4]),
@@ -317,11 +288,11 @@ data = {
 }
 if "last_ssd_incident" in prior and prior["last_ssd_incident"] is not None:
     data["last_ssd_incident"] = prior["last_ssd_incident"]
-if coverage_status != "unknown":
+if coverage_status in ("ok", "warn", "fail"):
     data["dns_coverage_percent"] = int(coverage.get("coverage_percent", -1))
     data["dns_coverage_active_devices"] = int(coverage.get("active_devices", -1))
     data["dns_coverage_using_pi_dns"] = int(coverage.get("using_pi_dns", -1))
-    data["dns_coverage_protocol_unknown"] = int(bool(coverage.get("protocol_unknown", False)))
+    data["dns_coverage_protocol_unknown"] = int(coverage.get("protocol_unknown") is not False)
 if isinstance(extra, dict):
     for k in ("dns_latency_ms", "panel_latency_ms", "hosts_online", "who_home"):
         if k in extra:
@@ -342,7 +313,7 @@ def _prom_val(path, metric_prefix):
 
 metrics_dir = sys.argv[18] if len(sys.argv) > 18 else ""
 if metrics_dir:
-    import os, re
+    import re
     v, _ = _prom_val(os.path.join(metrics_dir, "pi_gateway_speedtest.prom"), "pi_gateway_isp_download_mbps ")
     if v is not None:
         try:
@@ -392,82 +363,18 @@ try:
 except (OSError, ValueError):
     pass
 
-# Enrich state.json for the central Glance operations hub (zero PII: counts & status only).
-import sqlite3
-data.setdefault("net_intel_online", -1)
-data.setdefault("net_intel_unknown", -1)
-data.setdefault("net_intel_source_fresh", 0)
-try:
-    ni = json.loads(open("/var/lib/pi-gateway/network-intel-summary.json", encoding="utf-8").read())
-    data["net_intel_online"] = int(ni.get("online_total", -1))
-    data["net_intel_unknown"] = int(ni.get("unknown_online", -1))
-    data["net_intel_source_fresh"] = int(bool(ni.get("source_fresh", False)))
-except (OSError, ValueError, TypeError, json.JSONDecodeError):
-    pass
-
-data.setdefault("log_errors_24h", -1)
-data.setdefault("log_warnings_24h", -1)
-data.setdefault("failed_units_count", 0)
-data.setdefault("log_top_summary", "")
-try:
-    ld = json.loads(open("/var/lib/pi-gateway/log-digest.json", encoding="utf-8").read())
-    data["log_errors_24h"] = int(ld.get("errors_24h", 0))
-    data["log_warnings_24h"] = int(ld.get("warnings_24h", 0))
-    data["failed_units_count"] = int(ld.get("failed_units_count", 0))
-    tops = ld.get("top_signatures") or []
-    if tops:
-        data["log_top_summary"] = f"{tops[0].get('source','?')}: x{tops[0].get('count',1)}"
-except (OSError, ValueError, TypeError, json.JSONDecodeError):
-    pass
-
-data.setdefault("openbot_active", -1)
-data.setdefault("openbot_agents_mem_mib", -1)
-data.setdefault("openbot_agents_max_mib", -1)
-data.setdefault("openbot_agents_oom_kills", 0)
-if metrics_dir:
-    import os as _os
-    ob_prom = _os.path.join(metrics_dir, "pi_gateway_openbot.prom")
-    v, _ = _prom_val(ob_prom, "pi_openbot_active ")
-    if v is not None:
-        try: data["openbot_active"] = int(float(v))
-        except ValueError: pass
-    v, _ = _prom_val(ob_prom, 'pi_openbot_agents_memory_bytes{kind="current"} ')
-    if v is not None:
-        try: data["openbot_agents_mem_mib"] = int(float(v) // 1048576)
-        except ValueError: pass
-    v, _ = _prom_val(ob_prom, 'pi_openbot_agents_memory_bytes{kind="max"} ')
-    if v is not None:
-        try: data["openbot_agents_max_mib"] = int(float(v) // 1048576)
-        except ValueError: pass
-    v, _ = _prom_val(ob_prom, 'pi_openbot_agents_cgroup_events_total{event="oom_kill"} ')
-    if v is not None:
-        try: data["openbot_agents_oom_kills"] = int(float(v))
-        except ValueError: pass
-
-data.setdefault("po_open_tasks", -1)
-data.setdefault("po_pending_handoffs", -1)
-data.setdefault("po_dead_letters", 0)
-data.setdefault("po_gmail_ok", -1)
-po_path = "/mnt/ssd/openbot-native/OpenBot/Shared/Data/personal-ops.db"
-try:
-    import os as _os2
-    if _os2.path.isfile(po_path):
-        con = sqlite3.connect(f"file:{po_path}?mode=ro", uri=True, timeout=1.5)
-        try:
-            data["po_open_tasks"] = int(con.execute("SELECT count(*) FROM tasks WHERE status NOT IN ('done','cancelled')").fetchone()[0])
-            dl = int(con.execute("SELECT count(*) FROM reminder_outbox WHERE state IN ('failed','dead_letter')").fetchone()[0])
-            if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_handoffs'").fetchone():
-                data["po_pending_handoffs"] = int(con.execute("SELECT count(*) FROM task_handoffs WHERE state='pending'").fetchone()[0])
-                dl += int(con.execute("SELECT count(*) FROM task_handoffs WHERE state IN ('failed','dead_letter')").fetchone()[0])
-            data["po_dead_letters"] = dl
-            st_map = dict(con.execute("SELECT key, value FROM sync_state").fetchall())
-            data["po_gmail_ok"] = int(bool(st_map.get("gmail_last_ok_at")) and not bool(st_map.get("gmail_last_error")))
-        finally:
-            con.close()
-except (sqlite3.Error, OSError):
-    pass
+watch = sys.argv[22] == "true"
+data.update(observations(Path(path).parent, Path(metrics_dir), watch))
 
 attention = []
+if watch and not data["net_intel_source_fresh"]:
+    attention.append("Ağ envanteri güncel değil")
+if data["log_incomplete"]:
+    attention.append("Günlük kaynakları eksik")
+if data["openbot_active"] < 0:
+    attention.append("OpenBot ölçümü güncel değil")
+if data["po_gmail_ok"] == 0:
+    attention.append("Gmail eşitlemesi güncel değil veya hata verdi")
 if data.get("storage_degraded") == 1 or data.get("ssd_mount_healthy") == 0:
     attention.append("SSD depolama sağlıklı değil")
 if data.get("failed_units_count", 0) > 0:
@@ -477,13 +384,20 @@ if data.get("openbot_active") == 0:
 if data.get("openbot_agents_oom_kills", 0) > 0:
     attention.append(f"OpenBot agents OOM kill: {data['openbot_agents_oom_kills']}")
 if data.get("net_intel_unknown", 0) > 0:
-    attention.append(f"Ağda {data['net_intel_unknown']} tanımlanmamış cihaz var")
+    attention.append(f"Ağda {data['net_intel_unknown']} açık MAC etiketi olmayan cihaz var")
 if data.get("po_dead_letters", 0) > 0:
     attention.append(f"Personal Ops dead-letter: {data['po_dead_letters']}")
-if data.get("backup_restore_drill_failed") == 1:
-    attention.append("Son yedek geri yükleme tatbikatı başarısız")
-if data.get("offsite_backup_age_days", -1) > 7 or data.get("offsite_backup_age_days", -1) < 0:
-    attention.append("Mac offsite yedek güncel değil")
+if (os.getenv("ENABLE_RESTIC") or "true") == "true":
+    offsite_limit = int(sys.argv[14])
+    drill_limit = int(os.getenv("BACKUP_DRILL_MAX_AGE_DAYS") or 30)
+    if data["backup_restore_drill_failed"] == 1:
+        attention.append("Son yedek geri yükleme tatbikatı başarısız")
+    elif drill_limit and not 0 <= data["backup_restore_drill_age_days"] <= drill_limit:
+        attention.append("Güncel geri yükleme tatbikatı yok")
+    if offsite_limit and not 0 <= data["offsite_backup_age_days"] <= offsite_limit:
+        attention.append("Mac yedeği güncel değil")
+if coverage_status == "unknown":
+    attention.append("DNS kapsamı doğrulanamadı")
 if data.get("dns_coverage_status") in ("warn", "fail"):
     attention.append(f"DNS kapsamı %{data.get('dns_coverage_percent', '?')}")
 data["attention_items"] = attention
@@ -493,10 +407,12 @@ data["attention_summary"] = " | ".join(attention[:5]) if attention else "Sorun t
 with open(tmp, "w", encoding="utf-8") as f:
     json.dump(data, f, indent=2)
     f.write("\n")
+with open(sys.argv[21], "w", encoding="utf-8") as f:
+    json.dump(public_state(data), f, indent=2)
+    f.write("\n")
 PY
-_install_state_file "$json_tmp" "$STATE_JSON"
-_install_state_file "$json_tmp" "$PUBLIC_STATE_JSON"
-rm -f "$json_tmp"
+_install_state_file "$json_tmp" "$STATE_JSON" 600
+_install_state_file "$public_tmp" "$PUBLIC_STATE_JSON"
 _ssd_usb_py="${SCRIPT_DIR}/../lib/ssd-usb-metrics.py"
 [[ -f "$_ssd_usb_py" ]] || _ssd_usb_py="${REMOTE_DIR}/scripts/lib/ssd-usb-metrics.py"
 if [[ -f "$_ssd_usb_py" ]]; then

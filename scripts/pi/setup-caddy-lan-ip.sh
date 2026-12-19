@@ -37,7 +37,7 @@ start = "# BEGIN DIRECT IP PANELS"
 end = "# END DIRECT IP PANELS"
 upstream = pi_ip or ts_ip
 def is_tailscale_ip(ip: str) -> bool:
-    return ip.startswith("100.")
+    return ip == ts_ip and ip != pi_ip
 def path_proxy(prefix: str, backend: str, enabled: bool = True) -> str:
     if not enabled:
         return f"\thandle /{prefix}* {{\n\t\trespond 404\n\t}}"
@@ -130,11 +130,9 @@ _host_ino="$(stat -c %i "$CADDYFILE" 2>/dev/null || true)"
 _ctr_ino="$(docker exec caddy stat -c %i /etc/caddy/Caddyfile 2>/dev/null || true)"
 if [[ -n "$_host_ino" && -n "$_ctr_ino" && "$_host_ino" != "$_ctr_ino" ]]; then
   log "Caddyfile inode degisti (${_ctr_ino} -> ${_host_ino}) — caddy recreate"
-  (cd "${REMOTE_DIR}/compose" && docker compose --env-file ../.env --profile caddy up -d --force-recreate --no-deps caddy) >/dev/null 2>&1 \
-    || docker restart caddy >/dev/null 2>&1 || true
-else
-  docker exec caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null \
-    || docker restart caddy >/dev/null 2>&1 || true
+  (cd "${REMOTE_DIR}/compose" && docker compose --env-file ../.env --profile caddy up -d --force-recreate --no-deps caddy)
+elif [[ -n "$_ctr_ino" ]]; then
+  docker exec caddy caddy reload --config /etc/caddy/Caddyfile
 fi
 unset _host_ino _ctr_ino
 

@@ -367,11 +367,7 @@ ensure_public_state_dir() {
   fi
   if [[ ! -f "$pub_file" ]]; then
     tmp="$(mktemp)"
-    if [[ -f /var/lib/pi-gateway/state.json && ! -L /var/lib/pi-gateway/state.json ]]; then
-      cp /var/lib/pi-gateway/state.json "$tmp"
-    else
-      printf '{"ts":"","ssd_mount_healthy":1,"storage_degraded":0}\n' >"$tmp"
-    fi
+    printf '{"ts":"","ssd_mount_healthy":-1,"storage_degraded":0,"attention_summary":"Veri bekleniyor"}\n' >"$tmp"
     if [[ "${EUID}" -eq 0 ]]; then
       install -o "$owner" -g "$owner" -m 644 "$tmp" "$pub_file" 2>/dev/null || cp "$tmp" "$pub_file"
     else

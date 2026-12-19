@@ -19,10 +19,7 @@ else
   log "WARN: :PORT erisim Caddy basic_auth bypass — tailnet ACL siki olmali (docs/how-to/tailscale.md)"
 fi
 ACL_APPLIED_MARKER="${TAILSCALE_ACL_APPLIED_MARKER:-/var/lib/pi-gateway/tailscale-acl-applied}"
-if [[ "$TS_PANEL_DIRECT_PORTS" == "true" \
-  && "${TS_SERVE_REQUIRE_ACL:-true}" == "true" \
-  && "${TS_SERVE_ALLOW_UNVERIFIED_ACL:-false}" != "true" \
-  && ! -f "$ACL_APPLIED_MARKER" ]]; then
+if [[ "$TS_PANEL_DIRECT_PORTS" == "true" && ! -f "$ACL_APPLIED_MARKER" ]]; then
   log "ACL uygulama kaniti yok — direct panel portlari kapatiliyor"
   TS_PANEL_DIRECT_PORTS=false
 fi
@@ -41,13 +38,13 @@ wait_ts() {
 if command -v tailscale >/dev/null 2>&1; then
   TS_IP="$(tailscale ip -4 2>/dev/null | head -1 || true)"
 fi
-if [[ "$TS_IP" != 100.* ]]; then
+if [[ "$TS_IP" != 100.* && "$TS_PANEL_DIRECT_PORTS" == "true" ]]; then
   if [[ "${PI_GATEWAY_TS_PANEL_REQUIRE:-0}" == "1" && "$TS_PANEL_DIRECT_PORTS" == "true" ]]; then
     log "Tailscale IP yok — bekleniyor…"
     wait_ts || { log "HATA: Tailscale IP yok"; exit 1; }
   else
-    log "Tailscale IP yok veya direct port kapali — atlandi"
-    exit 0
+    log "Tailscale IP yok — eski direct port kuralları temizlenecek"
+    TS_PANEL_DIRECT_PORTS=false
   fi
 fi
 
@@ -126,12 +123,12 @@ sudo /usr/sbin/sysctl -w "net.ipv4.conf.tailscale0.route_localnet=1" >/dev/null 
 
 PORT_MAP=(
   "gateway:3040:127.0.0.1:3040"
-  "status:${GATUS_PORT:-3001}:127.0.0.1:${GATUS_PORT:-3001}"
-  "logs:${DOZZLE_PORT:-9999}:127.0.0.1:${DOZZLE_PORT:-9999}"
   "dns:${ADGUARD_WEB_PORT:-8080}:127.0.0.1:${ADGUARD_WEB_PORT:-8080}"
-  "grafana:${GRAFANA_PORT:-3030}:127.0.0.1:${GRAFANA_PORT:-3030}"
-  "devices:${NETALERTX_PORT:-20211}:${NETALERTX_LISTEN_ADDR:-172.17.0.1}:${NETALERTX_PORT:-20211}"
 )
+[[ "${ENABLE_GATUS:-true}" == "true" ]] && PORT_MAP+=("status:${GATUS_PORT:-3001}:127.0.0.1:${GATUS_PORT:-3001}")
+[[ "${ENABLE_DOZZLE:-false}" == "true" ]] && PORT_MAP+=("logs:${DOZZLE_PORT:-9999}:127.0.0.1:${DOZZLE_PORT:-9999}")
+[[ "${ENABLE_GRAFANA:-false}" == "true" ]] && PORT_MAP+=("grafana:${GRAFANA_PORT:-3030}:127.0.0.1:${GRAFANA_PORT:-3030}")
+[[ "${ENABLE_NETALERTX:-true}" == "true" ]] && PORT_MAP+=("devices:${NETALERTX_PORT:-20211}:${NETALERTX_LISTEN_ADDR:-172.17.0.1}:${NETALERTX_PORT:-20211}")
 
 tmp="$(mktemp)"
 ports_ufw=()

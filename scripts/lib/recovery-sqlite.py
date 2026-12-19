@@ -6,6 +6,7 @@ from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
+import tempfile
 import time
 
 
@@ -91,6 +92,8 @@ def main():
     args = parser.parse_args()
     if args.action == "stage" and not args.stage:
         parser.error("--stage is required")
+    if args.action == "verify" and restored_file(args.root, "recovery/sqlite-missing-required.txt").exists():
+        raise ValueError("Incomplete snapshot: required database staging failed")
     os.umask(0o077)
     found = []
     required = set(args.require)
@@ -160,7 +163,15 @@ def main():
         for path in found:
             if path not in merged:
                 merged.append(path)
-        manifest_path.write_text("".join(f"{path}\n" for path in merged), encoding="utf-8")
+        # An interrupted auxiliary stage must not truncate the critical database manifest.
+        with tempfile.NamedTemporaryFile(mode="w", dir=args.stage, delete=False, encoding="ascii") as tmp:
+            if os.geteuid() == 0:
+                owner = args.stage.stat()
+                os.fchown(tmp.fileno(), owner.st_uid, owner.st_gid)
+            tmp.writelines(f"{path}\n" for path in merged)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(tmp.name, manifest_path)
     else:
         manifest = restored_file(args.root, "recovery/sqlite-manifest.txt")
         if not manifest.is_file() and "openbot-user/Shared/Data/agent-data.db" not in found:

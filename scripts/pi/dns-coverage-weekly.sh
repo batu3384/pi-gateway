@@ -16,16 +16,12 @@ state="${ADGUARD_DNS_COVERAGE_STATE_PATH:-/var/lib/pi-gateway/dns-coverage-state
 audit="${REMOTE_DIR}/scripts/pi/audit-dns-coverage.sh"
 [[ -x "$audit" ]] && ADGUARD_COVERAGE_AUDIT_MODE=warn REMOTE_DIR="$REMOTE_DIR" bash "$audit" >/dev/null 2>&1 || true
 
-mapfile -t _dns_weekly < <(python3 - "$state" <<'PY'
-import json, sys
+mapfile -t _dns_weekly < <(python3 - "$state" "$SCRIPT_DIR/../lib" <<'PY'
+import sys
 from pathlib import Path
-st = {}
-p = Path(sys.argv[1])
-if p.is_file():
-    try:
-        st = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        pass
+sys.path.insert(0, sys.argv[2])
+from gateway_observations import dns_coverage
+st = dns_coverage(Path(sys.argv[1]))
 pct = st.get("coverage_percent", -1)
 active = st.get("active_devices", -1)
 using = st.get("using_pi_dns", -1)
@@ -50,7 +46,13 @@ if [[ "$status" == "ok" && "${NOTIFY_DNS_WEEKLY_OK:-false}" != "true" ]]; then
   log "OK (kapsam tam — sessiz)"
   exit 0
 fi
+[[ "$status" != "off" ]] || exit 0
 
 body="$(notify_html_alert "$detail" "$action")"
-notify_message "📋 Haftalık DNS Kapsam" "$body" "dns-weekly-report" "HTML" || true
-log "OK"
+if NOTIFY_STRICT_RETURN=1 notify_message "📋 Haftalık DNS Kapsam" "$body" "dns-weekly-report" "HTML"; then
+  log "Kuyruğa alındı"
+else
+  rc=$?
+  [[ "$rc" == 2 ]] || exit "$rc"
+  log "Gönderim atlandı"
+fi

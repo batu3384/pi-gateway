@@ -27,9 +27,9 @@ pages:
               SSD: {{ if and (eq $ssd 1) (eq $deg 0) }}Sağlıklı{{ else }}Kısıtlı{{ end }} ({{ if ge $ssdPct 0 }}%{{ $ssdPct }}{{ else }}—{{ end }}) ·
               SD: %{{ .JSON.Int "root_usage_pct" }} ·
               Donanım: {{ if gt $temp 0.0 }}{{ printf "%.1f" $temp }}°C · {{ end }}RAM %{{ $ram }} ({{ $ramFree }} MiB boş) ·
-              OpenBot: {{ if eq $obUp 1 }}Aktif{{ else if eq $obUp 0 }}Kapalı{{ else }}—{{ end }}{{ if ge $obMem 0 }} (agents {{ $obMem }}/{{ $obMax }} MiB · OOM {{ $obOom }}){{ end }} ·
+              OpenBot: {{ if eq $obUp 1 }}Aktif{{ else if eq $obUp 0 }}Kapalı{{ else }}—{{ end }}{{ if ge $obMem 0 }} (agents {{ $obMem }}{{ if gt $obMax 0 }}/{{ $obMax }}{{ end }} MiB{{ if ge $obOom 0 }} · OOM {{ $obOom }}{{ end }}){{ end }} ·
               Yedek: Mac {{ if lt $off 0 }}—{{ else }}{{ $off }}g{{ end }} / Tatbikat {{ if lt $drl 0 }}—{{ else }}{{ $drl }}g{{ end }} ·
-              24s Log: {{ if ge $err 0 }}{{ $err }} hata / {{ $warn }} uyarı / {{ $fail }} failed unit{{ else }}—{{ end }}
+              Son 24 saatten örneklem: {{ if ge $err 0 }}{{ $err }} hata / {{ $warn }} uyarı{{ if ge $fail 0 }} / {{ $fail }} başarısız servis{{ end }}{{ else }}—{{ end }}
 
           - type: custom-api
             title: Ev Ağı, Kişisel Asistan & Dikkat Gerektirenler
@@ -48,7 +48,7 @@ pages:
               {{- $attTxt := .JSON.String "attention_summary" -}}
               DNS: {{ .JSON.Int "dns_latency_ms" }} ms ({{ .JSON.String "dns_coverage_status" }} · %{{ printf "%.1f" $aghPct }} engel) ·
               Hız: {{ if gt $spd 0.0 }}{{ printf "%.0f" $spd }} Mbps ({{ $ping }} ms){{ else }}—{{ end }} ·
-              Ağ Zekâsı: {{ if ge $niOn 0 }}{{ $niOn }} cihaz (tanınmayan: {{ $niUnk }}){{ else }}{{ .JSON.Int "hosts_online" }} cihaz{{ end }} ·
+              Ağ Zekâsı: {{ if ge $niOn 0 }}{{ $niOn }} cihaz (etiketsiz: {{ $niUnk }}){{ else }}güncel veri yok{{ end }} ·
               Personal Ops: {{ if ge $poTasks 0 }}{{ $poTasks }} açık görev · {{ $poHand }} aktarım · dead-letter {{ $poDead }} · Gmail {{ if eq $poGmail 1 }}OK{{ else }}kontrol{{ end }}{{ else }}—{{ end }}
               Dikkat ({{ $attCnt }}): {{ $attTxt }}
 

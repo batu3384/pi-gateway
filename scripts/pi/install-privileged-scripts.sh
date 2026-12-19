@@ -61,6 +61,7 @@ SCRIPTS=(
   scripts/lib/gateway-probes.py
   scripts/lib/network_intel.py
   scripts/lib/log_digest.py
+  scripts/lib/gateway_observations.py
   scripts/lib/netalert-devices.py
   scripts/lib/netalert_inventory.py
   scripts/lib/notify.sh
@@ -149,11 +150,7 @@ run_root chmod 775 /var/lib/pi-gateway /var/lib/pi-gateway/metrics
 run_root chmod 755 /var/lib/pi-gateway/public
 if [[ ! -f /var/lib/pi-gateway/public/state.json ]]; then
   _pub_tmp="$(mktemp)"
-  if [[ -f /var/lib/pi-gateway/state.json && ! -L /var/lib/pi-gateway/state.json ]]; then
-    cp /var/lib/pi-gateway/state.json "$_pub_tmp"
-  else
-    printf '{"ts":"","ssd_mount_healthy":1,"storage_degraded":0}\n' >"$_pub_tmp"
-  fi
+  printf '{"ts":"","ssd_mount_healthy":-1,"storage_degraded":0,"attention_summary":"Veri bekleniyor"}\n' >"$_pub_tmp"
   run_root install -o "$_pi_state_user" -g "$_pi_state_user" -m 644 \
     "$_pub_tmp" /var/lib/pi-gateway/public/state.json
   rm -f "$_pub_tmp"

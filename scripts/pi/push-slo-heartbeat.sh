@@ -6,6 +6,7 @@ set -euo pipefail
 # shellcheck source=../lib/env-file.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/env-file.sh"
 read_remote_dotenv || exit 0
+[[ "${ENABLE_GATUS:-true}" == "true" ]] || exit 0
 STATE_JSON="${PI_GATEWAY_STATE_JSON:-/var/lib/pi-gateway/state.json}"
 [[ -f "$STATE_JSON" ]] || exit 0
 GATUS_URL="${GATUS_URL:-http://127.0.0.1:${GATUS_PORT:-3001}}"
@@ -16,10 +17,14 @@ export BACKUP_DRILL_MAX_AGE_DAYS="${BACKUP_DRILL_MAX_AGE_DAYS:-30}"
 export GATUS_URL
 
 python3 <<'PY'
-import json, os, sys, urllib.parse, urllib.request
+import json, os, sys, time, urllib.parse, urllib.request
+from datetime import datetime
 from pathlib import Path
 
 state = json.loads(Path(os.environ["STATE_JSON"]).read_text(encoding="utf-8"))
+stamp = datetime.fromisoformat(state["ts"].replace("Z", "+00:00"))
+if not stamp.tzinfo or not 0 <= time.time() - stamp.timestamp() <= 720:
+    sys.exit("Cannot publish a heartbeat from stale gateway state")
 offsite_max = int(os.environ.get("OFFSITE_BACKUP_MAX_AGE_DAYS", "7") or 0)
 drill_max = int(os.environ.get("BACKUP_DRILL_MAX_AGE_DAYS", "30") or 0)
 base = os.environ.get("GATUS_URL", "http://127.0.0.1:3001").rstrip("/")

@@ -123,7 +123,11 @@ setup_ufw() {
     done
     sudo ufw allow from "$LAN_SUBNET" to any port 443 proto udp comment "pi-gateway 443-udp"
   else
-    for port in 80 443 3001 "${GRAFANA_PORT:-3030}" 3040 5678 8080 9999; do
+    lan_ports=(80 443 3040 5678 "${ADGUARD_WEB_PORT:-8080}")
+    [[ "${ENABLE_GATUS:-true}" == "true" ]] && lan_ports+=("${GATUS_PORT:-3001}")
+    [[ "${ENABLE_GRAFANA:-false}" == "true" ]] && lan_ports+=("${GRAFANA_PORT:-3030}")
+    [[ "${ENABLE_DOZZLE:-false}" == "true" ]] && lan_ports+=("${DOZZLE_PORT:-9999}")
+    for port in "${lan_ports[@]}"; do
       sudo ufw allow from "$LAN_SUBNET" to any port "$port" proto tcp comment "pi-gateway $port"
     done
     sudo ufw allow from "$LAN_SUBNET" to any port 443 proto udp comment "pi-gateway 443-udp"
@@ -186,8 +190,11 @@ setup_ufw() {
         port 443 proto tcp comment 'pi-gateway ts-subnet-https'
       log "Tailscale subnet route kurallari korundu (${LAN_SUBNET})"
     fi
-    if [[ "${TS_PANEL_DIRECT_PORTS:-false}" == "true" ]]; then
-      ts_ports=(3040 "${GATUS_PORT:-3001}" "${DOZZLE_PORT:-9999}" "$adguard_port" "${GRAFANA_PORT:-3030}")
+    if [[ "${TS_PANEL_DIRECT_PORTS:-false}" == "true" && -f "${TAILSCALE_ACL_APPLIED_MARKER:-/var/lib/pi-gateway/tailscale-acl-applied}" ]]; then
+      ts_ports=(3040 "$adguard_port")
+      [[ "${ENABLE_GATUS:-true}" == "true" ]] && ts_ports+=("${GATUS_PORT:-3001}")
+      [[ "${ENABLE_DOZZLE:-false}" == "true" ]] && ts_ports+=("${DOZZLE_PORT:-9999}")
+      [[ "${ENABLE_GRAFANA:-false}" == "true" ]] && ts_ports+=("${GRAFANA_PORT:-3030}")
       for port in "${ts_ports[@]}"; do
         sudo ufw allow in on tailscale0 to any port "$port" proto tcp comment "pi-gateway tailscale-$port"
       done

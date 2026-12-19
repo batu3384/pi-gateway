@@ -117,7 +117,7 @@ PY
         warn "DNS kapsam auditi PASS degil — evidence WARN (protokol/bypass kaniti eksik olabilir)"
         ;;
       fail)
-        fail "DNS kapsam auditi FAIL — bazi cihazlar Pi DNS kullanmiyor"
+        fail "DNS kapsam denetimi başarısız — bazı cihazların Pi DNS kullanımı doğrulanamadı"
         ;;
       *)
         warn "DNS kapsam auditi sonucu UNKNOWN — coverage state okunamadi veya stale"
@@ -125,7 +125,7 @@ PY
     esac
     unset _coverage_state_status
   else
-    fail "DNS kapsam auditi — bazi cihazlar Pi DNS kullanmiyor"
+    fail "DNS kapsam denetimi tamamlanamadı veya eşik karşılanmadı"
   fi
 fi
 echo ""

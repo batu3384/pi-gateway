@@ -2,6 +2,10 @@
 # VictoriaMetrics (+ opsiyonel Grafana 472) data dir ownership
 set -euo pipefail
 REMOTE_DIR="${REMOTE_DIR:-/home/${USER}/pi-gateway}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/env-file.sh
+source "$SCRIPT_DIR/../lib/env-file.sh"
+read_remote_dotenv || exit 1
 log() { echo "[monitoring-data] $*"; }
 
 [[ "${ENABLE_MONITORING:-true}" == "true" || "${ENABLE_GRAFANA:-false}" == "true" ]] || { log "atlandi (ENABLE_MONITORING/ENABLE_GRAFANA=false)"; exit 0; }

@@ -340,7 +340,8 @@ grep -q 'Canlı sqlite chown' "$PROJECT_DIR/scripts/pi/ensure-netalert-db-access
   || die "ensure-netalert-db live chown skip yok"
 grep -q 'victoriametrics' "$PROJECT_DIR/scripts/pi/container-restart-watchdog.sh" \
   || die "watchdog victoriametrics yok"
-grep -q 'glance gatus' "$PROJECT_DIR/scripts/pi/container-restart-watchdog.sh" \
+grep -q 'gateway-state glance' "$PROJECT_DIR/scripts/pi/container-restart-watchdog.sh" \
+  && grep -q 'ENABLE_GATUS.*_watch_list+=(gatus)' "$PROJECT_DIR/scripts/pi/container-restart-watchdog.sh" \
   || die "watchdog glance/gatus yok"
 grep -q 'cpus:' "$compose" \
   || die "netalertx cpu limiti yok"

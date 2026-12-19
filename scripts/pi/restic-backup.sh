@@ -79,6 +79,9 @@ db_args=()
 for db in "${aux_databases[@]}"; do
   db_args+=(--exclude "$db")
 done
+if [[ "${BACKUP_INCLUDE_DEVIN_SESSIONS:-true}" != true ]]; then
+  db_args+=(--exclude openbot-devin/sessions.db)
+fi
 if systemctl is-enabled --quiet pi-personal-reminders.timer 2>/dev/null; then
   db_args+=(--require openbot-user/Shared/Data/personal-ops.db)
 fi
@@ -146,6 +149,9 @@ stage_aux_db() {
 stage_aux_db "data/netalertx/db/app.db" "$([[ "${ENABLE_NETALERTX:-true}" == "true" ]] && echo true || echo false)"
 stage_aux_db "data/gatus/gatus.db" "$([[ "${ENABLE_GATUS:-true}" == "true" ]] && echo true || echo false)"
 stage_aux_db "data/grafana/grafana.db" "$([[ "${ENABLE_GRAFANA:-false}" == "true" ]] && echo true || echo false)"
+if (( aux_failed )); then
+  printf '%s\n' "${aux_failed_list[@]}" >"$RECOVERY_STAGE/sqlite-missing-required.txt"
+fi
 aliases="${ADGUARD_CLIENT_ALIASES_PATH:-/var/lib/pi-gateway/client-aliases.json}"
 if [[ -r "$aliases" ]]; then
   install -m 600 "$aliases" "$RECOVERY_STAGE/client-aliases.json"
@@ -221,6 +227,9 @@ do_backup() {
   local extra_paths=()
   local relative
   extra_paths+=(/backup/recovery/sqlite-manifest.txt)
+  if (( aux_failed )); then
+    extra_paths+=(/backup/recovery/sqlite-missing-required.txt)
+  fi
   [[ ! -f "$RECOVERY_STAGE/client-aliases.json" ]] || extra_paths+=(/backup/recovery/client-aliases.json)
   while IFS= read -r relative; do
     extra_excludes+=(--exclude "/backup/${relative}-wal" --exclude "/backup/${relative}-shm"
@@ -310,7 +319,7 @@ run_restic snapshots --group-by "" --latest 1
 fix_repo_ownership
 # shellcheck source=../lib/notify.sh
 source "$SCRIPT_DIR/../lib/notify.sh"
-if [[ "$aux_failed" -eq 0 ]]; then
+if [[ "$aux_failed" -eq 0 && "$aux_incomplete" -eq 0 ]]; then
   if [[ "${NOTIFY_BACKUP_OK:-false}" == "true" ]]; then
     notify_backup_ok "$STAMP" || true
   else
