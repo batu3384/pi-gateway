@@ -21,13 +21,12 @@ if [[ -x "$SCRIPT_DIR/fix-config-perms.sh" ]]; then
 fi
 cp "$REMOTE_DIR/compose/docker-compose.yml" "$STAGING/"
 mkdir -p "$STAGING/config"
-# TLS private key plaintext snapshot'ta yok — restic sifreli repo tutar
+# Plaintext snapshots keep only Caddy templates, never rendered or rollback files.
 # AdGuardHome.yaml runtime state — restore: render-config + apply-adguard-*
 rsync -a \
-  --exclude 'caddy/certs/' \
-  --exclude 'caddy/Caddyfile' \
-  --exclude 'caddy/.prometheus-health.bcrypt' \
-  --exclude 'caddy/.prometheus-rollback-*/' \
+  --include 'caddy/Caddyfile.template' \
+  --include 'caddy/Caddyfile.tls.template' \
+  --exclude 'caddy/*' \
   --exclude 'adguard/AdGuardHome.yaml' \
   --exclude 'gatus/config.yaml' \
   --exclude 'tailscale/acl.hujson' \

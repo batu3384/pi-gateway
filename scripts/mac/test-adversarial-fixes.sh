@@ -162,8 +162,10 @@ grep -q 'rsync.*--delete.*--ignore-errors' "$pull" && \
 ok "C13 backup-pull destructive delete guarded"
 grep -q "adguard/AdGuardHome.yaml" "$pull" \
   || die "C13b: backup-pull AGH runtime yaml exclude yok"
-grep -q "caddy/certs" "$pull" \
-  || die "C13c: backup-pull TLS key dir exclude yok"
+for script in "$pull" "$backup_snapshot"; do
+  grep -Fq -- "--exclude 'caddy/*'" "$script" \
+    || die "C13c: Caddy keys and rollback files must stay out of plaintext snapshots"
+done
 
 # C14: restore-check remote path must match STORAGE_TYPE/RESTIC_REPOSITORY
 grep -q 'RESTIC_REMOTE' "$restore" || die "C14: restore remote path variable yok"
