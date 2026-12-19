@@ -852,10 +852,8 @@ class ZteH3600P:
     def fetch_devices(
         self,
         wifi_info: dict[str, Any] | None = None,
-        *,
-        lan_token: str = "",
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Collect active Wi-Fi + LAN devices (with RSSI, band, rate, traffic) and DHCP leases."""
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
+        """Collect active Wi-Fi + LAN devices (with RSSI, band, rate, traffic), DHCP leases, and fresh lanMgrIpv4 token."""
         ssid_band: dict[str, str] = {}
         for ssid in (wifi_info or {}).get("ssids") or []:
             alias = str(ssid.get("alias") or "").strip()
@@ -923,12 +921,13 @@ class ZteH3600P:
                     if str(exc) == "router session expired":
                         expired = True
 
-        # 4. DHCP active leases (reuses lanMgrIpv4 token when supplied; never marks offline leases online)
+        # 4. Open lanMgrIpv4 LAST so its session token stays valid for fetch_lan_dhcp() right after
         dhcp_leases: list[dict[str, Any]] = []
         lease_by_mac: dict[str, dict[str, Any]] = {}
+        lan_token = ""
         try:
-            tok = lan_token or self.open_view("lanMgrIpv4")[1]
-            for row in _para_rows(self.menu_data("Localnet_Lan_Clinet_lua.lua", tok)):
+            _, lan_token = self.open_view("lanMgrIpv4")
+            for row in _para_rows(self.menu_data("Localnet_Lan_Clinet_lua.lua", lan_token)):
                 mac = normalize_mac(row.get("macaddr") or row.get("mac") or "")
                 ip = normalize_ip(row.get("ipaddr") or row.get("ip") or "")
                 if not mac:
@@ -943,7 +942,7 @@ class ZteH3600P:
                 dhcp_leases.append(lease)
                 lease_by_mac[mac] = lease
         except AdapterError:
-            pass
+            lan_token = ""
 
         devices = merge_devices(raw)
         for dev in devices:
@@ -962,7 +961,7 @@ class ZteH3600P:
             if expired:
                 raise AdapterError("router session expired")
             raise AdapterError("no valid device records in router responses")
-        return devices, dhcp_leases
+        return devices, dhcp_leases, lan_token
 
     def fetch_lan_dhcp(self, *, lan_token: str = "") -> dict[str, Any]:
         token = lan_token or self.open_view("lanMgrIpv4")[1]
@@ -1268,12 +1267,7 @@ def self_check() -> None:
 
 def _refresh_snapshot(client: ZteH3600P, url: str, output: str) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     telemetry = client.fetch_telemetry()
-    lan_tok = ""
-    try:
-        _, lan_tok = client.open_view("lanMgrIpv4")
-    except AdapterError:
-        lan_tok = ""
-    devices, dhcp_leases = client.fetch_devices(wifi_info=telemetry.get("wifi"), lan_token=lan_tok)
+    devices, dhcp_leases, lan_tok = client.fetch_devices(wifi_info=telemetry.get("wifi"))
     lan_dhcp: dict[str, Any] = {}
     try:
         lan_dhcp = client.fetch_lan_dhcp(lan_token=lan_tok)
