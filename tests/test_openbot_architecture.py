@@ -268,6 +268,24 @@ class OpenBotArchitectureTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             OB.plan(["report", "nonexistent"])
 
+    def test_fleet_ops_parses_openbot_token_schema(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ob = Path(tmp) / "openbot.db"
+            with closing(sqlite3.connect(ob)) as con, con:
+                con.executescript("""
+                    CREATE TABLE projection_agents (agent_id TEXT PRIMARY KEY, agent_json TEXT);
+                    CREATE TABLE agent_usage_records (agent_id TEXT, provider TEXT, model TEXT, tokens_json TEXT, estimated_cost_usd REAL, occurred_at TEXT);
+                    CREATE TABLE projection_deliveries (recipient_agent_id TEXT, status TEXT, created_at TEXT);
+                    INSERT INTO projection_agents VALUES ('a1', '{"id":"a1","name":"Spider"}');
+                    INSERT INTO agent_usage_records VALUES
+                        ('a1','codex','gpt-5','{"uncachedInput":27530,"cachedInput":243584,"cacheCreation":100,"output":349}',NULL,datetime('now'));
+                """)
+            res = FOPS.collect_providers(ob)
+            sp = res["by_agent"]["Spider"]
+            self.assertEqual(sp["input_tokens"], 27530)
+            self.assertEqual(sp["cache_tokens"], 243684)
+            self.assertEqual(sp["output_tokens"], 349)
+
 
 if __name__ == "__main__":
     unittest.main()

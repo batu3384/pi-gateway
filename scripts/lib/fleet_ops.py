@@ -378,9 +378,16 @@ def collect_providers(openbot_db: Path = DEFAULT_OPENBOT_DB) -> dict[str, Any]:
                 try:
                     tok = json.loads(row["tokens_json"] or "{}")
                     if isinstance(tok, dict):
-                        bucket["input_tokens"] += int(tok.get("input", tok.get("inputTokens", tok.get("prompt_tokens", 0))) or 0)
-                        bucket["output_tokens"] += int(tok.get("output", tok.get("outputTokens", tok.get("completion_tokens", 0))) or 0)
-                        bucket["cache_tokens"] += int(tok.get("cacheRead", tok.get("cache_read_input_tokens", tok.get("cached", 0))) or 0)
+                        bucket["input_tokens"] += int(
+                            tok.get("uncachedInput") or tok.get("input") or tok.get("inputTokens") or tok.get("prompt_tokens") or 0
+                        )
+                        bucket["output_tokens"] += int(
+                            tok.get("output") or tok.get("outputTokens") or tok.get("completion_tokens") or 0
+                        )
+                        bucket["cache_tokens"] += int(
+                            (tok.get("cachedInput") or tok.get("cacheRead") or tok.get("cache_read_input_tokens") or tok.get("cached") or 0)
+                            + (tok.get("cacheCreation") or 0)
+                        )
                 except (ValueError, TypeError):
                     pass
             for b in by_agent.values():
