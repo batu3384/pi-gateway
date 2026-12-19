@@ -14,7 +14,7 @@ from pathlib import Path
 LIB = Path(__file__).resolve().parents[1] / "scripts" / "lib"
 sys.path.insert(0, str(LIB))
 
-import netalert_inventory as inventory
+import netalert_inventory as inventory  # noqa: E402
 
 
 class NetAlertInventoryTest(unittest.TestCase):

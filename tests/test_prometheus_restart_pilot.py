@@ -53,7 +53,9 @@ class RestartPilotTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_wire_contract_never_accepts_principal_role_target_or_command(self):
-        send = lambda who, request: self.service.respond(who, json.dumps(request).encode() + b"\n")
+        def send(who, request):
+            return self.service.respond(who, json.dumps(request).encode() + b"\n")
+
         preview = {"version": 1, "action": "preview"}
         self.assertEqual(send("observer", preview), {"version": 1, "error": "not_authorized"})
         for field, value in (("principal", "operator"), ("role", "maintenance"), ("container", self.container),
