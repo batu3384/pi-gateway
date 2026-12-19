@@ -105,6 +105,40 @@ esac''',
         dep_state = json.loads(self.coverage.read_text())
         self.assertEqual(dep_state["status"], "ok")
 
+        # Direct-LAN Tailscale peers (IPv4 and IPv6 CurAddr) map 100.x queries to their LAN IPv4; DERP/offline ignored
+        dev2 = {"mac": "02:aa:bb:cc:dd:ff", "ip": "192.0.2.13", "name": "Mini"}
+        self.scan(self.device, dev2)
+        (self.root / "neighbors").write_text(
+            f"{ip} dev eth0 lladdr {mac} REACHABLE\n"
+            f"192.0.2.13 dev eth0 lladdr 02:aa:bb:cc:dd:ff REACHABLE\n"
+            f"2001:db8::13 dev eth0 lladdr 02:aa:bb:cc:dd:ff REACHABLE\n"
+        )
+        ts_tool = self.root / "tailscale"
+        ts_tool.write_text(
+            "#!/bin/sh\n"
+            + "cat <<'JSON'\n"
+            + json.dumps({
+                "Peer": {
+                    "p1": {"Online": True, "CurAddr": f"{ip}:41641", "TailscaleIPs": ["100.64.0.10"]},
+                    "p2": {"Online": True, "CurAddr": "[2001:db8::13]:41641", "TailscaleIPs": ["100.64.0.11"]},
+                    "p3": {"Online": False, "CurAddr": "", "TailscaleIPs": ["100.64.0.12"]},
+                }
+            })
+            + "\nJSON\n"
+        )
+        ts_tool.chmod(0o700)
+        (self.root / "queries").write_text(
+            json.dumps({
+                "data": [{"time": now, "client": "100.64.0.10"}] * 4
+                + [{"time": now, "client": "100.64.0.11"}] * 4
+                + [{"time": now, "client": "100.64.0.12"}] * 4
+            })
+        )
+        subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env, check=True, timeout=8, capture_output=True)
+        ts_state = json.loads(self.coverage.read_text())
+        self.assertEqual((ts_state["status"], ts_state["using_pi_dns"], ts_state["coverage_percent"]), ("ok", 2, 100))
+        self.assertEqual(ts_state["verified_clients"], {ip: mac, "192.0.2.13": "02:aa:bb:cc:dd:ff"})
+
         # AdGuard login failure (e.g. HTTP 429) must overwrite stale state with unknown + api_login_failed
         (self.root / "curl").write_text("#!/bin/sh\necho 429\nexit 0\n")
         (self.root / "curl").chmod(0o700)

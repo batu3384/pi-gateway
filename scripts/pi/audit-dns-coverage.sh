@@ -215,6 +215,59 @@ def mac_for(ip):
 conflicts = {ip for ip in modem["ips"] & neigh_macs.keys() if modem["fresh"] and mac_for(ip) == "?"}
 ipv4_by_mac = {mac_for(ip): ip for ip in modem["ips"] | neigh_macs.keys() if mac_for(ip) != "?"}
 
+def load_tailscale_lan_map():
+    """Map online direct-LAN Tailscale peer IPs (100.x / fd7a::) to their verified LAN IPv4."""
+    ts_map = {}
+    try:
+        raw = subprocess.check_output(
+            ["tailscale", "status", "--json"],
+            text=True,
+            timeout=5,
+            stderr=subprocess.DEVNULL,
+        )
+        data = json.loads(raw)
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError, TypeError):
+        return ts_map
+    peers = (data.get("Peer") or {}) if isinstance(data, dict) else {}
+    for peer in peers.values():
+        if not isinstance(peer, dict) or peer.get("Online") is not True:
+            continue
+        cur = str(peer.get("CurAddr") or "").strip()
+        if not cur:
+            continue
+        if cur.startswith("[") and "]:" in cur:
+            host = cur[1:cur.index("]:")]
+        elif cur.count(":") == 1:
+            host = cur.rsplit(":", 1)[0]
+        else:
+            continue
+        try:
+            addr = ipaddress.ip_address(host)
+        except ValueError:
+            continue
+        lan_v4 = None
+        if addr.version == 4:
+            cand = str(addr)
+            if in_lan(cand) and cand not in (pi_ip, gateway):
+                lan_v4 = cand
+        elif addr.version == 6:
+            mac6 = ipv6_neigh_macs.get(str(addr))
+            if mac6:
+                cand = ipv4_by_mac.get(mac6)
+                if cand and in_lan(cand) and cand not in (pi_ip, gateway):
+                    lan_v4 = cand
+        if not lan_v4 or lan_v4 in conflicts:
+            continue
+        for ts_raw in peer.get("TailscaleIPs") or []:
+            try:
+                ts_canon = str(ipaddress.ip_address(str(ts_raw).strip()))
+            except ValueError:
+                continue
+            ts_map[ts_canon] = lan_v4
+    return ts_map
+
+ts_to_v4 = load_tailscale_lan_map()
+
 def load_names():
     agh_ip, agh_mac, agh_v6_to_v4 = {}, {}, {}
     try:
@@ -373,6 +426,7 @@ querylog_truncated = bool(
     len(ql_rows) >= query_limit and 0 <= oldest_query_age_sec < query_recency_sec
 )
 
+tailscale_mapped = Counter()
 for row in ql_rows:
     if not query_is_recent(row):
         continue
@@ -381,7 +435,13 @@ for row in ql_rows:
         parsed_ip = ipaddress.ip_address(ip)
     except ValueError:
         parsed_ip = None
-    if parsed_ip is not None and parsed_ip.version == 6:
+    via_tailscale = False
+    canon = str(parsed_ip) if parsed_ip is not None else ip
+    if canon in ts_to_v4:
+        ip = ts_to_v4[canon]
+        via_tailscale = True
+        tailscale_mapped[(ip, canon)] += 1
+    elif parsed_ip is not None and parsed_ip.version == 6:
         canon6 = str(parsed_ip)
         ipv6_query_clients[canon6] += 1
         mac6 = ipv6_neigh_macs.get(canon6)
@@ -398,6 +458,8 @@ for row in ql_rows:
         or row.get("proto")
         or "api-unknown"
     )
+    if via_tailscale:
+        proto = "tailscale" if proto == "api-unknown" else f"tailscale+{proto}"
     protocols[ip][proto] += 1
     reason = str(row.get("reason", ""))
     if reason and reason not in ("NotFilteredNotFound", "NotFilteredWhiteList"):
@@ -475,6 +537,8 @@ for ip in unknown_ips:
     print(f"  [UNKNOWN] {ip}{host_label(ip)} ({mac_for(ip)}, {seen_label(ip)}): modem snapshot'ta yok")
 for ip in departed_query_ips:
     print(f"  [RECENT_DEPARTED] {ip}{host_label(ip)} ({mac_for(ip)}, {seen_label(ip)}): son sorguda Pi DNS kullandi, modemde artik aktif degil")
+for (lan_ip, ts_ip), cnt in sorted(tailscale_mapped.items()):
+    print(f"  [TAILSCALE_PI_DNS] {lan_ip}{host_label(lan_ip)} <- {ts_ip}: {cnt} sorgu")
 if ipv6_query_clients:
     print(
         "  [IPV6_DNS_QUERY] "
