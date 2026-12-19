@@ -74,6 +74,7 @@ skip = {"docs/how-to/adguard-dhcp.md", "scripts/mac/validate-public-repo.sh"}
 doc_v6 = ("2001:db8:", "2001:4860:", "2606:4700:", "2620:fe:", "2a00:1450:")
 checks = [
     ("lan-ip", re.compile(r"\b192\.168\.1\.1\d{2}\b")),
+    ("tailscale-ip", re.compile(r"\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b")),
     ("pi-oui-mac", re.compile(r"\b(?:d8[:-]3a[:-]dd|dc[:-]a6[:-]32|e4[:-]5f[:-]01|b8[:-]27[:-]eb|28[:-]cd[:-]c1|2c[:-]cf[:-]67)(?:[:-][0-9a-f]{2}){3}\b", re.I)),
     ("subscriber-ipv6", re.compile(r"\b2[0-9a-f]{3}:[0-9a-f:]{4,}\b", re.I)),
     ("private-key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
@@ -92,6 +93,11 @@ for rel in files:
             for m in rx.finditer(line):
                 val = m.group(0)
                 if tag == "subscriber-ipv6" and any(val.lower().startswith(pref) for pref in doc_v6):
+                    continue
+                if tag == "tailscale-ip" and (
+                    val == "100.100.100.100"
+                    or val.startswith(("100.64.0.", "100.64.1."))
+                ):
                     continue
                 hits.append(f"{rel}:{lineno}: [{tag}] {val}")
 
