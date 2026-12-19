@@ -31,7 +31,9 @@ check "resolve-cloudflare" dns_positive_a_ok "$PI_DNS" 53 3
 check "block-doubleclick" dns_block_a_ok "$PI_DNS"
 check "block-doubleclick-aaaa" dns_block_aaaa_ok "$PI_DNS"
 check "rewrite-gateway.home" bash -c "dig +time=3 +tries=1 @${PI_DNS} gateway.${LAN_DOMAIN} A +short | grep -qx '${PI_DNS}'"
-check "rewrite-logs.home" bash -c "dig +time=3 +tries=1 @${PI_DNS} logs.${LAN_DOMAIN} A +short | grep -qx '${PI_DNS}'"
+if [[ "${ENABLE_DOZZLE:-false}" == true ]]; then
+  check "rewrite-logs.home" bash -c "dig +time=3 +tries=1 @${PI_DNS} logs.${LAN_DOMAIN} A +short | grep -qx '${PI_DNS}'"
+fi
 check "mac-gateway.home" bash -c "dig +time=3 +tries=1 gateway.${LAN_DOMAIN} +short | grep -qx '${PI_DNS}'"
 
 if [[ "$(uname)" == "Darwin" ]]; then

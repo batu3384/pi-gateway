@@ -140,21 +140,9 @@ if [[ "${ENABLE_MONITORING:-true}" == "true" || "${ENABLE_GRAFANA:-false}" == "t
   run_step_critical "Monitoring data dirs" "$SCRIPT_DIR/ensure-monitoring-data.sh"
   run_step_soft "Monitoring stack restart" "$SCRIPT_DIR/restart-monitoring-stack.sh"
 fi
-if [[ "${ENABLE_GRAFANA:-false}" != "true" ]] && grep -qx grafana < <(docker ps -a --format '{{.Names}}' 2>/dev/null); then
-  docker stop grafana >/dev/null 2>&1 || true
-  docker rm grafana >/dev/null 2>&1 || true
-  log "Grafana container durduruldu/silindi (ENABLE_GRAFANA!=true; data/grafana korundu)"
-fi
-if [[ "${ENABLE_DOZZLE:-false}" != "true" ]]; then
-  for _dsvc in dozzle docker-socket-proxy; do
-    if grep -qx "$_dsvc" < <(docker ps -a --format '{{.Names}}' 2>/dev/null); then
-      docker stop "$_dsvc" >/dev/null 2>&1 || true
-      docker rm "$_dsvc" >/dev/null 2>&1 || true
-      log "${_dsvc} container durduruldu/silindi (ENABLE_DOZZLE!=true)"
-    fi
-  done
-  unset _dsvc
-fi
+# shellcheck source=../lib/compose-profiles.sh
+source "$SCRIPT_DIR/../lib/compose-profiles.sh"
+reconcile_disabled_panels
 if [[ "${ENABLE_RESTIC:-true}" == "true" ]]; then
   restic_has_snapshot() {
     local r

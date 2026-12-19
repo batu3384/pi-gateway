@@ -23,3 +23,25 @@ load_compose_profiles() {
     [[ -n "$profile" ]] && profiles[${#profiles[@]}]="$profile"
   done < <(compose_profiles)
 }
+
+reconcile_disabled_panels() {
+  local project_dir containers id service name
+  project_dir="$(cd "${REMOTE_DIR:?}/compose" && pwd -P)" || return 1
+  containers="$(docker ps -a --filter "label=com.docker.compose.project.working_dir=$project_dir" \
+    --format '{{.ID}} {{.Label "com.docker.compose.service"}} {{.Names}}')" || return 1
+  while read -r id service name; do
+    [[ -n "$id" && "$name" == "$service" ]] || continue
+    case "$service" in
+      grafana) [[ "${ENABLE_GRAFANA:-false}" == false ]] || continue ;;
+      dozzle|docker-socket-proxy) [[ "${ENABLE_DOZZLE:-false}" == false ]] || continue ;;
+      netalertx) [[ "${ENABLE_NETALERTX:-true}" == false ]] || continue ;;
+      *) continue ;;
+    esac
+    # Never target a replacement by name, remove volumes, or discard the inventory container.
+    docker stop "$id" >/dev/null || return 1
+    if [[ "$service" != netalertx ]]; then
+      docker rm "$id" >/dev/null || return 1
+    fi
+    printf '[panels] %s disabled; persistent data retained\n' "$service"
+  done <<<"$containers"
+}

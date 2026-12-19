@@ -13,7 +13,7 @@ LAN_DOMAIN="${LAN_DOMAIN:-home}"
 [[ -n "$PI_STATIC_IP" ]] || die "PI_STATIC_IP gerekli (.env)"
 PANEL_PROTOCOL="${PANEL_PROTOCOL:-}"
 if [[ -z "$PANEL_PROTOCOL" ]]; then
-  if [[ "${ENABLE_TLS:-false}" == "true" ]]; then
+  if [[ "${ENABLE_TLS:-true}" == "true" ]]; then
     PANEL_PROTOCOL=https
   else
     PANEL_PROTOCOL=http
@@ -57,16 +57,24 @@ open "${PANEL_PROTOCOL}://gateway.${LAN_DOMAIN}"
 EOF
 chmod +x "${BIN}/pi-open"
 
-cat > "${BIN}/pi-logs" <<EOF
+if [[ "${ENABLE_DOZZLE:-false}" == true ]]; then
+  cat > "${BIN}/pi-logs" <<EOF
 #!/usr/bin/env bash
 open "${PANEL_PROTOCOL}://logs.${LAN_DOMAIN}"
 EOF
+else
+  printf '%s\n' '#!/usr/bin/env bash' 'exec ssh pi pi-gateway-ops report logs' >"${BIN}/pi-logs"
+fi
 chmod +x "${BIN}/pi-logs"
 
-cat > "${BIN}/pi-status" <<EOF
+if [[ "${ENABLE_GATUS:-true}" == true ]]; then
+  cat > "${BIN}/pi-status" <<EOF
 #!/usr/bin/env bash
 open "${PANEL_PROTOCOL}://status.${LAN_DOMAIN}"
 EOF
+else
+  printf '%s\n' '#!/usr/bin/env bash' 'exec ssh pi pi-gateway-ops status' >"${BIN}/pi-status"
+fi
 chmod +x "${BIN}/pi-status"
 
 log "Komutlar: pi-open | pi-logs | pi-status"

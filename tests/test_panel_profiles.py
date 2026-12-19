@@ -15,6 +15,38 @@ ASSETS = runpy.run_path(str(ROOT / "scripts/lib/panel_assets.py"))
 
 
 class PanelTests(unittest.TestCase):
+    def test_cleanup_scopes_to_project_and_keeps_inventory_for_rollback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "compose").mkdir()
+            docker = root / "docker"
+            docker.write_text("""#!/bin/sh
+if [ "$1" = ps ]; then
+    [ "$4" = "label=com.docker.compose.project.working_dir=$REMOTE_DIR/compose" ] || exit 7
+    printf '%s\\n' '1 grafana grafana' '2 dozzle dozzle' '3 docker-socket-proxy docker-socket-proxy' \\
+        '4 netalertx netalertx' '5 openbot openbot' '6 grafana custom' '7 victoriametrics victoriametrics'
+else
+    echo "$*" >> "$REMOTE_DIR/actions"
+    exit "${ACTION_RC:-0}"
+fi
+""")
+            docker.chmod(0o700)
+            env = dict(PATH=f"{root}:{os.environ['PATH']}", REMOTE_DIR=str(root))
+            command = ["bash", "-ec", 'source "$1"; reconcile_disabled_panels', "check",
+                       ROOT / "scripts/lib/compose-profiles.sh"]
+            actions = root / "actions"
+            for flags, expected in [
+                ({}, ["stop 1", "rm 1", "stop 2", "rm 2", "stop 3", "rm 3"]),
+                (dict(ENABLE_GRAFANA="true", ENABLE_DOZZLE="true", ENABLE_NETALERTX="false"), ["stop 4"]),
+                (dict(ENABLE_GRAFANA="true", ENABLE_DOZZLE="true"), []),
+            ]:
+                actions.write_text("")
+                subprocess.run(command, env={**env, **flags}, check=True, capture_output=True, timeout=5)
+                self.assertEqual(actions.read_text().splitlines(), expected)
+            failed = subprocess.run(command, env={**env, "ACTION_RC": "1"}, capture_output=True, timeout=5)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertEqual(actions.read_text().splitlines(), ["stop 1"])
+
     def test_generated_acl_keeps_direct_ports_opt_in_and_profile_scoped(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -129,12 +161,21 @@ class PanelTests(unittest.TestCase):
                     env["ENABLE_DOZZLE"] = "true"
                 if charts:
                     env["ENABLE_GRAFANA"] = "true"
+                if charts and not logs:
+                    env["ENABLE_NETALERTX"] = "false"
                 subprocess.run(["bash", str(root / "scripts/mac/render-config.sh")], env=env,
                                capture_output=True, check=True, timeout=20)
                 profiles = subprocess.check_output(
                     ["bash", "-c", 'source "$1"; compose_profiles', "bash", str(ROOT / "scripts/lib/compose-profiles.sh")],
                     env=env, text=True, timeout=5,
                 ).splitlines()
+                if env.get("ENABLE_NETALERTX") == "false":
+                    self.assertNotIn("netalert", profiles)
+                    caddy = (root / "config/caddy/Caddyfile").read_text()
+                    self.assertNotIn("devices.home {", caddy)
+                    self.assertNotIn("host.docker.internal:20211", caddy)
+                    self.assertNotIn("devices.home", (root / "config/glance/glance.yml").read_text())
+                    self.assertNotIn("NetAlertX", (root / "config/gatus/config.yaml").read_text())
                 for name, upstream, expected in (("dozzle", "dozzle:8080", logs), ("grafana", "grafana:3000", charts)):
                     self.assertEqual(name in profiles, expected)
                     for path in ("caddy/Caddyfile", "glance/glance.yml", "gatus/config.yaml"):

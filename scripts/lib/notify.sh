@@ -933,7 +933,7 @@ notify_ssd_restored() {
   gateway="$(panel_url gateway)"
   esc_gw="$(notify_escape_html "$gateway")"
   local detail_text="• <b>Depolama:</b> SSD (/mnt/ssd) mount edildi, veri dizini senkronize.
-• <b>Docker & Servisler:</b> Caddy, Glance, Gatus, NetAlertX ve izleme panelleri tam kapasite devrede.
+• <b>Servisler:</b> Etkin servislerin durumunu ana panelden kontrol edebilirsin.
 • <b>DNS:</b> Normal çalışma düzenine alındı."
 
   if [[ -n "$details" ]]; then
