@@ -80,8 +80,13 @@ class AuxiliaryBackupTests(unittest.TestCase):
             devin.parent.mkdir(parents=True)
             with closing(sqlite3.connect(devin)) as db:
                 db.execute("CREATE TABLE sessions(id)")
+            inventory = root / "state/network-intel.db"
+            inventory.parent.mkdir()
+            with closing(sqlite3.connect(inventory)) as db:
+                db.executescript("CREATE TABLE devices(id); CREATE TABLE events(id); CREATE TABLE meta(id);")
             env = dict(PATH=f"{root}:{os.environ['PATH']}", REMOTE_DIR=str(root),
                        RESTIC_IMAGE="fixture", RESTIC_PASSWORD="fixture", PI_USER="root",
+                       PI_GATEWAY_STATE_JSON=str(inventory.parent / "state.json"),
                        OPENBOT_DATA_ROOT=str(root / "native"), ENABLE_VAULTWARDEN="true", BACKUP_INCLUDE_DEVIN_SESSIONS="false",
                        ENABLE_GATUS="false", ENABLE_NETALERTX="false")
             for enabled in ("true", "false"):
@@ -94,6 +99,9 @@ class AuxiliaryBackupTests(unittest.TestCase):
                     self.assertEqual(result.returncode, int(enabled == "true"), result.stderr)
                     argv = args.read_text().splitlines()
                     self.assertIn("backup", argv)
+                    self.assertIn("/backup/gateway/network-intel.db", argv)
+                    self.assertTrue(any(v.endswith(":/backup/gateway/network-intel.db:ro") for v in argv))
+                    self.assertFalse(any(v.startswith(str(inventory.parent)) for v in argv))
                     self.assertEqual("/backup/recovery/sqlite-missing-required.txt" in argv, enabled == "true")
                     self.assertNotIn("/backup/openbot-devin", argv)
                     self.assertFalse(any(":/backup/openbot-devin/" in v for v in argv))
@@ -103,6 +111,15 @@ class AuxiliaryBackupTests(unittest.TestCase):
                     self.assertNotIn("/backup/data/vaultwarden/db.sqlite3", excludes)
                     for suffix in ("", "-wal", "-shm", "-journal"):
                         self.assertIn("/backup/data/grafana/grafana.db" + suffix, excludes)
+            inventory.write_bytes(b"invalid")
+            args.write_text("")
+            result = subprocess.run(["bash", pi / "restic-backup.sh"], env=env, capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 1)
+            argv = args.read_text().splitlines()
+            self.assertIn("backup", argv)
+            self.assertIn("/backup/recovery/sqlite-missing-required.txt", argv)
+            self.assertNotIn("/backup/gateway/network-intel.db", argv)
+            self.assertNotIn("forget", argv)
 
 
 @unittest.skipUnless(RESTIC and REALPATH, "Requires restic and GNU realpath")

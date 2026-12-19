@@ -22,6 +22,7 @@ the Mac rehearsal verify the restored file contents with `restic restore
 | `/backup/openbot-hermes` | Native `hermes/state.db`, configuration and sessions when present, not the installed runtime |
 | `/backup/openbot-devin` | Native `devin-cli/sessions.db` online SQLite snapshot (when `BACKUP_INCLUDE_DEVIN_SESSIONS=true`) |
 | `/backup/recovery` | Application database manifest and gateway device aliases |
+| `/backup/gateway/network-intel.db` | Online SQLite copy of inventory, disconnects, comparison history and alert acknowledgements when present |
 
 Repositories:
 
@@ -134,6 +135,13 @@ Verify `https://<pi-tailscale-host>:8443/alive` returns `200` and confirm
    a running database. Restore `client-aliases.json` into `/var/lib/pi-gateway/`
    with the inventory service's ownership; provision `/etc/pi-gateway/modem-inventory.env`
    separately from the operator's password vault, as root with mode `0600`.
+   If present, restore `gateway/network-intel.db` beside `PI_GATEWAY_STATE_JSON`
+   with the inventory service's ownership and mode `0600`. Pause inventory
+   writers (health export and device notifications), wait for running jobs to
+   finish and preserve the existing database and its sidecars together before
+   promotion. Never reuse a WAL from a different generation. Resume the jobs,
+   regenerate the summary and check `pi-gateway-ops report network`. Legacy
+   snapshots without inventory history cannot restore acknowledgement times.
 5. Run `make test-remote`; verify the active OpenBot routines, Vaultwarden login,
    NetAlertX aliases, panel access and DNS from a LAN client. Record recovered
    snapshot age and the time until DNS and each optional service are usable.

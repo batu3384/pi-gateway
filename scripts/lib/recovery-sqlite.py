@@ -11,6 +11,7 @@ import time
 
 
 DATABASES = {
+    "gateway/network-intel.db": ("devices", "events", "meta"),
     "data/netalertx/db/app.db": ("Devices", "Settings"),
     "data/gatus/gatus.db": (),
     "data/grafana/grafana.db": ("user", "dashboard"),
@@ -85,6 +86,7 @@ def main():
     parser.add_argument("--stage", type=Path)
     parser.add_argument("--openbot", type=Path)
     parser.add_argument("--native", type=Path)
+    parser.add_argument("--gateway-state", type=Path)
     parser.add_argument("--require", action="append", choices=DATABASES, default=[])
     parser.add_argument("--only", action="append", choices=DATABASES, default=[])
     parser.add_argument("--exclude", action="append", choices=DATABASES, default=[])
@@ -114,6 +116,10 @@ def main():
             source = restored_file(args.root, relative)
             for suffix in ("-wal", "-shm", "-journal"):
                 restored_file(args.root, relative + suffix)
+        elif relative.startswith("gateway/"):
+            if not args.gateway_state:
+                continue
+            source = restored_file(args.gateway_state, relative.split("/", 1)[1])
         elif relative.split("/")[0] in native_roots:
             if not args.native:
                 continue

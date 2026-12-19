@@ -52,7 +52,11 @@ esac""",
                 tool.chmod(0o700)
             (source / "config/service.conf").write_text("fixture\n")
             (source / "compose/compose.yaml").write_text("services: {}\n")
-            (source / "recovery/sqlite-manifest.txt").write_text(DATABASE + "\n")
+            inventory = source / "gateway/network-intel.db"
+            inventory.parent.mkdir()
+            with closing(sqlite3.connect(inventory)) as db:
+                db.executescript("CREATE TABLE devices(id); CREATE TABLE events(id); CREATE TABLE meta(id);")
+            (source / "recovery/sqlite-manifest.txt").write_text(DATABASE + "\ngateway/network-intel.db\n")
             with closing(sqlite3.connect(source / DATABASE)) as db:
                 db.executescript("CREATE TABLE Devices(id); CREATE TABLE Settings(id);")
             subprocess.run([RESTIC, "-r", repo, "init"], env=env, capture_output=True, check=True)

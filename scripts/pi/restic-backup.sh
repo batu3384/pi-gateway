@@ -149,6 +149,17 @@ stage_aux_db() {
 stage_aux_db "data/netalertx/db/app.db" "$([[ "${ENABLE_NETALERTX:-true}" == "true" ]] && echo true || echo false)"
 stage_aux_db "data/gatus/gatus.db" "$([[ "${ENABLE_GATUS:-true}" == "true" ]] && echo true || echo false)"
 stage_aux_db "data/grafana/grafana.db" "$([[ "${ENABLE_GRAFANA:-false}" == "true" ]] && echo true || echo false)"
+# Only the verified database is mounted; the state directory also contains private runtime files.
+state_dir="$(dirname "${PI_GATEWAY_STATE_JSON:-/var/lib/pi-gateway/state.json}")"
+inventory="gateway/network-intel.db"
+if [[ -e "$state_dir/network-intel.db" || -L "$state_dir/network-intel.db" ]]; then
+  if ! timeout "${SQLITE_BACKUP_TIMEOUT_SEC:-180}" python3 "$SCRIPT_DIR/../lib/recovery-sqlite.py" stage "$REMOTE_DIR" \
+    --stage "$RECOVERY_STAGE" --gateway-state "$state_dir" --only "$inventory" --require "$inventory" --append-manifest; then
+    log "WARN: inventory history could not be staged; critical backup continues"
+    aux_failed=1
+    aux_failed_list+=("$inventory")
+  fi
+fi
 if (( aux_failed )); then
   printf '%s\n' "${aux_failed_list[@]}" >"$RECOVERY_STAGE/sqlite-missing-required.txt"
 fi
@@ -227,6 +238,9 @@ do_backup() {
   local extra_paths=()
   local relative
   extra_paths+=(/backup/recovery/sqlite-manifest.txt)
+  if grep -Fxq "$inventory" "$RECOVERY_STAGE/sqlite-manifest.txt"; then
+    extra_paths+=("/backup/$inventory")
+  fi
   if (( aux_failed )); then
     extra_paths+=(/backup/recovery/sqlite-missing-required.txt)
   fi
