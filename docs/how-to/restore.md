@@ -52,10 +52,11 @@ ssh "$PI_USER@$PI_STATIC_IP" 'REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/
 ssh "$PI_USER@$PI_STATIC_IP" 'REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/restic-restore.sh \
   --include /backup/data/grafana --target /mnt/ssd/pi-gateway-restore/grafana'
 
-# 2. Promote: stop the service, replace its data, start it
-ssh "$PI_USER@$PI_STATIC_IP" 'cd ~/pi-gateway/compose && docker compose --env-file ../.env stop grafana \
+# 2. Only if Grafana is enabled: verify the staged DB before replacing any live data
+ssh "$PI_USER@$PI_STATIC_IP" 'cd ~/pi-gateway/compose && test -s /mnt/ssd/pi-gateway-restore/grafana/backup/data/grafana/grafana.db \
+  && docker compose --env-file ../.env --profile grafana stop grafana \
   && sudo rsync -a --delete /mnt/ssd/pi-gateway-restore/grafana/backup/data/grafana/ /mnt/ssd/pi-gateway-data/grafana/ \
-  && docker compose --env-file ../.env --profile monitoring up -d grafana'
+  && docker compose --env-file ../.env --profile grafana up -d grafana'
 ```
 
 `--include` takes snapshot paths (`/backup/...`). Use `--snapshot <id>` for an
@@ -154,7 +155,12 @@ and the dashboard shows `pi_gateway_backup_restore_drill_failed=1`.
 New snapshots stage NetAlertX, Gatus, Grafana, Vaultwarden, OpenBot, Spider,
 Personal Ops, Hermes and Devin SQLite databases through the SQLite Online Backup
 API. The drill checks consistency and expected schema against the snapshot's
-manifest. Raw VictoriaMetrics TSDB history is copied as files and is not covered
+manifest. If an auxiliary database cannot be staged, the backup excludes the
+live database and its journal files rather than copying them outside the
+manifest. Critical data is still backed up. A failed enabled database marks
+the job failed; incomplete auxiliary staging skips local retention. Do not
+promote a partial service restore unless the expected database is present and
+verified. Raw VictoriaMetrics TSDB history is copied as files and is not covered
 by the SQLite application-consistency guarantee.
 
 ### Offline rehearsal from the Mac copy

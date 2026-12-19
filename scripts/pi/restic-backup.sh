@@ -74,11 +74,11 @@ trap 'rm -rf -- "$RECOVERY_STAGE"' EXIT
 native="${OPENBOT_DATA_ROOT:-/mnt/ssd/openbot-native}"
 OPENBOT_BACKUP_DIR="${OPENBOT_STATE_DIR:-$native/config/OpenBot}"
 [[ -d "$OPENBOT_BACKUP_DIR" ]] || OPENBOT_BACKUP_DIR=/mnt/ssd/openbot/data/.config/OpenBot
-db_args=(
-  --exclude data/netalertx/db/app.db
-  --exclude data/gatus/gatus.db
-  --exclude data/grafana/grafana.db
-)
+aux_databases=(data/netalertx/db/app.db data/gatus/gatus.db data/grafana/grafana.db)
+db_args=()
+for db in "${aux_databases[@]}"; do
+  db_args+=(--exclude "$db")
+done
 if systemctl is-enabled --quiet pi-personal-reminders.timer 2>/dev/null; then
   db_args+=(--require openbot-user/Shared/Data/personal-ops.db)
 fi
@@ -111,6 +111,7 @@ if ! timeout "${SQLITE_STAGE_TIMEOUT_SEC:-600}" python3 "$SCRIPT_DIR/../lib/reco
   exit 1
 fi
 aux_failed=0
+aux_incomplete=0
 aux_failed_list=()
 stage_aux_db() {
   local rel="$1" required_flag="$2" src="${DATA_ROOT}/${1#data/}"
@@ -225,6 +226,14 @@ do_backup() {
     extra_excludes+=(--exclude "/backup/${relative}-wal" --exclude "/backup/${relative}-shm"
       --exclude "/backup/${relative}-journal")
   done <"$RECOVERY_STAGE/sqlite-manifest.txt"
+  # Without a verified overlay, the parent /backup/data mount exposes the live database.
+  for relative in "${aux_databases[@]}"; do
+    if ! grep -Fxq "$relative" "$RECOVERY_STAGE/sqlite-manifest.txt"; then
+      extra_excludes+=(--exclude "/backup/$relative" --exclude "/backup/${relative}-wal"
+        --exclude "/backup/${relative}-shm" --exclude "/backup/${relative}-journal")
+      [[ ! -e "$REMOTE_DIR/$relative" ]] || aux_incomplete=1
+    fi
+  done
   local data_norm="${DATA_ROOT%/}"
   local repo_norm="${REPO_HOST_PATH%/}"
   if [[ "$repo_norm" == "${data_norm}/"* ]]; then
@@ -292,7 +301,9 @@ else
   notify_backup_fail "$STAMP" "Restic backup exit status: $backup_rc (3 means incomplete snapshot)" || true
   exit "$backup_rc"
 fi
-if [[ "${1:-}" != --no-retention ]] && ! run_restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune; then
+if [[ "$aux_failed" -ne 0 || "$aux_incomplete" -ne 0 ]]; then
+  log "WARN: retention skipped after auxiliary database failure"
+elif [[ "${1:-}" != --no-retention ]] && ! run_restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune; then
   log "WARN: retention failed; the new snapshot was written; no automatic repair"
 fi
 run_restic snapshots --group-by "" --latest 1

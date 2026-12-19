@@ -1,6 +1,8 @@
+from contextlib import closing
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -8,6 +10,61 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 RESTIC = shutil.which("restic")
 REALPATH = shutil.which("grealpath") or shutil.which("realpath")
+
+
+class AuxiliaryBackupTests(unittest.TestCase):
+    def test_failed_auxiliary_stage_never_falls_back_to_live_files_or_prunes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            lib, pi = root / "scripts/lib", root / "scripts/pi"
+            lib.mkdir(parents=True)
+            pi.mkdir()
+            shutil.copy2(ROOT / "scripts/pi/restic-backup.sh", pi)
+            shutil.copy2(ROOT / "scripts/lib/recovery-sqlite.py", lib)
+            (lib / "stack-health.sh").write_text(
+                "is_ssd_root_mode() { return 0; }\nroot_on_ssd() { return 0; }\n"
+                "ensure_runtime_dir() { :; }\nssd_maintenance_lock() { :; }\n"
+            )
+            (lib / "env-file.sh").write_text("read_remote_dotenv() { :; }\n")
+            (lib / "images.sh").write_text("")
+            (lib / "notify.sh").write_text("notify_backup_fail() { :; }\nnotify_state_clear() { :; }\n")
+            for name, body in {
+                "systemctl": "exit 1",
+                "timeout": 'shift; exec "$@"',
+                "sudo": "exit 1",
+                "chown": "exit 1",
+                "docker": 'printf "%s\\n" "$@" >> "$REMOTE_DIR/args"',
+            }.items():
+                tool = root / name
+                tool.write_text("#!/bin/sh\n" + body + "\n")
+                tool.chmod(0o700)
+            vault = root / "data/vaultwarden/db.sqlite3"
+            vault.parent.mkdir(parents=True)
+            with closing(sqlite3.connect(vault)) as db:
+                db.executescript("CREATE TABLE users(id); CREATE TABLE ciphers(id);")
+            grafana = root / "data/grafana/grafana.db"
+            grafana.parent.mkdir()
+            grafana.write_bytes(b"not a database")
+            env = dict(PATH=f"{root}:{os.environ['PATH']}", REMOTE_DIR=str(root),
+                       RESTIC_IMAGE="fixture", RESTIC_PASSWORD="fixture", PI_USER="root",
+                       OPENBOT_DATA_ROOT=str(root / "native"), ENABLE_VAULTWARDEN="true",
+                       ENABLE_GATUS="false", ENABLE_NETALERTX="false")
+            for enabled in ("true", "false"):
+                with self.subTest(enabled=enabled):
+                    args = root / "args"
+                    args.write_text("")
+                    result = subprocess.run(["bash", str(pi / "restic-backup.sh")],
+                                            env={**env, "ENABLE_GRAFANA": enabled},
+                                            capture_output=True, text=True, timeout=20)
+                    self.assertEqual(result.returncode, int(enabled == "true"), result.stderr)
+                    argv = args.read_text().splitlines()
+                    self.assertIn("backup", argv)
+                    self.assertNotIn("forget", argv)
+                    self.assertTrue(any(v.endswith(":/backup/data/vaultwarden/db.sqlite3:ro") for v in argv))
+                    excludes = {val for opt, val in zip(argv, argv[1:]) if opt == "--exclude"}
+                    self.assertNotIn("/backup/data/vaultwarden/db.sqlite3", excludes)
+                    for suffix in ("", "-wal", "-shm", "-journal"):
+                        self.assertIn("/backup/data/grafana/grafana.db" + suffix, excludes)
 
 
 @unittest.skipUnless(RESTIC and REALPATH, "Requires restic and GNU realpath")
