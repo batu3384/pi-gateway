@@ -53,7 +53,7 @@ Manual: `REMOTE_DIR=~/pi-gateway bash ~/pi-gateway/scripts/pi/check-ssd-smart.sh
 | Command | Description |
 |---------|-------------|
 | `ssh pi` / `ssh pi-ts` | SSH over the LAN / over Tailscale (connections are multiplexed, see `~/.ssh/config`) |
-| `pi-open`, `pi-logs`, `pi-status` | Open `gateway.home`, `logs.home`, `status.home` |
+| `pi-open`, `pi-logs`, `pi-status` | Open enabled panels. Without Dozzle or Gatus, the corresponding shortcut runs the log digest or status report over SSH. |
 | `make test-remote` | Health check and smoke test on the Pi |
 | `make help` | All main make targets |
 
@@ -76,15 +76,46 @@ password in `.env`.
 | https://logs.home | Dozzle (`ENABLE_DOZZLE=true`) | yes | same |
 | https://dns.home | AdGuard Home | yes | same |
 | https://grafana.home | Grafana (`ENABLE_GRAFANA=true`) | yes | same |
-| https://devices.home | NetAlertX | no (API loop) | same |
+| https://devices.home | NetAlertX (`ENABLE_NETALERTX=true`) | no (API loop) | same |
 
-The Glance "Gateway Durumu" widget reads `state.json` (SSD, DNS latency, backup and
+The Glance "Gateway Durumu" widget reads `public/state.json` (SSD, DNS latency, backup and
 drill metrics). Panel structure: [Visibility](../explanation/visibility.md).
 
 Remote access: use the tailnet-only HTTPS URL from `tailscale serve status`.
 `/p/status/` redirects to Gatus on `:8444` by default. Ad filtering away from home needs Tailscale DNS
 ([Tailscale](tailscale.md)). On the Pi, Tailscale Serve forwards to Caddy's loopback
 listener `127.0.0.1:8088` (no basic auth there; LAN `:80/:443` keep basic auth).
+
+## Network inventory and modem
+
+Run these on the Pi or ask Jarvis for the equivalent report:
+
+```bash
+pi-gateway-ops report modem
+pi-gateway-ops report network
+pi-gateway-ops report dns
+```
+
+The modem report reads the latest snapshot. It never opens a router session or
+changes settings. A failed sync can coexist with a usable previous snapshot;
+check both `systemctl show pi-gateway-modem-inventory.service -p Result` and the
+reported age. The smoke test checks both, plus the timer. A panel value of
+`0.0.0.0` for DNS2 is unset, not evidence about the actual DHCP offer.
+
+To evaluate a NetAlertX retirement, leave both sources enabled for at least
+seven days. Check the [paired observations](../explanation/visibility.md#inventory-comparison),
+including periods with visitors, reconnects and short-lived devices. Investigate
+unmatched sightings and gaps before switching. Confirm manual aliases have
+been preserved, a modem-only notification reaches Jarvis, and the restored
+inventory and `data/netalertx/db/app.db` both pass verification. Archive and
+manual editing in the NetAlertX UI are not replaced by a read-only report.
+
+For an approved trial, keep `LAN_WATCH_ENABLED=true` and
+`MODEM_INVENTORY_ENABLED=true`, set `ENABLE_NETALERTX=false`, then use the
+normal profile deployment. Verify panel removal, DNS coverage, the notification
+timer and the network report. Keep the data directory and image. To roll back,
+restore `ENABLE_NETALERTX=true`, reapply the profile and verify a fresh scan.
+No comparison result switches profiles automatically.
 
 ## DNS rollout
 
@@ -266,7 +297,9 @@ repository when the specified directory is outside it.
 
 `NOTIFY_BACKEND=openbot`: alerts are written to the SD outbox
 (`/var/lib/pi-gateway/notify/outbox`). `pi-gateway-notify-outbox.timer` retries
-until OpenBot completes the delivery. With `OPENBOT_ALERT_MODE=routine`,
+until delivery or expiry. Inventory events wait for this two-minute timer so
+the two sources can share a Jarvis turn. Other alerts still attempt immediate
+delivery. With `OPENBOT_ALERT_MODE=routine`,
 alerts appear in Jarvis's **Heimdall olayları** routine thread instead of
 as user messages. The routine must stay paused: that disables the calendar,
 not the Local Scripts API.

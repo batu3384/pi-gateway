@@ -289,7 +289,10 @@ if [[ "${NETWORK_MODE:-router-dns}" == "adguard-dhcp" ]]; then
 fi
 if [[ "${MODEM_INVENTORY_ENABLED:-false}" == "true" ]]; then
   run_check "modem-inventory-timer" systemctl is-active pi-gateway-modem-inventory.timer
-  run_check "modem-inventory-snapshot" test -s "$MODEM_INVENTORY_PATH"
+  run_check "modem-inventory-result" bash -c \
+    '[[ "$(systemctl show pi-gateway-modem-inventory.service -p Result --value)" == success ]]'
+  run_check "modem-inventory-snapshot" env MODEM_INVENTORY_PATH="$MODEM_INVENTORY_PATH" \
+    python3 -B "$SCRIPT_DIR/../lib/modem_inventory.py" check
 fi
 if [[ "${ENABLE_UFW:-true}" == "true" ]] && [[ -x /usr/sbin/ufw ]]; then
   run_check "ufw-active" bash -c 'sudo -n /usr/sbin/ufw status | grep -q "Status: active"'

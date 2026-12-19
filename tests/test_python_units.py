@@ -189,7 +189,7 @@ class BrokerTest(unittest.TestCase):
         self.assertFalse(is_action)
         self.assertEqual(argv[-2:], ["--stdout", "dns"])
         self.assertEqual(argv[:3], ["runuser", "-u", "pi"])
-        for rep in ("network", "logs"):
+        for rep in ("network", "modem", "logs"):
             argv_r, is_act_r = broker.plan(["report", rep])
             self.assertFalse(is_act_r)
             self.assertEqual(argv_r[-2:], ["--stdout", rep])
@@ -237,8 +237,10 @@ class DotCacheTest(unittest.TestCase):
 
     def test_truncated_and_servfail_are_not_cached(self) -> None:
         cache = dot.AnswerCache()
-        tc = bytearray(self.ANSWER); tc[2] |= 0x02
-        sf = bytearray(self.ANSWER); sf[3] = (sf[3] & 0xF0) | 0x02
+        tc = bytearray(self.ANSWER)
+        tc[2] |= 0x02
+        sf = bytearray(self.ANSWER)
+        sf[3] = (sf[3] & 0xF0) | 0x02
         cache.put(self.QUERY, bytes(tc), now=0)
         cache.put(self.QUERY, bytes(sf), now=0)
         self.assertIsNone(cache.get(self.QUERY, now=1))

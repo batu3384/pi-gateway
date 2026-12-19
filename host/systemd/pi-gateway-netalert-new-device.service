@@ -1,5 +1,5 @@
 [Unit]
-Description=NetAlertX new device alert to OpenBot Jarvis
+Description=Queue network inventory alerts for OpenBot Jarvis
 After=docker.service network-online.target
 
 [Service]

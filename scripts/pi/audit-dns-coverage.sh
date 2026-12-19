@@ -386,7 +386,7 @@ elif modem["present"]:
 else:
     inventory_state = "missing"
 print(f"Modem envanter: {inventory_state} — {modem_path}")
-lan = modem.get("lan_dhcp") or {}
+lan = modem.get("lan_dhcp") if modem.get("fresh") else {}
 if lan.get("dns1"):
     print(
         "Modem panel DHCP "
@@ -394,9 +394,9 @@ if lan.get("dns1"):
         f"lease={lan.get('lease_sec')}s relay={lan.get('relay_enable')}"
     )
     if lan.get("dns1") != pi_ip:
-        print(f"  [BYPASS] panel DNS1 {lan.get('dns1')} != Pi {pi_ip}")
+        print(f"  [WARN] panel DNS1 {lan.get('dns1')} != Pi {pi_ip}")
     if lan.get("relay_enable"):
-        print("  [BYPASS] DHCP relay acik — LAN DISCOVER yutulur")
+        print("  [WARN] DHCP relay açık; gerçek DHCP teklifini kontrol et")
 print(f"LAN cihaz (ARP, gateway haric): {total} (REACHABLE/DELAY: {len(online_ips)}, idle STALE: {len(idle_ips)})")
 if report_ips:
     print("  " + ", ".join(f"{ip}{host_label(ip)}" for ip in sorted(report_ips)))
@@ -422,7 +422,7 @@ else:
 protocol_unknown = any("api-unknown" in values for values in protocols.values())
 if protocol_unknown:
     print("  [UNKNOWN] AdGuard query log protokol alanı vermiyor; DoH/DoT/DoQ sonucu bu API'den çıkarılamaz")
-if not netalert_db_readable:
+if (os.getenv("ENABLE_NETALERTX") or "true") == "true" and not netalert_db_readable:
     print("  [UNKNOWN] NetAlertX app.db okunamadi; online cihaz/isim kaniti eksik")
 
 print("")

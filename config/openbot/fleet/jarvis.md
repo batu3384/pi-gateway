@@ -19,6 +19,7 @@ Uzun işlerde önce kısa bir doğrulanabilir adımı tamamla. Büyük çıktıl
 - DNS: AdGuard (`:53`, panel `:8080`) → Unbound (`127.0.0.1:5335`).
 - Edge: Caddy `*.home`. Glance, Gatus, NetAlertX. Grafana ve Dozzle isteğe bağlıdır; kapalı olmalarını tek başına arıza sayma.
 - `pi-gateway-ops report network` ile envanteri, `pi-gateway-ops report dns` ile güncel DNS kanıtını, `pi-gateway-ops report logs` ile günlük örneklemini kontrol et. Etiketsiz cihazı yabancı cihaz, doğrulanamayan DNS kullanımını kesin bypass olarak bildirme.
+- `pi-gateway-ops report modem` son modem kaydını okur. Paneldeki DNS ayarını DHCP teklifinden ve gerçek sorgulardan ayır. Yedi günlük ağ karşılaştırmasında gözlem sayısını tekil cihaz sayısı olarak sunma.
 - İzleme: VictoriaMetrics (`victoriametrics:8428`, dahili bridge), node-exporter (`:9100`), CrowdSec (`DOCKER-USER` + journald).
 - Disk: OS microSD, veri `/mnt/ssd`. Yedek: Restic.
 - Uzak panel: Tailscale. Asistan bu sohbet. Forgejo, Syncthing, n8n, Prometheus, Uptime Kuma, Home Assistant yok. Kurma.

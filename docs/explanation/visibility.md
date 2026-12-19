@@ -49,6 +49,24 @@ acknowledges at most five inventory candidates per batch after durable enqueue.
 That acknowledgement prevents repeat alerts; **it is not a delivery receipt**.
 The OpenBot outbox tracks delivery and retries independently.
 
+## Inventory comparison
+
+`network-intel.db` records aggregate MAC-set overlap before aliases and stored
+device labels are applied. A pair requires a fresh modem snapshot and NetAlertX
+scan at most ten minutes apart. Each source timestamp is used at most once.
+The seven-day report counts paired scans and distinct UTC hours, not days of
+continuous coverage. No paired scans or no reference observations means unknown
+coverage, not 100%. The historical counters count observations, not distinct
+people or devices.
+
+Compare `pi_gateway_net_intel_netalert_only_7d` (missing from the modem)
+with `pi_gateway_net_intel_missed_after_arp_7d` (also absent from the active
+neighbor cache). The stricter modem comparison matters: a running NetAlertX
+scan can populate the cache. `pi_gateway_net_intel_modem_only_7d` counts the
+opposite difference. Neither source establishes ground truth. The dashboard
+shows counts only. `pi_gateway_hosts_online` uses the same fresh inventory
+summary when LAN Watch is on, without another database query.
+
 ## Grafana
 
 - Login: `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` (unified login = `AGH_ADMIN_*`),

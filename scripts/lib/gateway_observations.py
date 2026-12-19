@@ -40,10 +40,17 @@ def observations(state_dir: Path, metrics_dir: Path, watch: bool) -> dict:
     net = recent_summary(state_dir / "network-intel-summary.json") if watch else {}
     digest = recent_summary(state_dir / "log-digest.json")
     fresh = net.get("source_fresh") is True
+    sources = net.get("sources") or {}
+    comparison = net.get("comparison_7d") or {}
     data = {
         "net_intel_source_fresh": int(fresh),
         "net_intel_online": net.get("online_total", -1) if fresh else -1,
         "net_intel_unknown": net.get("unknown_online", -1) if fresh else -1,
+        "net_intel_native_online": net.get("native_online", -1) if fresh else -1,
+        "net_intel_netalert_only": net.get("netalert_only_now", -1) if fresh else -1,
+        "net_intel_paired_scans_7d": comparison.get("scans", -1),
+        "net_intel_modem_missing": int(bool(net.get("modem_enabled")) and not sources.get("modem")),
+        "net_intel_netalert_missing": int(bool(net.get("netalert_enabled")) and not sources.get("netalertx")),
         "log_errors_24h": digest.get("errors_24h", -1),
         "log_warnings_24h": digest.get("warnings_24h", -1),
         "failed_units_count": digest.get("failed_units_count", -1),

@@ -225,9 +225,9 @@ Details: [Tailscale](../how-to/tailscale.md).
 
 ## Coverage audit and bypass
 
-`make audit-dns`: every device in the ARP table must appear in the query log;
-otherwise it is a bypass, not a list problem. `make remediate-dns` runs a strict audit
-and prints the bypassing devices and the modem steps; `dns-coverage-weekly.sh` sends a
+`make audit-dns` compares active clients with recent query evidence. Missing
+queries are not proof of bypass. `make remediate-dns` runs a strict audit
+and prints unverified devices and the modem steps; `dns-coverage-weekly.sh` sends a
 weekly summary.
 
 Typical reasons for a bypass:
@@ -255,7 +255,9 @@ leave the coverage denominator. NetAlertX and the audit share
 
 Transport: prefer `MODEM_URL=https://...` with a verified `MODEM_TLS_CA_FILE`. HTTP is
 only used with an explicit `MODEM_ALLOW_HTTP=true` and logs a warning. An inventory
-sync or login error fails the audit.
+sync failure does not overwrite the last good snapshot. The smoke test checks
+the last job result separately from snapshot freshness. See the
+[operator reports](../how-to/operations.md#network-inventory-and-modem).
 
 ### NetAlertX device names and archive
 

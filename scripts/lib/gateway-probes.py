@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import socket
 import statistics
 import struct
@@ -11,6 +12,8 @@ import time
 import urllib.error
 import urllib.request
 from typing import Any
+
+from gateway_observations import recent_summary
 
 
 def _dns_query_ms(server: str = "127.0.0.1", name: str = "example.com", timeout: float = 2.0) -> int:
@@ -73,10 +76,15 @@ def _median_dns_ms(names: tuple[str, ...], samples: int = 3) -> tuple[int, int]:
     return (int(statistics.median(values)) if values else -1, failures)
 
 
-def _who_home() -> tuple[int, str, bool]:
+def _who_home() -> tuple[int, str, bool | None]:
     remote = os.environ.get("REMOTE_DIR", os.path.expanduser("~/pi-gateway"))
+    if os.environ.get("LAN_WATCH_ENABLED", "true") == "true":
+        state = Path(os.environ.get("PI_GATEWAY_STATE_JSON") or "/var/lib/pi-gateway/state.json")
+        summary = recent_summary(state.with_name("network-intel-summary.json"))
+        count = summary.get("online_total", -1) if summary.get("source_fresh") is True else -1
+        return count, "", summary.get("netalert_db_readable")
     if (os.environ.get("ENABLE_NETALERTX") or "true") != "true":
-        return -1, "", False
+        return -1, "", None
     db = os.environ.get("NETALERTX_DB") or os.path.join(remote, "data", "netalertx", "db", "app.db")
     py = os.path.join(os.path.dirname(__file__), "netalert-devices.py")
     if not os.path.isfile(db) or not os.path.isfile(py):
@@ -119,6 +127,7 @@ def probe() -> dict[str, Any]:
 
 
 def prom_lines(data: dict[str, Any]) -> str:
+    readable = data.get("netalert_db_readable")
     return (
         "# HELP pi_gateway_dns_latency_ms Local DNS A query latency (-1 fail)\n"
         "# TYPE pi_gateway_dns_latency_ms gauge\n"
@@ -135,12 +144,12 @@ def prom_lines(data: dict[str, Any]) -> str:
         "# HELP pi_gateway_panel_latency_ms AdGuard UI HTTP latency (-1 fail)\n"
         "# TYPE pi_gateway_panel_latency_ms gauge\n"
         f"pi_gateway_panel_latency_ms {int(data.get('panel_latency_ms', -1))}\n"
-        "# HELP pi_gateway_hosts_online NetAlertX present-device count\n"
+        "# HELP pi_gateway_hosts_online Current LAN inventory size (-1 unknown)\n"
         "# TYPE pi_gateway_hosts_online gauge\n"
         f"pi_gateway_hosts_online {int(data.get('hosts_online', 0))}\n"
-        "# HELP pi_gateway_netalert_db_readable 1 when NetAlertX SQLite is readable\n"
+        "# HELP pi_gateway_netalert_db_readable 1 when NetAlertX SQLite is readable (-1 disabled or unknown)\n"
         "# TYPE pi_gateway_netalert_db_readable gauge\n"
-        f"pi_gateway_netalert_db_readable {int(bool(data.get('netalert_db_readable', False)))}\n"
+        f"pi_gateway_netalert_db_readable {int(readable) if isinstance(readable, bool) else -1}\n"
     )
 
 

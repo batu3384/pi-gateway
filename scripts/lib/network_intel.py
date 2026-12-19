@@ -27,7 +27,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from gateway_observations import dns_coverage  # noqa: E402
-from modem_inventory import load_modem_inventory  # noqa: E402
+from modem_inventory import dhcp_evidence, load_modem_inventory  # noqa: E402
 
 MAC_RE = re.compile(r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$", re.I)
 BAD_NAMES = frozenset({"", "?", "(name not found)", "(unknown)", "unknown", "unknown device", "unnamed", "n/a", "-"})
@@ -66,6 +66,14 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS coverage_scans (
+    scan_ts INTEGER PRIMARY KEY,
+    modem_ts INTEGER NOT NULL UNIQUE,
+    shared INTEGER NOT NULL,
+    modem_only INTEGER NOT NULL,
+    netalert_only INTEGER NOT NULL,
+    arp_only INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_kind_ts ON events(kind, ts, device_key);
 """
@@ -164,7 +172,7 @@ def _collect_kernel_arp(
                         "name": "",
                         "vendor": "?",
                         "source": "kernel_arp",
-                        "active": any(s in {"REACHABLE", "DELAY", "PROBE", "PERMANENT"} for s in states),
+                        "active": any(s in {"REACHABLE", "DELAY", "PROBE"} for s in states),
                     })
             return out, True
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
@@ -172,21 +180,21 @@ def _collect_kernel_arp(
     return [], False
 
 
-def _collect_netalert(db_path: Path, gateway_ip: str, pi_ip: str, now: float) -> tuple[list[dict[str, Any]], str]:
+def _collect_netalert(db_path: Path, gateway_ip: str, pi_ip: str, now: float) -> tuple[list[dict[str, Any]], str, bool]:
     if not db_path.is_file():
-        return [], ""
+        return [], "", False
     try:
         with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1.5)) as con:
             # The pinned NetAlertX image stores scanDate in UTC; a writable WAL is not a scan.
             con.execute("BEGIN")
             scan = con.execute("SELECT scanDate FROM Online_History ORDER BY rowid DESC LIMIT 1").fetchone()
             if not scan or not scan[0]:
-                return [], ""
+                return [], "", True
             stamp = datetime.fromisoformat(str(scan[0]).replace("Z", "+00:00"))
             if stamp.tzinfo is None:
                 stamp = stamp.replace(tzinfo=timezone.utc)
-            if not -60 <= now - stamp.timestamp() <= 1800:
-                return [], ""
+            if not 0 <= now - stamp.timestamp() <= 1800:
+                return [], "", True
             cols = {r[1] for r in con.execute("PRAGMA table_info(Devices)")}
             present_col = "devPresentLastScan" if "devPresentLastScan" in cols else "devPresent"
             rows = con.execute(
@@ -209,9 +217,9 @@ def _collect_netalert(db_path: Path, gateway_ip: str, pi_ip: str, now: float) ->
                     "source": "netalertx",
                     "active": True,
                 })
-            return out, stamp.isoformat()
+            return out, stamp.isoformat(), True
     except (sqlite3.Error, OSError, ValueError, TypeError, OverflowError):
-        return [], ""
+        return [], "", False
 
 
 def _load_dns_clients(coverage_path: Path, now: float) -> set[tuple[str, str]]:
@@ -276,6 +284,33 @@ def acknowledge(con: sqlite3.Connection, keys: list[str], now: datetime) -> None
         )
 
 
+def compare_scans(con: sqlite3.Connection, now: int, modem_stamp: str | None,
+                  nax_stamp: str, modem: set[str], reference: set[str], arp: set[str]) -> dict[str, int | float]:
+    # Only paired scans count. NetAlertX can itself populate the neighbor cache,
+    # so keep a stricter modem-only comparison alongside the passive ARP result.
+    if modem_stamp and nax_stamp:
+        modem_ts = int(datetime.fromisoformat(modem_stamp.replace("Z", "+00:00")).timestamp())
+        nax_ts = int(datetime.fromisoformat(nax_stamp).timestamp())
+        if abs(modem_ts - nax_ts) <= 600 and max(modem_ts, nax_ts) <= now:
+            con.execute(
+                "INSERT INTO coverage_scans VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+                (nax_ts, modem_ts, len(modem & reference), len(modem - reference),
+                 len(reference - modem), len((reference - modem) & arp)),
+            )
+    scans, hours, shared, extra, missed, arp_only = con.execute(
+        "SELECT count(*), count(DISTINCT scan_ts / 3600), sum(shared), sum(modem_only), "
+        "sum(netalert_only), sum(arp_only) FROM coverage_scans WHERE scan_ts > ? AND scan_ts <= ?",
+        (now - 7 * 86400, now),
+    ).fetchone()
+    total = (shared or 0) + (missed or 0)
+    return {
+        "scans": scans, "hours": hours, "reference_observations": total,
+        "modem_only": extra or 0, "netalert_only": missed or 0,
+        "missed_after_arp": (missed or 0) - (arp_only or 0),
+        "modem_coverage_pct": round(100 * shared / total, 2) if total else -1,
+    }
+
+
 def sync(
     *,
     db_path: Path,
@@ -303,8 +338,8 @@ def sync(
     aliases = _load_aliases(aliases_path)
     modem = load_modem_inventory(str(modem_path)) if modem_enabled else {}
     modem_fresh = bool(modem.get("fresh"))
-    nax_rows, nax_scan = (_collect_netalert(netalert_db, gateway_ip, pi_ip, now_ts)
-                          if netalert_enabled else ([], ""))
+    nax_rows, nax_scan, nax_readable = (_collect_netalert(netalert_db, gateway_ip, pi_ip, now_ts)
+                                        if netalert_enabled else ([], "", None))
     nax_ok = bool(nax_scan)
     arp_rows, arp_ok = _collect_kernel_arp(gateway_ip, pi_ip, lan_net=lan_net) if collect_arp else ([], False)
     dns_clients = _load_dns_clients(coverage_path, now_ts)
@@ -350,13 +385,23 @@ def sync(
         if d.get("active", True):
             ingest(d["mac"], d["ip"], d["name"], d["vendor"], "kernel_arp")
 
-    source_fresh = modem_fresh or nax_ok or any("kernel_arp" in item["sources"] for item in merged.values())
+    modem_macs = {mac for mac, row in merged.items() if "zte_modem" in row["sources"]}
+    arp_macs = {mac for mac, row in merged.items() if "kernel_arp" in row["sources"]}
+    reference_macs = {mac for mac, row in merged.items() if "netalertx" in row["sources"]}
+    native_macs = modem_macs | arp_macs
+    source_fresh = modem_fresh or nax_ok or bool(arp_macs)
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
+    if not db_path.exists():
+        db_path.touch(mode=0o600)
     with closing(sqlite3.connect(db_path, timeout=5.0)) as con:
         con.executescript(SCHEMA_SQL)
         con.execute("BEGIN IMMEDIATE")
         samples = {"zte_modem": modem.get("fetched_at") if modem_fresh else None, "netalertx": nax_scan}
+        comparison = {}
+        if netalert_enabled and modem_enabled:
+            comparison = compare_scans(con, int(now_ts), samples["zte_modem"], nax_scan,
+                                       modem_macs, reference_macs, arp_macs)
         prior_samples = dict(con.execute("SELECT key, value FROM meta"))
         new_sources = {k for k, v in samples.items() if v and v != prior_samples.get(k)}
         con.executemany("INSERT OR REPLACE INTO meta VALUES (?, ?)", [(k, v) for k, v in samples.items() if v])
@@ -399,7 +444,7 @@ def sync(
                 key = mac
                 seen_keys.add(key)
                 ip = item["ip"]
-                alias = aliases.get(mac) or (aliases.get(ip) if ip else "") or ""
+                alias = aliases.get(mac) or ""
                 prev = existing.get(key)
                 prev_name = prev["display_name"] if prev and _clean_name(prev["display_name"]) and prev["display_name"] != "Tanımlanmadı" else ""
                 display_name = alias or item["name"] or prev_name or "Tanımlanmadı"
@@ -458,9 +503,11 @@ def sync(
                     )
 
         con.execute(
-            "UPDATE devices SET disconnects_24h=(SELECT count(*) FROM events WHERE kind='disconnected' "
-            "AND ts>=? AND device_key=devices.device_key)",
-            ((now_dt - timedelta(days=1)).isoformat(timespec="seconds"),),
+            "WITH recent AS (SELECT device_key, count(*) AS n FROM events WHERE kind='disconnected' "
+            "AND ts BETWEEN ? AND ? GROUP BY device_key) "
+            "UPDATE devices SET disconnects_24h=COALESCE((SELECT n FROM recent WHERE recent.device_key=devices.device_key),0) "
+            "WHERE disconnects_24h>0 OR device_key IN (SELECT device_key FROM recent)",
+            ((now_dt - timedelta(days=1)).isoformat(timespec="seconds"), now_iso),
         )
         rows_now = con.execute(
             "SELECT device_key, mac, ip, display_name, trust, privacy_mac, last_seen, last_source, state, seen_count "
@@ -475,6 +522,7 @@ def sync(
     active_rows = online_rows
     unknown_online = [r for r in active_rows if r[4] == "unknown"]
     privacy_unknown_online = [r for r in unknown_online if int(r[5]) == 1]
+    modem_devices = [d for d in modem.get("devices", []) if _norm_mac(d.get("mac")) in modem_macs]
 
     summary = {
         "ts": now_iso,
@@ -485,6 +533,21 @@ def sync(
             "kernel_arp": arp_ok,
         },
         "online_total": len(active_rows),
+        "native_online": len(native_macs) if modem_fresh or native_macs else -1,
+        "netalert_only_now": len(reference_macs - native_macs) if nax_ok and modem_fresh else -1,
+        "comparison_7d": comparison,
+        "netalert_enabled": netalert_enabled,
+        "netalert_db_readable": nax_readable,
+        "modem_enabled": modem_enabled,
+        "modem_evidence": {
+            "clients": len(modem_macs),
+            "named": len({_norm_mac(d["mac"]) for d in modem_devices if _clean_name(d.get("name"))}),
+            "rssi": len({_norm_mac(d["mac"]) for d in modem_devices
+                         if type(d.get("rssi")) is int and -127 <= d["rssi"] < 0}),
+            "band": len({_norm_mac(d["mac"]) for d in modem_devices
+                         if str(d.get("band") or "").lower() not in {"", "unknown", "?"}}),
+            **dhcp_evidence(modem, pi_ip),
+        } if modem_fresh else {},
         "stale_total": len(stale_rows),
         "known_online": len(active_rows) - len(unknown_online),
         "unknown_online": len(unknown_online),
@@ -522,6 +585,11 @@ def sync(
         "# TYPE pi_gateway_net_intel_known_devices_total gauge\n"
         f"pi_gateway_net_intel_known_devices_total {summary['known_devices_total']}\n"
     )
+    for field in ("native_online", "netalert_only_now"):
+        prom_text += f"# TYPE pi_gateway_net_intel_{field} gauge\npi_gateway_net_intel_{field} {summary[field]}\n"
+    for field, value in comparison.items():
+        key = f"pi_gateway_net_intel_{field}_7d"
+        prom_text += f"# TYPE {key} gauge\n{key} {value}\n"
     _atomic_write_text(prom_path, prom_text, mode=0o644)
     return summary, alerts_due
 
@@ -548,20 +616,45 @@ def format_report(summary_path: Path, db_path: Path) -> str:
         f"Çevrimiçi: <b>{s.get('online_total', 0)}</b> (Tanınan: {s.get('known_online', 0)}, Tanınmayan: {s.get('unknown_online', 0)})",
         f"Kaynaklar: <code>{src_line}</code> (taze={bool(s.get('source_fresh'))})",
     ]
+    evidence = s.get("modem_evidence")
+    if evidence:
+        lines.append(f"Modem: {evidence['clients']} istemci · ad {evidence['named']} · "
+                     f"sinyal verisi {evidence['rssi']} · bant verisi {evidence['band']}")
+        if evidence.get("reservations", -1) >= 0:
+            lines.append(f"DHCP rezervasyonu: {evidence['reservations']}")
+        if evidence.get("dns1_is_pi", -1) >= 0:
+            primary = "Pi" if evidence["dns1_is_pi"] else "Pi değil"
+            secondary = {1: "tanımlı", 0: "boş", -1: "bilinmiyor"}[evidence["secondary_dns"]]
+            lines.append(f"Modem ayarı: birincil DNS {primary} · ikincil DNS {secondary}.")
+    elif s.get("modem_enabled"):
+        lines.append("Modem envanteri güncel değil; istemci listesi eksik olabilir.")
+    if s.get("netalert_only_now", -1) >= 0:
+        lines.append(f"Modem + ARP: {s['native_online']} · yalnız NetAlertX: {s['netalert_only_now']}")
+    elif s.get("netalert_enabled") and not src.get("netalertx"):
+        lines.append("NetAlertX taraması güncel değil veya okunamadı.")
+    comparison = s.get("comparison_7d")
+    if comparison:
+        lines.append(f"Son 7 gün: {comparison['scans']} eşleşen tarama, {comparison['hours']} farklı saat.")
+        if comparison["reference_observations"]:
+            lines.append(f"NetAlertX gözlemi: {comparison['reference_observations']} · "
+                         f"modemde yok: {comparison['netalert_only']} · ARP dahil de yok: {comparison['missed_after_arp']} · "
+                         f"yalnız modemde: {comparison['modem_only']}. Bunlar tekil cihaz sayısı değil.")
     if db_path.is_file():
         try:
             with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0)) as con:
                 rows = con.execute(
-                    "SELECT display_name, ip, trust, privacy_mac, state, last_source "
+                    "SELECT display_name, ip, trust, privacy_mac, last_source, dns_verified, disconnects_24h "
                     "FROM devices WHERE state='online' "
                     "ORDER BY trust='unknown' DESC, display_name COLLATE NOCASE LIMIT 12"
                 ).fetchall()
-                for name, ip, trust, priv, state, lsrc in rows:
+                for name, ip, trust, priv, lsrc, dns, disconnects in rows:
                     tag = trust + (" · özel-MAC" if priv else "")
                     label = _clean_name(name) if trust == "trusted" else "Etiketsiz cihaz"
-                    lines.append("• " + html.escape(f"{label} ({ip or '?'}) [{tag} · {lsrc}]"))
+                    dns_label = "doğrulandı" if dns else "kanıt yok"
+                    lines.append("• " + html.escape(f"{label} ({ip or '?'}) [{tag} · {lsrc}] "
+                                                   f"DNS: {dns_label} · 24 saatte kopma: {disconnects}"))
         except sqlite3.Error:
-            pass
+            lines.append("Cihaz ayrıntıları okunamadı.")
     return "\n".join(lines)
 
 

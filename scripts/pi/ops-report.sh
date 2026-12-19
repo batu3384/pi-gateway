@@ -24,7 +24,7 @@ log() { echo "[ops-report] $*"; }
 if [[ "$STDOUT_MODE" -eq 0 ]]; then
   notify_enabled || { log "OpenBot bildirimi kapalı"; exit 1; }
 fi
-[[ -n "$CMD" ]] || { log "Kullanim: $0 [--stdout] dns|ssd|backup|adguard|turns|network|logs|recover [onay]"; exit 1; }
+[[ -n "$CMD" ]] || { log "Kullanim: $0 [--stdout] dns|ssd|backup|adguard|turns|network|modem|logs|recover [onay]"; exit 1; }
 
 _send() {
   local text="$1"
@@ -295,6 +295,19 @@ Kurtarma şu an çalışıyor."
   return 1
 }
 
+_cmd_modem() {
+  if [[ "${MODEM_INVENTORY_ENABLED:-false}" != true ]]; then
+    echo "Modem envanteri kapalı."
+    return 0
+  fi
+  case "$(systemctl show pi-gateway-modem-inventory.service -p Result --value 2>/dev/null || true)" in
+    success) ;;
+    "") echo "Son eşitleme sonucu okunamadı." ;;
+    *) echo "Son eşitleme başarısız. Önceki kayıt güncellik süresi içinde kullanılabilir." ;;
+  esac
+  REMOTE_DIR="$REMOTE_DIR" python3 -B "$SCRIPT_DIR/../lib/modem_inventory.py" report
+}
+
 _cmd_network() {
   local py="${SCRIPT_DIR}/../lib/network_intel.py"
   local dir
@@ -310,7 +323,7 @@ _cmd_logs() {
 }
 
 case "$CMD" in
-  adguard|turns|network|logs)
+  adguard|turns|network|modem|logs)
     report="$("_cmd_$CMD")" || { log "Rapor alınamadı: $CMD"; exit 1; }
     _send "$report" ;;
   dns) _send "$(_cmd_dns)" ;;

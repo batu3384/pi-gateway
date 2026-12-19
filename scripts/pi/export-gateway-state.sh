@@ -118,6 +118,32 @@ pi_gateway_backup_restore_drill_failed ${drill_failed}
 pi_gateway_restic_offsite_copy_age_days ${offsite_copy_age}
 EOF
 
+_owner_of() {
+  stat -c '%U' "$1" 2>/dev/null || stat -f '%Su' "$1" 2>/dev/null || true
+}
+
+_ensure_state_dir() {
+  local dir="$1" mode="$2"
+  [[ -d "$dir" ]] || run_as_needed mkdir -p "$dir" 2>/dev/null || true
+  if [[ -d "$dir" ]] && { [[ "$(_owner_of "$dir")" != "$STATE_OWNER" ]] || [[ ! -w "$dir" ]]; }; then
+    run_as_needed chown "${STATE_OWNER}:${STATE_OWNER}" "$dir" 2>/dev/null || true
+    [[ -n "$mode" ]] && run_as_needed chmod "$mode" "$dir" 2>/dev/null || true
+  fi
+}
+
+state_dir="$(dirname "$STATE_JSON")"
+_ensure_state_dir "$METRICS_DIR" 775
+_ensure_state_dir "$state_dir" ""
+_net_intel_py="${SCRIPT_DIR}/../lib/network_intel.py"
+[[ -f "$_net_intel_py" ]] || _net_intel_py="${REMOTE_DIR}/scripts/lib/network_intel.py"
+if [[ "${LAN_WATCH_ENABLED:-true}" == "true" && -f "$_net_intel_py" ]]; then
+  REMOTE_DIR="$REMOTE_DIR" LAN_GATEWAY="${LAN_GATEWAY:-192.168.1.1}" \
+    PI_STATIC_IP="${PI_STATIC_IP:-}" LAN_SUBNET_CIDR="${LAN_SUBNET_CIDR:-}" \
+    python3 "$_net_intel_py" sync --db "$state_dir/network-intel.db" \
+      --summary "$state_dir/network-intel-summary.json" --prom "$METRICS_DIR/pi_gateway_net_intel.prom" \
+      || echo "[export-state] WARN network inventory failed" >&2
+fi
+
 PROBES_PY="${SCRIPT_DIR}/../lib/gateway-probes.py"
 [[ -f "$PROBES_PY" ]] || PROBES_PY="${REMOTE_DIR}/scripts/lib/gateway-probes.py"
 probe_json="{}"
@@ -177,19 +203,6 @@ cat >>"$tmp" <<EOF
 pi_gateway_ipv6_rdnss_configured ${rdnss_configured}
 EOF
 
-_owner_of() {
-  stat -c '%U' "$1" 2>/dev/null || stat -f '%Su' "$1" 2>/dev/null || true
-}
-
-_ensure_state_dir() {
-  local dir="$1" mode="$2"
-  [[ -d "$dir" ]] || run_as_needed mkdir -p "$dir" 2>/dev/null || true
-  if [[ -d "$dir" ]] && { [[ "$(_owner_of "$dir")" != "$STATE_OWNER" ]] || [[ ! -w "$dir" ]]; }; then
-    run_as_needed chown "${STATE_OWNER}:${STATE_OWNER}" "$dir" 2>/dev/null || true
-    [[ -n "$mode" ]] && run_as_needed chmod "$mode" "$dir" 2>/dev/null || true
-  fi
-}
-
 _install_state_file() {
   local src="$1" dst="$2" mode="${3:-644}" dir stage
   dir="$(dirname "$dst")"
@@ -207,8 +220,6 @@ _install_state_file() {
 }
 
 PUBLIC_DIR="$(dirname "$PUBLIC_STATE_JSON")"
-_ensure_state_dir "$METRICS_DIR" 775
-_ensure_state_dir "$(dirname "$STATE_JSON")" ""
 _ensure_state_dir "$PUBLIC_DIR" 755
 _install_state_file "$tmp" "$METRICS_FILE"
 rm -f "$tmp"
@@ -221,7 +232,6 @@ if [[ -x "$_agh_export" ]]; then
     || echo "[export-state] WARN export-adguard-metrics failed" >&2
 fi
 
-state_dir="$(dirname "$STATE_JSON")"
 _log_digest_py="${SCRIPT_DIR}/../lib/log_digest.py"
 [[ -f "$_log_digest_py" ]] || _log_digest_py="${REMOTE_DIR}/scripts/lib/log_digest.py"
 if [[ -f "$_log_digest_py" ]]; then
@@ -229,15 +239,6 @@ if [[ -f "$_log_digest_py" ]]; then
     --prom "$METRICS_DIR/pi_gateway_log_digest.prom" || echo "[export-state] WARN log digest failed" >&2
 fi
 
-_net_intel_py="${SCRIPT_DIR}/../lib/network_intel.py"
-[[ -f "$_net_intel_py" ]] || _net_intel_py="${REMOTE_DIR}/scripts/lib/network_intel.py"
-if [[ "${LAN_WATCH_ENABLED:-true}" == "true" && -f "$_net_intel_py" ]]; then
-  REMOTE_DIR="$REMOTE_DIR" LAN_GATEWAY="${LAN_GATEWAY:-192.168.1.1}" \
-    PI_STATIC_IP="${PI_STATIC_IP:-}" LAN_SUBNET_CIDR="${LAN_SUBNET_CIDR:-}" \
-    python3 "$_net_intel_py" sync --db "$state_dir/network-intel.db" \
-      --summary "$state_dir/network-intel-summary.json" --prom "$METRICS_DIR/pi_gateway_net_intel.prom" \
-      || echo "[export-state] WARN network inventory failed" >&2
-fi
 
 json_tmp="$(mktemp)"
 public_tmp="$(mktemp)"
@@ -369,6 +370,10 @@ data.update(observations(Path(path).parent, Path(metrics_dir), watch))
 attention = []
 if watch and not data["net_intel_source_fresh"]:
     attention.append("Ağ envanteri güncel değil")
+elif data["net_intel_modem_missing"]:
+    attention.append("Modem envanteri güncel değil")
+if data["net_intel_netalert_missing"]:
+    attention.append("NetAlertX taraması güncel değil veya okunamadı")
 if data["log_incomplete"]:
     attention.append("Günlük kaynakları eksik")
 if data["openbot_active"] < 0:

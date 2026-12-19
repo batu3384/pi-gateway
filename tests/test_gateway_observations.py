@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import sqlite3
 import subprocess
@@ -42,8 +43,117 @@ class InventoryTests(unittest.TestCase):
         return intel.sync(
             db_path=self.db, summary_path=self.root / "network-intel-summary.json",
             prom_path=self.root / "ni.prom", netalert_db=self.nax, modem_path=self.modem,
-            aliases_path=self.aliases, coverage_path=self.coverage, collect_arp=False, **kwargs,
+            aliases_path=self.aliases, coverage_path=self.coverage, collect_arp=kwargs.pop("collect_arp", False), **kwargs,
         )
+
+    def test_paired_scans_compare_mac_sets_not_merged_totals_or_repeated_samples(self):
+        self.scan(dict(self.device, band="5 GHz", rssi=-52), seconds=-30)
+        with closing(sqlite3.connect(self.nax)) as db:
+            db.executescript("""
+                CREATE TABLE Online_History(scanDate);
+                CREATE TABLE Devices(devMac,devLastIP,devName,devVendor,devPresentLastScan,devIsArchived);
+                INSERT INTO Devices VALUES ('02:aa:bb:cc:dd:ee','192.0.2.88','Tablet','?',1,0);
+                INSERT INTO Devices VALUES ('00:aa:bb:cc:dd:01','192.0.2.11','Other','?',1,0);
+                INSERT INTO Devices VALUES ('00:aa:bb:cc:dd:02','192.0.2.13','Extra','?',1,0);
+                INSERT INTO Devices VALUES ('00:aa:bb:cc:dd:03','192.0.2.14','Archived','?',1,1);
+                INSERT INTO Online_History VALUES(datetime('now','-15 minutes'));
+            """)
+            self.assertEqual(self.sync()[0]["comparison_7d"]["scans"], 0, "timestamps too far apart")
+            db.executescript("INSERT INTO Online_History VALUES(datetime('now','-1 minute'));")
+            neighbor = dict(self.device, mac="00:aa:bb:cc:dd:01", ip="192.0.2.11", vendor="?")
+            with patch.object(intel, "_collect_kernel_arp", return_value=([neighbor], True)):
+                summary, _ = self.sync(collect_arp=True)
+                self.assertEqual((summary["online_total"], summary["native_online"], summary["netalert_only_now"]),
+                                 (3, 2, 1))
+                self.assertEqual(summary["modem_evidence"]["rssi"], 1)
+                self.assertEqual(summary["modem_evidence"]["band"], 1)
+                comparison = summary["comparison_7d"]
+                self.assertEqual(comparison, dict(scans=1, hours=1, reference_observations=3, modem_only=0,
+                                                  netalert_only=2, missed_after_arp=1, modem_coverage_pct=33.33))
+                self.assertEqual(self.sync(collect_arp=True)[0]["comparison_7d"], comparison)
+            db.executescript("INSERT INTO Online_History VALUES(datetime('now','-10 seconds'));")
+            self.assertEqual(self.sync()[0]["comparison_7d"], comparison, "same modem snapshot")
+            self.scan(self.device, seconds=-5)
+            self.assertEqual(self.sync()[0]["comparison_7d"]["scans"], 2)
+            self.scan(self.device)
+            self.assertEqual(self.sync()[0]["comparison_7d"]["scans"], 2, "same NetAlertX scan")
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("UPDATE coverage_scans SET scan_ts = scan_ts - 8*86400, modem_ts = modem_ts - 8*86400")
+            db.commit()
+        self.assertEqual(self.sync()[0]["comparison_7d"]["scans"], 1)
+        with patch.object(intel, "_collect_netalert", side_effect=AssertionError("disabled source read")):
+            summary, _ = self.sync(netalert_enabled=False)
+        self.assertEqual((summary["online_total"], summary["netalert_only_now"], summary["comparison_7d"]), (1, -1, {}))
+        self.assertEqual(hub.observations(self.root, self.root, True)["net_intel_netalert_missing"], 0)
+        probes = runpy.run_path(str(LIB / "gateway-probes.py"))
+        with patch.dict(os.environ, {"PI_GATEWAY_STATE_JSON": str(self.root / "state.json"),
+                                     "ENABLE_NETALERTX": "false"}, clear=True):
+            hosts, who, readable = probes["_who_home"]()
+            self.assertEqual((hosts, who, readable), (1, "", None))
+            metrics = probes["prom_lines"]({"hosts_online": hosts, "netalert_db_readable": readable})
+            self.assertIn("pi_gateway_hosts_online 1\n", metrics)
+            self.assertIn("pi_gateway_netalert_db_readable -1\n", metrics)
+
+    def test_modem_only_report_uses_snapshot_without_disclosing_router_configuration(self):
+        self.scan(self.device, seconds=-30)
+        raw = json.loads(self.modem.read_text())
+        raw["lan_dhcp"] = {"dns1": "192.0.2.2", "dns2": "192.0.2.1", "static_leases": [{"name": "private"}]}
+        self.modem.write_text(json.dumps(raw))
+        self.sync(pi_ip="192.0.2.2", netalert_enabled=False)
+        report = intel.format_report(self.root / "network-intel-summary.json", self.db)
+        self.assertIn("birincil DNS Pi", report)
+        self.assertIn("ikincil DNS tanımlı", report)
+        self.assertIn("DHCP rezervasyonu: 1", report)
+        self.assertNotIn("private", report)
+        self.assertNotIn("NetAlertX", report)
+        public = json.dumps(hub.public_state(hub.observations(self.root, self.root, True)))
+        for label in ("private", self.device["ip"], self.device["mac"], self.device["name"], "lan_dhcp"):
+            self.assertNotIn(label, public)
+        self.scan(self.device, seconds=-3600)
+        self.sync(pi_ip="192.0.2.2", netalert_enabled=False)
+        self.assertEqual(hub.observations(self.root, self.root, True)["net_intel_modem_missing"], 1)
+        self.assertNotIn("birincil DNS", intel.format_report(self.root / "network-intel-summary.json", self.db))
+
+    def test_jarvis_modem_report_is_offline_and_separates_dhcp_settings_from_dns_usage(self):
+        systemctl = self.root / "systemctl"
+        systemctl.write_text("#!/bin/sh\necho exit-code\n")
+        systemctl.chmod(0o700)
+        env = dict(PATH=f"{self.root}:{os.environ['PATH']}", REMOTE_DIR=str(self.root), PI_STATIC_IP="192.0.2.12",
+                   MODEM_INVENTORY_PATH=str(self.modem), MODEM_INVENTORY_ENABLED="true")
+        command = ["bash", ROOT / "scripts/pi/ops-report.sh", "--stdout", "modem"]
+        for age, valid in ((5, True), (-5, False), (1200, False)):
+            self.scan(self.device, dict(self.device, mac="00:aa:bb:cc:dd:01", active="false"), seconds=-age)
+            raw = json.loads(self.modem.read_text())
+            raw["lan_dhcp"] = {"dns1": env["PI_STATIC_IP"], "dns2": "0.0.0.0",
+                               "pool_min": "192.0.2.10", "pool_max": "192.0.2.200",
+                               "static_leases": [self.device], "lease_sec": 86400, "server_enable": True}
+            self.modem.write_text(json.dumps(raw))
+            report = subprocess.check_output(command, env=env, text=True, timeout=5)
+            self.assertIn("Son eşitleme başarısız", report)
+            check = subprocess.run([sys.executable, LIB / "modem_inventory.py", "check"], env=env, capture_output=True)
+            self.assertEqual(check.returncode == 0, valid)
+            self.assertEqual("ikincil DNS boş" in report, valid)
+            self.assertEqual("adres rezervasyonu var" in report, valid)
+            self.assertEqual("1 MAC kaydı" in report, valid)
+            for label in (self.device["name"], self.device["ip"], self.device["mac"]):
+                self.assertNotIn(label, report)
+        env["MODEM_INVENTORY_ENABLED"] = "false"
+        self.assertIn("kapalı", subprocess.check_output(command, env=env, text=True, timeout=5))
+
+    def test_inventory_enqueues_without_starting_an_openbot_turn_per_stream(self):
+        trap = self.root / "timeout"
+        trap.write_text('#!/bin/sh\ntouch "$NOTIFY_OUTBOX_DIR/attempted-flush"\nexit 1\n')
+        trap.chmod(0o700)
+        outbox = self.root / "queue"
+        for key in ("network-intel-new", "netalert-new-device"):
+            subprocess.run(["bash", "-ec", 'source "$1"; openbot_notify_send "Test" HTML', "test",
+                            LIB / "openbot-notify.sh"], check=True, timeout=5,
+                           env=dict(PATH=f"{self.root}:{os.environ['PATH']}", NOTIFY_KEY=key,
+                                    NOTIFY_OUTBOX_DIR=str(outbox)))
+        self.assertFalse((outbox / "attempted-flush").exists())
+        queued = [json.loads(p.read_text()) for p in outbox.glob("*.json")]
+        self.assertEqual({item["key"] for item in queued}, {"network-intel-new", "netalert-new-device"})
+        self.assertTrue(all(item["state"] == "pending" for item in queued))
 
     def test_identity_dns_expiry_and_stale_observations(self):
         self.aliases.write_text(json.dumps({self.device["ip"]: "Old occupant"}))
@@ -72,7 +182,7 @@ class InventoryTests(unittest.TestCase):
         self.assertFalse(state["source_fresh"])
         self.assertEqual((state["online_total"], state["stale_total"]), (0, 1))
         self.assertEqual(self.sync(lan_subnet="198.51.100.0/24")[0]["online_total"], 0)
-        self.scan(seconds=1)
+        self.scan()
         self.sync(lan_subnet="198.51.100.0/24")
         with closing(sqlite3.connect(self.db)) as con:
             self.assertEqual(con.execute("SELECT state FROM devices").fetchone(), ("out_of_scope",))
@@ -112,10 +222,12 @@ class InventoryTests(unittest.TestCase):
             self.assertFalse(self.sync()[0]["source_fresh"])
             con.executescript("INSERT INTO Online_History VALUES(datetime('now','-1 minute'));")
             self.assertEqual(self.sync()[0]["online_total"], 1)
-            con.executescript("INSERT INTO Online_History VALUES(datetime('now'));")
+            con.executescript("INSERT INTO Online_History VALUES(datetime('now','-10 seconds'));")
             self.assertFalse(self.sync()[1], "NetAlertX owns this hardware MAC event")
             self.assertFalse(self.sync(netalert_enabled=False)[0]["source_fresh"])
-            con.executescript("UPDATE Devices SET devPresentLastScan=0; INSERT INTO Online_History VALUES(datetime('now','+1 second'));")
+            con.executescript("UPDATE Devices SET devPresentLastScan=0; INSERT INTO Online_History VALUES(datetime('now','+30 seconds'));")
+            self.assertFalse(self.sync()[0]["source_fresh"])
+            con.executescript("INSERT INTO Online_History VALUES(datetime('now'));")
         self.sync()
         with closing(sqlite3.connect(self.db)) as con:
             self.assertEqual(con.execute("SELECT disconnects_24h FROM devices").fetchone(), (1,))

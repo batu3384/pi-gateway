@@ -43,8 +43,12 @@ sudo systemctl enable --now \
   pi-gateway-dns-coverage.timer \
   pi-gateway-dns-weekly.timer \
   pi-gateway-container-watchdog.timer \
-  pi-gateway-crowdsec-diary.timer \
-  pi-gateway-netalert-new-device.timer
+  pi-gateway-crowdsec-diary.timer
+if [[ "${ENABLE_NETALERTX:-true}" == true || "${LAN_WATCH_ENABLED:-true}" == true ]]; then
+  sudo systemctl enable --now pi-gateway-netalert-new-device.timer
+else
+  sudo systemctl disable --now pi-gateway-netalert-new-device.timer
+fi
 if [[ "${MODEM_INVENTORY_ENABLED:-false}" == "true" ]] \
   && [[ -f /etc/pi-gateway/modem-inventory.env ]]; then
   sudo systemctl enable --now pi-gateway-modem-inventory.timer
@@ -56,4 +60,4 @@ else
 fi
 # OnBootSec geçmişse timer ilk scrape atlar — bir kez şimdi.
 sudo systemctl start pi-gateway-ibb.service || log "WARN: ibb ilk scrape"
-log "Aktif: speedtest / quake / ibb / dns-coverage / dns-weekly / container-watch / crowdsec-diary / modem-inventory"
+log "Yapılandırıldı: speedtest / quake / ibb / dns-coverage / dns-weekly / container-watch / crowdsec-diary"

@@ -33,7 +33,8 @@ pi-gateway-ops brief                 # anlık + VictoriaMetrics 7g trend + OpenB
 pi-gateway-ops status                # durum kartı
 pi-gateway-ops report adguard       # panel ve DNS; parola içermez
 pi-gateway-ops report turns         # son yedi günlük tur durumları; mesaj içeriği yok
-pi-gateway-ops report network       # güncel cihaz sayısı ve gözlem kaynakları
+pi-gateway-ops report network       # cihazlar, DNS kanıtı, kopmalar ve 7 günlük kaynak karşılaştırması
+pi-gateway-ops report modem         # son kayıttan DHCP, havuz ve DNS ayarları; yeni oturum açmaz
 pi-gateway-ops report dns           # son DNS kapsam kanıtı; yeni denetim başlatmaz
 pi-gateway-ops report logs          # son 24 saatten sınırlı hata örneklemi
 pi-gateway-ops ps                    # konteyner durumları

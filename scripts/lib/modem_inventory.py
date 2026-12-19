@@ -2,9 +2,11 @@
 """Shared reader for the last atomic modem inventory snapshot."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
+import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -96,8 +98,10 @@ def load_modem_inventory(path: str = "", stale_sec: int | None = None) -> dict[s
         fetched_at = datetime.fromisoformat(
             str(data.get("fetched_at", "")).replace("Z", "+00:00")
         )
+        if fetched_at.tzinfo is None:
+            return snapshot
         delta = datetime.now(timezone.utc).timestamp() - fetched_at.timestamp()
-        if delta < -60:
+        if delta < 0:
             return snapshot
         age = max(0, int(delta))
     except (OSError, OverflowError, ValueError, TypeError, json.JSONDecodeError):
@@ -111,7 +115,7 @@ def load_modem_inventory(path: str = "", stale_sec: int | None = None) -> dict[s
     devices_by_mac: dict[str, dict[str, Any]] = {}
     ips: set[str] = set()
     for raw in data["devices"]:
-        if not isinstance(raw, dict) or raw.get("active") is False:
+        if not isinstance(raw, dict) or not _as_bool(raw.get("active"), True):
             continue
         device = dict(raw)
         mac = _normalise_mac(device.get("mac"))
@@ -162,6 +166,54 @@ def load_modem_inventory(path: str = "", stale_sec: int | None = None) -> dict[s
         }
     )
     return snapshot
+
+
+def dhcp_evidence(inventory: dict[str, Any], pi_ip: str) -> dict[str, int]:
+    lan = inventory.get("lan_dhcp") if inventory.get("fresh") else None
+    if not lan:
+        return {}
+    leases = lan.get("static_leases")
+    lease_sec = lan.get("lease_sec")
+    dns2 = lan.get("dns2")
+    return {
+        "reservations": len(leases) if isinstance(leases, list) else -1,
+        "lease_sec": lease_sec if type(lease_sec) is int and lease_sec > 0 else -1,
+        "dns1_is_pi": int(lan["dns1"] == pi_ip) if pi_ip and lan.get("dns1") else -1,
+        "secondary_dns": int(dns2 not in ("", "0.0.0.0")) if isinstance(dns2, str) else -1,
+    }
+
+
+def modem_report(inventory: dict[str, Any], pi_ip: str) -> str:
+    if not inventory.get("fresh"):
+        return "Güncel modem envanteri yok. Son eşitleme sonucunu kontrol et."
+    lan = inventory.get("lan_dhcp") or {}
+    evidence = dhcp_evidence(inventory, pi_ip)
+    lines = [f"Modem: {inventory['age']} saniye önce · {len(inventory['devices_by_mac'])} MAC kaydı (Pi dahil olabilir)."]
+    if not evidence:
+        return lines[0] + "\nDHCP ayarları okunamadı."
+    for key, label in (("server_enable", "DHCP sunucusu"), ("relay_enable", "DHCP relay")):
+        if type(lan.get(key)) is bool:
+            lines.append(f"{label}: {'açık' if lan[key] else 'kapalı'}")
+    if evidence["lease_sec"] > 0:
+        lines.append(f"Kira süresi: {evidence['lease_sec']} saniye")
+    if evidence["reservations"] >= 0:
+        lines.append(f"DHCP rezervasyonu: {evidence['reservations']}")
+    try:
+        start, end, pi = (ipaddress.IPv4Address(v) for v in (lan.get("pool_min"), lan.get("pool_max"), pi_ip))
+    except ValueError:
+        lines.append("Pi adresinin havuzdaki konumu bilinmiyor.")
+    else:
+        if start <= pi <= end:
+            leases = lan["static_leases"] if evidence["reservations"] >= 0 else []
+            reserved = any(isinstance(row, dict) and row.get("ip") == pi_ip for row in leases)
+            lines.append("Pi adresi DHCP havuzunda; " + ("adres rezervasyonu var." if reserved else "rezervasyon görülmedi."))
+        elif start <= end:
+            lines.append("Pi adresi DHCP havuzunun dışında.")
+    primary = {1: "Pi", 0: "Pi değil", -1: "bilinmiyor"}[evidence["dns1_is_pi"]]
+    secondary = {1: "tanımlı", 0: "boş", -1: "bilinmiyor"}[evidence["secondary_dns"]]
+    lines.append(f"Panelde birincil DNS {primary} · ikincil DNS {secondary}.")
+    lines.append("Panel ayarı, verilen DHCP teklifini veya istemcinin kullandığı DNS’i doğrulamaz.")
+    return "\n".join(lines)
 
 
 def modem_device(
@@ -225,7 +277,12 @@ def self_check() -> None:
 
 
 if __name__ == "__main__":
-    import sys
-
     if "--self-check" in sys.argv:
         self_check()
+    elif sys.argv[1:] == ["check"]:
+        if not load_modem_inventory()["fresh"]:
+            sys.exit("Modem envanteri eksik, geçersiz veya güncel değil.")
+    elif sys.argv[1:] == ["report"]:
+        print(modem_report(load_modem_inventory(), os.getenv("PI_STATIC_IP", "")))
+    else:
+        sys.exit("Usage: modem_inventory.py check|report|--self-check")
