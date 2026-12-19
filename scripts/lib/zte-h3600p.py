@@ -1439,7 +1439,7 @@ def self_check() -> None:
     else:
         raise AssertionError("DOCTYPE/ENTITY payload must fail")
     try:
-        ZteH3600P("http://192.0.2.1", "u", "p").set_local_dns("192.0.2.2")
+        ZteH3600P("http://192.0.2.1", "u", "p").set_local_dns("10.0.0.2")
     except AdapterError:
         pass
     else:
