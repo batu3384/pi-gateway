@@ -215,6 +215,122 @@ def mac_for(ip):
 conflicts = {ip for ip in modem["ips"] & neigh_macs.keys() if modem["fresh"] and mac_for(ip) == "?"}
 ipv4_by_mac = {mac_for(ip): ip for ip in modem["ips"] | neigh_macs.keys() if mac_for(ip) != "?"}
 
+now_ts = datetime.now(timezone.utc).timestamp()
+state_path = os.environ.get(
+    "ADGUARD_DNS_COVERAGE_STATE_PATH",
+    "/var/lib/pi-gateway/dns-coverage-state.json",
+)
+cache_path = os.environ.get("ADGUARD_DNS_COVERAGE_CACHE_PATH") or os.path.join(
+    os.path.dirname(state_path) or ".",
+    "dns-coverage-cache.json",
+)
+ipv6_cache_ttl_sec = int(os.environ.get("ADGUARD_IPV6_CACHE_TTL_SEC", "86400"))
+traffic_window_sec = int(os.environ.get("ADGUARD_TRAFFIC_WINDOW_SEC", "21600"))
+traffic_bypass_bytes = int(os.environ.get("ADGUARD_AUDIT_TRAFFIC_BYPASS_MB", "10")) * 1024 * 1024
+
+def load_coverage_cache():
+    data = {"ipv6_macs": {}, "mac_bytes": {}}
+    try:
+        with open(cache_path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if isinstance(raw, dict):
+            if isinstance(raw.get("ipv6_macs"), dict):
+                data["ipv6_macs"] = raw["ipv6_macs"]
+            if isinstance(raw.get("mac_bytes"), dict):
+                data["mac_bytes"] = raw["mac_bytes"]
+    except (OSError, ValueError, TypeError):
+        pass
+    return data
+
+def save_coverage_cache(cache_data):
+    tmp_path = None
+    try:
+        directory = os.path.dirname(cache_path) or "."
+        os.makedirs(directory, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".dns-coverage-cache.", dir=directory)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(cache_data, fh, sort_keys=True)
+            fh.write("\n")
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, cache_path)
+    except OSError:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+coverage_cache = load_coverage_cache()
+cached_ipv6_macs = {}
+for v6_raw, entry in list(coverage_cache["ipv6_macs"].items()):
+    if not isinstance(entry, dict):
+        continue
+    mac_val = str(entry.get("mac") or "").lower()
+    ts_val = entry.get("ts")
+    if not mac_val or not isinstance(ts_val, (int, float)):
+        continue
+    if 0 <= now_ts - ts_val <= ipv6_cache_ttl_sec:
+        cached_ipv6_macs[v6_raw] = mac_val
+    else:
+        coverage_cache["ipv6_macs"].pop(v6_raw, None)
+
+for v6_addr, mac_val in ipv6_neigh_macs.items():
+    cached_ipv6_macs[v6_addr] = mac_val
+    coverage_cache["ipv6_macs"][v6_addr] = {"mac": mac_val, "ts": now_ts}
+
+if modem["fresh"]:
+    for dev in modem.get("devices") or []:
+        mac_val = str(dev.get("mac") or "").lower()
+        v6_raw = str(dev.get("ipv6") or "").strip()
+        if mac_val and v6_raw:
+            try:
+                v6_canon = str(ipaddress.ip_address(v6_raw))
+                cached_ipv6_macs[v6_canon] = mac_val
+                coverage_cache["ipv6_macs"][v6_canon] = {"mac": mac_val, "ts": now_ts}
+            except ValueError:
+                pass
+
+if len(coverage_cache["ipv6_macs"]) > 512:
+    newest = sorted(
+        coverage_cache["ipv6_macs"].items(),
+        key=lambda item: float((item[1] or {}).get("ts") or 0),
+        reverse=True,
+    )[:512]
+    coverage_cache["ipv6_macs"] = dict(newest)
+
+traffic_delta_by_ip = {}
+prev_mac_bytes = coverage_cache["mac_bytes"]
+next_mac_bytes = {
+    m: e for m, e in prev_mac_bytes.items()
+    if isinstance(e, dict) and isinstance(e.get("ts"), (int, float)) and 0 <= now_ts - e["ts"] <= traffic_window_sec
+}
+if modem["fresh"]:
+    for dev in modem.get("devices") or []:
+        ip_val = str(dev.get("ip") or "")
+        mac_val = str(dev.get("mac") or "").lower()
+        if not ip_val or not mac_val or not in_lan(ip_val) or ip_val in (pi_ip, gateway):
+            continue
+        rx_b = dev.get("rx_bytes")
+        tx_b = dev.get("tx_bytes")
+        if rx_b is None and tx_b is None:
+            continue
+        try:
+            total_b = max(0, int(rx_b or 0)) + max(0, int(tx_b or 0))
+        except (TypeError, ValueError):
+            continue
+        prev_entry = prev_mac_bytes.get(mac_val)
+        if (
+            isinstance(prev_entry, dict)
+            and isinstance(prev_entry.get("bytes"), (int, float))
+            and isinstance(prev_entry.get("ts"), (int, float))
+            and 0 <= now_ts - prev_entry["ts"] <= traffic_window_sec
+            and total_b >= int(prev_entry["bytes"])
+        ):
+            traffic_delta_by_ip[ip_val] = total_b - int(prev_entry["bytes"])
+        next_mac_bytes[mac_val] = {"bytes": total_b, "ts": now_ts}
+coverage_cache["mac_bytes"] = next_mac_bytes
+save_coverage_cache(coverage_cache)
+
 def load_tailscale_lan_map():
     """Map online direct-LAN Tailscale peer IPs (100.x / fd7a::) to their verified LAN IPv4."""
     ts_map = {}
@@ -399,7 +515,6 @@ ql_rows = ql.get("data", []) if isinstance(ql, dict) else []
 clients, blocked = Counter(), Counter()
 protocols = defaultdict(Counter)
 ipv6_query_clients = Counter()
-now_ts = datetime.now(timezone.utc).timestamp()
 oldest_query_age_sec = -1
 
 def _row_age_sec(row):
@@ -444,7 +559,7 @@ for row in ql_rows:
     elif parsed_ip is not None and parsed_ip.version == 6:
         canon6 = str(parsed_ip)
         ipv6_query_clients[canon6] += 1
-        mac6 = ipv6_neigh_macs.get(canon6)
+        mac6 = ipv6_neigh_macs.get(canon6) or cached_ipv6_macs.get(canon6)
         mapped_v4 = ipv4_by_mac.get(mac6) if mac6 else agh_v6_to_v4.get(canon6)
         if not mapped_v4:
             continue
@@ -527,10 +642,21 @@ print(f"Pi DNS dogrulanan (>={min_queries} sorgu, stale haric): {using}/{strict_
 for ip in sorted(using_ips):
     proto = ",".join(sorted(protocols[ip])) or "api-unknown"
     print(f"  [USING_PI_DNS] {ip}{host_label(ip)} ({seen_label(ip)}): {clients[ip]} sorgu, {blocked.get(ip, 0)} engel, protokol={proto}")
+traffic_suspects = sorted(
+    ip for ip in unverified
+    if traffic_delta_by_ip.get(ip, 0) >= traffic_bypass_bytes
+)
 for ip in low:
-    print(f"  [POSSIBLE_BYPASS] {ip}{host_label(ip)} ({mac_for(ip)}, {seen_label(ip)}): {clients[ip]} sorgu — esik altinda")
+    delta_mb = traffic_delta_by_ip.get(ip, 0) / (1024 * 1024)
+    extra = f", +{delta_mb:.1f} MB trafik" if delta_mb >= 1.0 else ""
+    print(f"  [POSSIBLE_BYPASS] {ip}{host_label(ip)} ({mac_for(ip)}, {seen_label(ip)}): {clients[ip]} sorgu — esik altinda{extra}")
 for ip in possible_bypass:
-    print(f"  [POSSIBLE_BYPASS] {ip}{host_label(ip)} ({mac_for(ip)}, {seen_label(ip)}): aktif gorunuyor, Pi DNS sorgusu yok")
+    delta_mb = traffic_delta_by_ip.get(ip, 0) / (1024 * 1024)
+    extra = f", +{delta_mb:.1f} MB trafik" if delta_mb >= 1.0 else ""
+    print(f"  [POSSIBLE_BYPASS] {ip}{host_label(ip)} ({mac_for(ip)}, {seen_label(ip)}): aktif gorunuyor, Pi DNS sorgusu yok{extra}")
+for ip in traffic_suspects:
+    delta_mb = traffic_delta_by_ip[ip] / (1024 * 1024)
+    print(f"  [TRAFFIC_BYPASS_SUSPECT] {ip}{host_label(ip)} ({mac_for(ip)}): +{delta_mb:.1f} MB trafik, yalniz {clients.get(ip, 0)} Pi DNS sorgusu")
 for ip in stale_ips:
     print(f"  [STALE] {ip}{host_label(ip)} ({mac_for(ip)}, {seen_label(ip)}): aktiflik kaniti yok")
 for ip in unknown_ips:
@@ -593,6 +719,7 @@ def write_state(status, exit_code):
         "verified_clients": {ip: mac_for(ip) for ip in sorted(using_ips) if mac_for(ip) != "?"},
         "reported_devices": total,
         "unverified_devices": len(unverified),
+        "traffic_bypass_suspect_count": len(traffic_suspects),
         "low_activity_count": len(low),
         "silent_count": len(possible_bypass),
         "conflict_count": len(conflicts & active_ips),

@@ -59,6 +59,8 @@
 ||mask.icloud.com^$dnsrewrite=NXDOMAIN,important
 ||mask-h2.icloud.com^$dnsrewrite=NXDOMAIN,important
 ||mask-canary.icloud.com^$dnsrewrite=NXDOMAIN,important
+# RFC 9462 DDR (Discovery of Designated Resolvers) — prevents silent auto-upgrade to DoH/DoT
+||_dns.resolver.arpa^$dnsrewrite=NXDOMAIN,important
 # videooplayer.xyz sniper kaldırıldı (2026-09): aynı host reklam+player; Doeda/JW video kırılıyordu.
 @@||entitlements.jwplayer.com^$important
 @@||jwpltx.com^$important

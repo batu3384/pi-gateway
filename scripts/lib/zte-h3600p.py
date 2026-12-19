@@ -849,6 +849,20 @@ class ZteH3600P:
         if security:
             telemetry["security"] = security
 
+        # 6. Modem LocalDNS upstream forwarder (guards ZTE hidden secondary .1 / fe80::1 DNS)
+        try:
+            _, tok = self.open_view("dns")
+            rows = _para_rows(self.menu_data("dns_localdns_lua.lua", tok))
+            if rows:
+                r = rows[0]
+                telemetry["local_dns"] = {
+                    "dns1": normalize_ip(r.get("seripaddress1", "")) or r.get("seripaddress1", ""),
+                    "dns2": normalize_ip(r.get("seripaddress2", "")) or r.get("seripaddress2", ""),
+                    "domain": str(r.get("domainname") or "local"),
+                }
+        except AdapterError:
+            pass
+
         return telemetry
 
     def fetch_devices(
@@ -1200,6 +1214,50 @@ class ZteH3600P:
             pass
         return updated
 
+    def set_local_dns(
+        self, dns1: str, dns2: str = "0.0.0.0", *, domain: str = "local"
+    ) -> dict[str, str]:
+        """Set ZTE LocalDNS upstream resolvers (reject private LAN IPs to avoid NXDOMAIN stalls)."""
+        clean_dns1 = "0.0.0.0" if dns1.strip() in {"", "0.0.0.0"} else normalize_ip(dns1)
+        clean_dns2 = "0.0.0.0" if dns2.strip() in {"", "0.0.0.0"} else normalize_ip(dns2)
+        if not clean_dns1 or not clean_dns2:
+            raise AdapterError("valid IPv4 addresses (or 0.0.0.0) required for local-dns")
+        for label, ip_str in (("dns1", clean_dns1), ("dns2", clean_dns2)):
+            if ip_str != "0.0.0.0":
+                addr = ipaddress.IPv4Address(ip_str)
+                if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_multicast:
+                    raise AdapterError(f"{label} ({ip_str}) must be a public IPv4 resolver")
+        clean_domain = re.sub(r"[^A-Za-z0-9.-]", "", domain.strip())[:64] or "local"
+        self.signed_post(
+            "dns_localdns_lua.lua",
+            [
+                ("IF_ACTION", "Apply"),
+                ("_InstID", "IGD"),
+                ("DomainName", clean_domain),
+                ("SerIPAddress1", clean_dns1),
+                ("SerIPAddress2", clean_dns2),
+            ],
+            view_tag="dns",
+        )
+        verification = "uncertain"
+        try:
+            _, vtok = self.open_view("dns")
+            rows = _para_rows(self.menu_data("dns_localdns_lua.lua", vtok))
+            if rows:
+                r = rows[0]
+                if r.get("seripaddress1") == clean_dns1 and r.get("seripaddress2") == clean_dns2:
+                    verification = "verified"
+                else:
+                    verification = "mismatch"
+        except AdapterError:
+            pass
+        return {
+            "dns1": clean_dns1,
+            "dns2": clean_dns2,
+            "domain": clean_domain,
+            "verification": verification,
+        }
+
     def reboot(self) -> None:
         self.signed_post(
             "devmgr_restartmgr_lua.lua",
@@ -1229,7 +1287,7 @@ def write_snapshot(
     if lan_dhcp:
         snapshot["lan_dhcp"] = lan_dhcp
     if telemetry:
-        for key in ("system", "wan", "lan_ports", "wifi", "security"):
+        for key in ("system", "wan", "lan_ports", "wifi", "security", "local_dns"):
             if telemetry.get(key):
                 snapshot[key] = telemetry[key]
     if dhcp_leases:
@@ -1380,6 +1438,12 @@ def self_check() -> None:
         pass
     else:
         raise AssertionError("DOCTYPE/ENTITY payload must fail")
+    try:
+        ZteH3600P("http://192.0.2.1", "u", "p").set_local_dns("192.0.2.2")
+    except AdapterError:
+        pass
+    else:
+        raise AssertionError("set_local_dns must reject private LAN IPs")
     ZteH3600P("http://192.0.2.1", "u", "p").logout()
     print("[zte-h3600p] self-check OK")
 
@@ -1444,7 +1508,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="ZTE H3600P telemetry and control adapter")
     parser.add_argument("--self-check", action="store_true")
     parser.add_argument("--action", default="snapshot",
-                        choices=("snapshot", "ping", "dhcp-reserve", "dhcp-unreserve", "guest-wifi", "reboot"))
+                        choices=("snapshot", "ping", "dhcp-reserve", "dhcp-unreserve", "guest-wifi", "local-dns", "reboot"))
     parser.add_argument("--output", default="")
     parser.add_argument("--url", default=os.environ.get("MODEM_URL", "https://192.168.1.1"))
     parser.add_argument("--username", default=os.environ.get("MODEM_USERNAME", ""))
@@ -1454,6 +1518,8 @@ def main() -> int:
     parser.add_argument("--mac", default="")
     parser.add_argument("--ip", default="")
     parser.add_argument("--name", default="")
+    parser.add_argument("--dns1", default="")
+    parser.add_argument("--dns2", default="0.0.0.0")
     parser.add_argument("--state", choices=("on", "off"), default="off")
     args = parser.parse_args()
     if args.self_check:
@@ -1520,6 +1586,14 @@ def main() -> int:
                     applied = sum(1 for item in updated if item.get("applied"))
                     status_lbl = "verified" if verified == len(updated) else ("partial" if applied < len(updated) else "uncertain")
                     print(f"[zte-h3600p] Guest Wi-Fi {'enabled' if args.state == 'on' else 'disabled'} ({status_lbl}): {verified}/{len(updated)} verified")
+                elif args.action == "local-dns":
+                    res = client.set_local_dns(args.dns1, args.dns2)
+                    if args.output:
+                        try:
+                            _refresh_snapshot(client, args.url, args.output)
+                        except AdapterError as exc:
+                            print(f"[zte-h3600p] WARN post-write snapshot refresh failed: {exc}", file=sys.stderr)
+                    print(f"[zte-h3600p] LocalDNS ({res['verification']}): dns1={res['dns1']} dns2={res['dns2']}")
                 elif args.action == "reboot":
                     client.reboot()
                     print("[zte-h3600p] Modem reboot triggered")

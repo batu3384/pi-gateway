@@ -139,6 +139,28 @@ esac''',
         self.assertEqual((ts_state["status"], ts_state["using_pi_dns"], ts_state["coverage_percent"]), ("ok", 2, 100))
         self.assertEqual(ts_state["verified_clients"], {ip: mac, "192.0.2.13": "02:aa:bb:cc:dd:ff"})
 
+        # Expired IPv6 NDP entry still resolves via 24h IPv6->MAC cache, and high traffic delta without DNS flags suspect
+        dev2_base = dict(dev2, rx_bytes=1000, tx_bytes=1000)
+        self.scan(self.device, dev2_base)
+        (self.root / "neighbors").write_text(
+            f"{ip} dev eth0 lladdr {mac} REACHABLE\n"
+            f"192.0.2.13 dev eth0 lladdr 02:aa:bb:cc:dd:ff REACHABLE\n"
+        )
+        (self.root / "queries").write_text(
+            json.dumps({"data": [{"time": now, "client": ip}] * 3 + [{"time": now, "client": "2001:db8::13"}] * 4})
+        )
+        subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env, check=True, timeout=8, capture_output=True)
+        cached_v6_state = json.loads(self.coverage.read_text())
+        self.assertEqual((cached_v6_state["status"], cached_v6_state["using_pi_dns"], cached_v6_state["traffic_bypass_suspect_count"]), ("ok", 2, 0))
+
+        dev2_heavy = dict(dev2, rx_bytes=20_000_000, tx_bytes=5_000_000)
+        self.scan(self.device, dev2_heavy)
+        (self.root / "queries").write_text(json.dumps({"data": [{"time": now, "client": ip}] * 3}))
+        res_traffic = subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env, check=True, timeout=8, capture_output=True, text=True)
+        self.assertIn("[TRAFFIC_BYPASS_SUSPECT] 192.0.2.13", res_traffic.stdout)
+        traffic_state = json.loads(self.coverage.read_text())
+        self.assertEqual((traffic_state["status"], traffic_state["traffic_bypass_suspect_count"]), ("warn", 1))
+
         # AdGuard login failure (e.g. HTTP 429) must overwrite stale state with unknown + api_login_failed
         (self.root / "curl").write_text("#!/bin/sh\necho 429\nexit 0\n")
         (self.root / "curl").chmod(0o700)

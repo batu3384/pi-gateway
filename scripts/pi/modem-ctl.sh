@@ -70,6 +70,13 @@ case "$cmd" in
     python3 -B "$ZTE_PY" --action guest-wifi --output "$MODEM_INVENTORY_PATH" --state "$state"
     python3 -B "$NI_PY" sync --remote-dir "$REMOTE_DIR" >/dev/null 2>&1 || true
     ;;
+  local-dns)
+    dns1="${1:-}"
+    dns2="${2:-0.0.0.0}"
+    [[ -n "$dns1" ]] || { echo "[modem-ctl] HATA: dns1 [dns2] gerekli (or. 94.140.14.14 94.140.15.15)" >&2; exit 2; }
+    python3 -B "$ZTE_PY" --action local-dns --output "$MODEM_INVENTORY_PATH" --dns1 "$dns1" --dns2 "$dns2"
+    python3 -B "$NI_PY" sync --remote-dir "$REMOTE_DIR" >/dev/null 2>&1 || true
+    ;;
   reboot)
     confirm="${1:-}"
     mkdir -p "$(dirname "$REBOOT_CONFIRM_FILE")"
