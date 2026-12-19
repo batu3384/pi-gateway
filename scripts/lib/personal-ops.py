@@ -46,6 +46,9 @@ VALID_STATUSES = (
     "new", "analyzed", "action_needed", "waiting_user_reply",
     "waiting_other", "scheduled", "done", "cancelled",
 )
+VALID_RUN_STATUSES = (
+    "started", "processing", "verified", "partial", "needs_user", "uncertain", "failed",
+)
 TERMINAL_STATUSES = ("done", "cancelled")
 PRIORITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
@@ -179,22 +182,42 @@ END;
 CREATE TABLE IF NOT EXISTS task_handoffs (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, target_agent TEXT NOT NULL,
     delivery_id TEXT, attempts INTEGER NOT NULL DEFAULT 0, generation INTEGER NOT NULL DEFAULT 0,
-    retry_at TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending'
+    retry_at TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
+    handoff_sig TEXT NOT NULL DEFAULT ''
 );
 CREATE TRIGGER IF NOT EXISTS invalidate_handoffs AFTER UPDATE ON tasks
 WHEN NEW.status IN ('done','cancelled')
+  OR NEW.owner_agent != 'spider'
+  OR NEW.priority NOT IN ('critical','high')
+  OR OLD.due_at IS NOT NEW.due_at
 BEGIN
     UPDATE task_handoffs SET state='obsolete' WHERE task_id=NEW.task_id AND state='pending';
 END;
 CREATE UNIQUE INDEX IF NOT EXISTS one_pending_slot ON reminder_outbox(task_id,slot) WHERE state='pending';
-CREATE UNIQUE INDEX IF NOT EXISTS one_task_handoff ON task_handoffs(task_id,target_agent);
+CREATE UNIQUE INDEX IF NOT EXISTS one_pending_handoff ON task_handoffs(task_id,target_agent) WHERE state='pending';
 CREATE INDEX IF NOT EXISTS task_history ON task_events(task_id,sequence);
+
+CREATE TABLE IF NOT EXISTS execution_runs (
+    run_id TEXT PRIMARY KEY,
+    agent TEXT NOT NULL,
+    workflow TEXT NOT NULL,
+    status TEXT NOT NULL,
+    items_checked INTEGER NOT NULL DEFAULT 0,
+    items_verified INTEGER NOT NULL DEFAULT 0,
+    items_pending INTEGER NOT NULL DEFAULT 0,
+    summary TEXT NOT NULL DEFAULT '',
+    evidence_ref TEXT NOT NULL DEFAULT '',
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    updated_at TEXT NOT NULL
+);
 
 CREATE INDEX IF NOT EXISTS idx_tasks_status_due ON tasks(status, due_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_remind ON tasks(status, next_remind_at);
 CREATE INDEX IF NOT EXISTS idx_mail_thread ON mail_ledger(thread_id);
 CREATE INDEX IF NOT EXISTS idx_mail_state ON mail_ledger(state, priority);
 CREATE INDEX IF NOT EXISTS idx_cal_window ON calendar_events(status, start_at, end_at);
+CREATE INDEX IF NOT EXISTS idx_exec_runs_agent ON execution_runs(agent, updated_at);
 """
 
 
@@ -268,6 +291,14 @@ def compute_next_reminder(
     return None
 
 
+def _handoff_signature(con: sqlite3.Connection, task_id: str, due_at: str | None) -> str:
+    reopens = con.execute(
+        "SELECT count(*) FROM task_events WHERE task_id=? AND status IN ('done','cancelled')",
+        (task_id,),
+    ).fetchone()[0]
+    return f"v1|r={int(reopens)}|d={due_at or ''}"
+
+
 def _ensure_migrations(con: sqlite3.Connection) -> None:
     cal_cols = {r[1] for r in con.execute("PRAGMA table_info(calendar_events)")}
     if cal_cols and "is_all_day" not in cal_cols:
@@ -276,6 +307,31 @@ def _ensure_migrations(con: sqlite3.Connection) -> None:
         con.execute("""INSERT INTO task_events(task_id,status,due_at,evidence,changed_at)
                        SELECT task_id,status,due_at,evidence,updated_at FROM tasks""")
         set_state(con, "task_history_v1", "1")
+    ho_cols = {r[1] for r in con.execute("PRAGMA table_info(task_handoffs)")}
+    if ho_cols and "handoff_sig" not in ho_cols:
+        con.execute("ALTER TABLE task_handoffs ADD COLUMN handoff_sig TEXT NOT NULL DEFAULT ''")
+    if get_state(con, "handoffs_v2") != "1":
+        con.execute("DROP INDEX IF EXISTS one_task_handoff")
+        con.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS one_pending_handoff ON task_handoffs(task_id,target_agent) WHERE state='pending'"
+        )
+        con.execute("DROP TRIGGER IF EXISTS invalidate_handoffs")
+        con.execute(
+            """CREATE TRIGGER invalidate_handoffs AFTER UPDATE ON tasks
+               WHEN NEW.status IN ('done','cancelled')
+                 OR NEW.owner_agent != 'spider'
+                 OR NEW.priority NOT IN ('critical','high')
+                 OR OLD.due_at IS NOT NEW.due_at
+               BEGIN
+                   UPDATE task_handoffs SET state='obsolete' WHERE task_id=NEW.task_id AND state='pending';
+               END"""
+        )
+        for row in con.execute(
+            "SELECT h.id, h.task_id, t.due_at FROM task_handoffs h LEFT JOIN tasks t USING(task_id) WHERE h.handoff_sig=''"
+        ).fetchall():
+            sig = _handoff_signature(con, row["task_id"], row["due_at"])
+            con.execute("UPDATE task_handoffs SET handoff_sig=? WHERE id=?", (sig, row["id"]))
+        set_state(con, "handoffs_v2", "1")
 
 
 def connect(db_path: Path, readonly: bool = False) -> sqlite3.Connection:
@@ -387,6 +443,33 @@ def upsert_task(
             "SELECT * FROM tasks WHERE source=? AND source_ref=?",
             (source, norm_ref),
         ).fetchone()
+    if existing is None and (
+        owner_agent == "dijitaluni"
+        or (category in ("academic", "exam") and source in ("gmail", "dijitaluni"))
+    ):
+        if norm_ref is not None:
+            existing = con.execute(
+                """SELECT * FROM tasks
+                   WHERE status != 'cancelled'
+                     AND (owner_agent='dijitaluni' OR category IN ('academic', 'exam'))
+                     AND ((source IN ('gmail', 'dijitaluni') AND source_ref=?)
+                          OR evidence=?)
+                   ORDER BY CASE source WHEN 'dijitaluni' THEN 0 ELSE 1 END, updated_at DESC
+                   LIMIT 1""",
+                (norm_ref, f"gmail:{norm_ref}"),
+            ).fetchone()
+        if existing is None and clean_title and norm_due:
+            norm_title = " ".join(clean_title.casefold().split())
+            for cand in con.execute(
+                """SELECT * FROM tasks
+                   WHERE status != 'cancelled' AND due_at=?
+                     AND (owner_agent='dijitaluni' OR category IN ('academic', 'exam'))
+                   ORDER BY CASE source WHEN 'dijitaluni' THEN 0 ELSE 1 END, updated_at DESC""",
+                (norm_due,),
+            ).fetchall():
+                if " ".join((cand["title"] or "").casefold().split()) == norm_title:
+                    existing = cand
+                    break
 
     if existing:
         task_id = existing["task_id"]
@@ -402,12 +485,27 @@ def upsert_task(
             nxt = existing["next_remind_at"]
         if due_changed or reopen:
             con.execute("UPDATE tasks SET last_reminded_at=NULL, remind_count=0 WHERE task_id=?", (task_id,))
+        final_source = existing["source"]
+        final_ref = existing["source_ref"]
+        if source == "dijitaluni" and existing["source"] == "gmail":
+            cand_ref = norm_ref or existing["source_ref"]
+            clash = (
+                con.execute(
+                    "SELECT 1 FROM tasks WHERE source='dijitaluni' AND source_ref=? AND task_id!=?",
+                    (cand_ref, task_id),
+                ).fetchone()
+                if cand_ref is not None
+                else None
+            )
+            if not clash:
+                final_source, final_ref = "dijitaluni", cand_ref
+        final_owner = "dijitaluni" if final_source == "dijitaluni" else owner_agent
         con.execute(
-            """UPDATE tasks SET title=?, owner_agent=?, priority=?, category=?, status=?,
+            """UPDATE tasks SET title=?, source=?, source_ref=?, owner_agent=?, priority=?, category=?, status=?,
                due_at=?, next_remind_at=?, summary=?, evidence=?, updated_at=?
                WHERE task_id=?""",
             (
-                clean_title, owner_agent, priority, category, final_status,
+                clean_title, final_source, final_ref, final_owner, priority, category, final_status,
                 norm_due, nxt, clean_summary or existing["summary"],
                 clean_evidence or existing["evidence"], stamp, task_id,
             ),
@@ -918,38 +1016,82 @@ def dispatch_reminders(con, transport_factory, now_str=None):
     return {"status": "completed" if status == "completed" else "pending"}
 
 
+def _has_handoff_work(con: sqlite3.Connection, stamp: str) -> bool:
+    if con.execute(
+        "SELECT 1 FROM task_handoffs WHERE state='pending' AND retry_at<=? LIMIT 1",
+        (stamp,),
+    ).fetchone():
+        return True
+    ho_cols = {r[1] for r in con.execute("PRAGMA table_info(task_handoffs)")}
+    has_sig = "handoff_sig" in ho_cols
+    for task in con.execute(
+        """SELECT task_id, due_at FROM tasks
+           WHERE owner_agent='spider' AND source='gmail'
+             AND priority IN ('critical','high')
+             AND status NOT IN ('done','cancelled')"""
+    ).fetchall():
+        if has_sig:
+            sig = _handoff_signature(con, task["task_id"], task["due_at"])
+            exists = con.execute(
+                """SELECT 1 FROM task_handoffs
+                   WHERE task_id=? AND target_agent='Spider'
+                     AND state IN ('pending','completed','failed')
+                     AND (handoff_sig=? OR handoff_sig='') LIMIT 1""",
+                (task["task_id"], sig),
+            ).fetchone()
+        else:
+            exists = con.execute(
+                """SELECT 1 FROM task_handoffs
+                   WHERE task_id=? AND target_agent='Spider'
+                     AND state IN ('pending','completed','failed') LIMIT 1""",
+                (task["task_id"],),
+            ).fetchone()
+        if not exists:
+            return True
+    return False
+
+
 def dispatch_handoffs(con, transport_factory, now_str=None):
     """Event-driven handoff of urgent Gmail career tasks from Iron to Spider."""
     stamp = now_iso(now_str)
-    has_work = con.execute(
-        """SELECT EXISTS(SELECT 1 FROM task_handoffs WHERE state='pending' AND retry_at<=?)
-               OR EXISTS(SELECT 1 FROM tasks t
-                         WHERE t.owner_agent='spider' AND t.source='gmail'
-                           AND t.priority IN ('critical','high')
-                           AND t.status NOT IN ('done','cancelled')
-                           AND NOT EXISTS (SELECT 1 FROM task_handoffs h
-                                           WHERE h.task_id=t.task_id AND h.target_agent='Spider'))""",
-        (stamp,),
-    ).fetchone()[0]
-    if not has_work:
+    if not _has_handoff_work(con, stamp):
         return {"status": "idle"}
     with con:
         if not con.in_transaction:
             con.execute("BEGIN IMMEDIATE")
         con.execute("""UPDATE task_handoffs SET state='obsolete' WHERE state='pending'
             AND NOT EXISTS (SELECT 1 FROM tasks WHERE tasks.task_id=task_handoffs.task_id
+                            AND owner_agent='spider' AND source='gmail'
+                            AND priority IN ('critical','high')
                             AND status NOT IN ('done','cancelled'))""")
+        for pend in con.execute(
+            """SELECT h.id, h.task_id, h.handoff_sig, t.due_at
+               FROM task_handoffs h JOIN tasks t USING(task_id)
+               WHERE h.state='pending'"""
+        ).fetchall():
+            cur_sig = _handoff_signature(con, pend["task_id"], pend["due_at"])
+            if pend["handoff_sig"] and pend["handoff_sig"] != cur_sig:
+                con.execute("UPDATE task_handoffs SET state='obsolete' WHERE id=?", (pend["id"],))
         for task in con.execute(
-            """SELECT task_id FROM tasks t
+            """SELECT task_id, due_at FROM tasks t
                WHERE t.owner_agent='spider' AND t.source='gmail'
                  AND t.priority IN ('critical','high')
                  AND t.status NOT IN ('done','cancelled')"""
         ).fetchall():
-            hid = "handoff-" + hashlib.sha256(f"{task['task_id']}|Spider".encode()).hexdigest()
+            sig = _handoff_signature(con, task["task_id"], task["due_at"])
+            if con.execute(
+                """SELECT 1 FROM task_handoffs
+                   WHERE task_id=? AND target_agent='Spider'
+                     AND state IN ('pending','completed','failed')
+                     AND handoff_sig=? LIMIT 1""",
+                (task["task_id"], sig),
+            ).fetchone():
+                continue
+            hid = "handoff-" + hashlib.sha256(f"{task['task_id']}|Spider|{sig}".encode()).hexdigest()
             con.execute(
-                """INSERT OR IGNORE INTO task_handoffs(id,task_id,target_agent,retry_at)
-                   VALUES(?,?,'Spider',?)""",
-                (hid, task["task_id"], stamp),
+                """INSERT OR IGNORE INTO task_handoffs(id,task_id,target_agent,retry_at,handoff_sig)
+                   VALUES(?,?,'Spider',?,?)""",
+                (hid, task["task_id"], stamp, sig),
             )
         row = con.execute(
             """SELECT h.*, t.title, t.priority, t.due_at, t.summary
@@ -1019,6 +1161,69 @@ def record_observation(
     set_state(con, f"obs_{clean_source}_status", clean_status)
     set_state(con, f"obs_{clean_source}_detail", safe_detail)
     return {"source": clean_source, "status": clean_status, "observed_at": stamp, "detail": safe_detail}
+
+
+def record_run(
+    con: sqlite3.Connection,
+    *,
+    agent: str,
+    workflow: str,
+    status: str,
+    run_id: str | None = None,
+    items_checked: int = 0,
+    items_verified: int = 0,
+    items_pending: int = 0,
+    summary: str = "",
+    evidence_ref: str = "",
+    now_str: str | None = None,
+) -> dict:
+    if agent not in VALID_OWNERS:
+        raise ValueError(f"invalid agent: {agent}")
+    if status not in VALID_RUN_STATUSES:
+        raise ValueError(f"invalid run status: {status}")
+    clean_wf = re.sub(r"[^a-zA-Z0-9._:-]", "_", (workflow or "").strip())[:64]
+    if not clean_wf:
+        raise ValueError("missing workflow")
+    stamp = now_iso(now_str)
+    rid = (run_id or "").strip()[:64] or f"run-{uuid.uuid4().hex[:12]}"
+    finished = stamp if status in ("verified", "partial", "needs_user", "uncertain", "failed") else None
+    clean_sum = sanitize_text(summary, 280)
+    clean_ev = sanitize_text(evidence_ref, 180)
+    con.execute(
+        """INSERT INTO execution_runs (
+               run_id, agent, workflow, status, items_checked, items_verified, items_pending,
+               summary, evidence_ref, started_at, finished_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(run_id) DO UPDATE SET
+               status=excluded.status,
+               items_checked=excluded.items_checked,
+               items_verified=excluded.items_verified,
+               items_pending=excluded.items_pending,
+               summary=CASE WHEN excluded.summary!='' THEN excluded.summary ELSE execution_runs.summary END,
+               evidence_ref=CASE WHEN excluded.evidence_ref!='' THEN excluded.evidence_ref ELSE execution_runs.evidence_ref END,
+               finished_at=COALESCE(excluded.finished_at, execution_runs.finished_at),
+               updated_at=excluded.updated_at""",
+        (
+            rid, agent, clean_wf, status, max(0, int(items_checked)), max(0, int(items_verified)),
+            max(0, int(items_pending)), clean_sum, clean_ev, stamp, finished, stamp,
+        ),
+    )
+    return dict(con.execute("SELECT * FROM execution_runs WHERE run_id=?", (rid,)).fetchone())
+
+
+def list_runs(
+    con: sqlite3.Connection, *, agent: str | None = None, limit: int = 20
+) -> list[dict]:
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_runs'").fetchone():
+        return []
+    q = "SELECT * FROM execution_runs"
+    params: list[object] = []
+    if agent:
+        q += " WHERE agent=?"
+        params.append(agent)
+    q += " ORDER BY updated_at DESC LIMIT ?"
+    params.append(max(1, min(int(limit), 100)))
+    return [dict(r) for r in con.execute(q, params)]
 
 
 def shared_digest(shared_dir: Path | None = None, max_chars: int = 900, now_str: str | None = None) -> dict:
@@ -1142,18 +1347,42 @@ def fleet_report(
         with closing(sqlite3.connect(sp_path.as_uri() + "?mode=ro", uri=True)) as sp:
             total = sp.execute("SELECT count(*) FROM basvuru").fetchone()[0]
             by_status = dict(sp.execute("SELECT COALESCE(durum,'belirsiz'), count(*) FROM basvuru GROUP BY 1").fetchall())
-            missing_addr = sp.execute(
-                """SELECT COUNT(DISTINCT i.sirket) FROM basvuru b
-                   JOIN ilan i ON i.ilan_id=b.ilan_id AND i.platform=b.platform
-                   WHERE i.sirket IS NOT NULL AND i.sirket != ''
-                     AND (i.konum_acik IS NULL OR i.konum_acik='')
-                     AND i.sirket NOT IN (SELECT ad FROM firma WHERE adres_guven='yetersiz')"""
-            ).fetchone()[0]
+            sp_tables = {r[0] for r in sp.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            firma_cols = {r[1] for r in sp.execute("PRAGMA table_info(firma)")} if "firma" in sp_tables else set()
+            extra_where = ""
+            params: list[object] = []
+            if "adres" in firma_cols:
+                extra_where += " AND i.sirket NOT IN (SELECT ad FROM firma WHERE adres IS NOT NULL AND trim(adres) != '')"
+            if "adres_guven" in firma_cols:
+                extra_where += " AND i.sirket NOT IN (SELECT ad FROM firma WHERE adres_guven IN ('yetersiz', 'kapatildi'))"
+            if "adres_deneme" in sp_tables:
+                cutoff_ts = now_dt.timestamp() - 7 * 86400
+                extra_where += (
+                    " AND i.sirket NOT IN (SELECT ad FROM adres_deneme WHERE durum='kapatildi')"
+                    " AND i.sirket NOT IN (SELECT ad FROM adres_deneme WHERE durum='bulunamadi' AND son_deneme > ?)"
+                )
+                params.append(cutoff_ts)
+            row_addr = sp.execute(
+                f"""SELECT COUNT(DISTINCT i.sirket), COUNT(*) FROM ilan i
+                    JOIN (SELECT DISTINCT ilan_id, platform FROM basvuru) b
+                      ON b.ilan_id=i.ilan_id AND b.platform=i.platform
+                    WHERE i.sirket IS NOT NULL AND trim(i.sirket) != ''
+                      AND (i.konum_acik IS NULL OR trim(i.konum_acik) = '')
+                      {extra_where}""",
+                params,
+            ).fetchone()
+            pending_queue = (
+                sp.execute("SELECT count(*) FROM tarama_kuyrugu WHERE durum='bekliyor'").fetchone()[0]
+                if "tarama_kuyrugu" in sp_tables
+                else 0
+            )
             spider = {
                 "available": True,
                 "total_applications": total,
                 "by_status": by_status,
-                "missing_applied_addresses": missing_addr,
+                "missing_applied_addresses": int(row_addr[0]),
+                "missing_applied_applications": int(row_addr[1]),
+                "pending_queue": int(pending_queue),
             }
 
     health = sync_health(con, now_str=now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"))
@@ -1446,6 +1675,22 @@ def build_parser() -> argparse.ArgumentParser:
     ro.add_argument("--detail", default="")
     ro.add_argument("--now")
 
+    rr = sub.add_parser("record-run")
+    rr.add_argument("--agent", choices=VALID_OWNERS, required=True)
+    rr.add_argument("--workflow", required=True)
+    rr.add_argument("--status", choices=VALID_RUN_STATUSES, required=True)
+    rr.add_argument("--run-id")
+    rr.add_argument("--checked", type=int, default=0)
+    rr.add_argument("--verified", type=int, default=0)
+    rr.add_argument("--pending", type=int, default=0)
+    rr.add_argument("--summary", default="")
+    rr.add_argument("--evidence-ref", default="")
+    rr.add_argument("--now")
+
+    rl = sub.add_parser("run-list")
+    rl.add_argument("--agent", choices=VALID_OWNERS)
+    rl.add_argument("--limit", type=int, default=20)
+
     sd = sub.add_parser("shared-digest")
     sd.add_argument("--max-chars", type=int, default=900)
     sd.add_argument("--now")
@@ -1471,7 +1716,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     readonly = args.cmd in (
         "task-list", "calendar-conflicts", "brief", "sync-health",
-        "due-reminders", "career-stats", "shared-digest", "fleet-report",
+        "due-reminders", "career-stats", "shared-digest", "fleet-report", "run-list",
     )
     if args.cmd != "init" and not args.db.is_file():
         print(json.dumps({"error": "database missing; restore or initialize first"}))
@@ -1484,16 +1729,7 @@ def main(argv: list[str] | None = None) -> int:
                     bool(get_due_reminders(snapshot, stamp))
                     or bool(snapshot.execute("SELECT 1 FROM reminder_outbox WHERE state='pending' AND retry_at<=? LIMIT 1", (stamp,)).fetchone())
                 )
-                ho_work = args.cmd != "dispatch-reminders" and bool(snapshot.execute(
-                    """SELECT EXISTS(SELECT 1 FROM task_handoffs WHERE state='pending' AND retry_at<=?)
-                           OR EXISTS(SELECT 1 FROM tasks t
-                                     WHERE t.owner_agent='spider' AND t.source='gmail'
-                                       AND t.priority IN ('critical','high')
-                                       AND t.status NOT IN ('done','cancelled')
-                                       AND NOT EXISTS (SELECT 1 FROM task_handoffs h
-                                                       WHERE h.task_id=t.task_id AND h.target_agent='Spider'))""",
-                    (stamp,),
-                ).fetchone()[0])
+                ho_work = args.cmd != "dispatch-reminders" and _has_handoff_work(snapshot, stamp)
                 if not rem_work and not ho_work:
                     print('{"status":"idle"}')
                     return 0
@@ -1626,6 +1862,16 @@ def main(argv: list[str] | None = None) -> int:
             elif args.cmd == "record-observation":
                 with con:
                     out = record_observation(con, args.source, args.status, args.detail, args.now)
+            elif args.cmd == "record-run":
+                with con:
+                    out = record_run(
+                        con, agent=args.agent, workflow=args.workflow, status=args.status,
+                        run_id=args.run_id, items_checked=args.checked, items_verified=args.verified,
+                        items_pending=args.pending, summary=args.summary,
+                        evidence_ref=args.evidence_ref, now_str=args.now,
+                    )
+            elif args.cmd == "run-list":
+                out = list_runs(con, agent=args.agent, limit=args.limit)
             elif args.cmd == "shared-digest":
                 out = shared_digest(max_chars=args.max_chars, now_str=args.now)
             elif args.cmd == "fleet-report":

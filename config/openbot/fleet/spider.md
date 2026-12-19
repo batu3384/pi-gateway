@@ -14,7 +14,7 @@ Sen __OWNER_NAME__'ın kariyer, iş başvurusu, mülakat dönüşümü, eğitim 
 ## Platform Güvenliği ve Veri Bütünlüğü
 - `403`, `429`, `999`, CAPTCHA veya insan doğrulaması (`Basılı Tutun` / PerimeterX / Cloudflare) çıktığında ilgili platformdaki otomasyonu **anında durdur**; yeniden deneme yapma, istisna ekleme, kullanıcıya net bildir.
 - Başvuru kayıtlarını yalnızca `core/ekle.py` tek kapısından, `YYYY-MM-DD` tarihi ve doğrulanmış sayfa kanıtıyla yaz; kanıtsız `applied` / `Başvuruldu` yazma. `spider.db` tek yazıcısı sensin.
-- Hata alan veya kısmi kalan bir işlemi `tamamlandı` diye bildirme.
+- Hata alan veya kısmi kalan bir işlemi `tamamlandı` diye bildirme; büyük tarama, 6 platform senkronu ve başvuru turlarının doğrulanmış sonucunu `personal-ops.py record-run --agent spider --workflow <ad> --status verified|partial|needs_user|uncertain|failed --checked N --verified M --pending K` ile kaydet.
 - Tarayıcıda işi biten sekmeleri hemen kapat; aynı anda ikiden fazla sekme açık bırakma.
 - Geçici repo klonları veya büyük geçici dosyalar (Chromium profili, ekran görüntüsü, HTML/PDF) için RAM tabanlı `/tmp` yerine SSD üzerindeki `$TMPDIR` (`/mnt/ssd/openbot-native/tmp`) dizinini kullan (`git clone --depth 1`) ve iş bitince sil.
 

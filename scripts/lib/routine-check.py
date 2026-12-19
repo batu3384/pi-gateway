@@ -9,11 +9,16 @@ from __future__ import annotations
 
 import argparse
 from contextlib import closing
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import sqlite3
 import tempfile
+import time
+from zoneinfo import ZoneInfo
+
+TZ = ZoneInfo("Europe/Istanbul")
 
 
 def _connect_ro(path: Path) -> sqlite3.Connection:
@@ -40,18 +45,31 @@ def check_cipher_engagement(openbot_db: Path, max_unanswered: int = 2) -> dict:
                    WHERE thread_id = ? AND author = 'user' AND item_type IS NULL""",
                 (tid,),
             ).fetchone()["ts"]
+            cols = {r[1] for r in con.execute("PRAGMA table_info(projection_thread_messages)")}
+            tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            routine_filter = ""
+            if "turn_id" in cols and {"projection_routine_runs", "projection_deliveries"} <= tables:
+                has_runs = con.execute(
+                    "SELECT 1 FROM projection_routine_runs WHERE run_kind='scheduled' LIMIT 1"
+                ).fetchone()
+                if has_runs:
+                    routine_filter = (
+                        " AND turn_id IN (SELECT d.turn_id FROM projection_routine_runs rr"
+                        " JOIN projection_deliveries d USING(delivery_id)"
+                        " WHERE rr.run_kind='scheduled' AND d.turn_id IS NOT NULL)"
+                    )
             if last_human:
                 unanswered = con.execute(
-                    """SELECT count(*) AS n FROM projection_thread_messages
+                    f"""SELECT count(*) AS n FROM projection_thread_messages
                        WHERE thread_id = ? AND author = 'assistant'
-                         AND item_type = 'final_answer' AND created_at > ?""",
+                         AND item_type = 'final_answer' AND created_at > ?{routine_filter}""",
                     (tid, last_human),
                 ).fetchone()["n"]
             else:
                 unanswered = con.execute(
-                    """SELECT count(*) AS n FROM projection_thread_messages
+                    f"""SELECT count(*) AS n FROM projection_thread_messages
                        WHERE thread_id = ? AND author = 'assistant'
-                         AND item_type = 'final_answer'""",
+                         AND item_type = 'final_answer'{routine_filter}""",
                     (tid,),
                 ).fetchone()["n"]
     except sqlite3.Error as exc:
@@ -60,23 +78,68 @@ def check_cipher_engagement(openbot_db: Path, max_unanswered: int = 2) -> dict:
     return {"wakeAgent": wake, "unanswered": unanswered, "limit": max(1, max_unanswered)}
 
 
-def check_spider_addresses(spider_db: Path) -> dict:
-    """Wake Spider's address-enrichment routine only when applied companies lack verified addresses."""
+def check_spider_addresses(spider_db: Path, retry_days: int = 7, now_ts: float | None = None) -> dict:
+    """Wake Spider's address-enrichment routine only when actionable applied companies lack addresses."""
     if not spider_db.exists():
-        return {"wakeAgent": False, "reason": "db_missing", "pending": 0}
+        return {"wakeAgent": False, "reason": "db_missing", "pending": 0, "pending_applications": 0}
     try:
         with closing(_connect_ro(spider_db)) as con:
-            n = con.execute(
-                """SELECT COUNT(DISTINCT i.sirket) AS c
-                   FROM basvuru b
-                   JOIN ilan i ON i.ilan_id = b.ilan_id AND i.platform = b.platform
-                   WHERE i.sirket IS NOT NULL AND i.sirket != ''
-                     AND (i.konum_acik IS NULL OR i.konum_acik = '')
-                     AND i.sirket NOT IN (SELECT ad FROM firma WHERE adres_guven = 'yetersiz')"""
-            ).fetchone()["c"]
+            tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            firma_cols = {r[1] for r in con.execute("PRAGMA table_info(firma)")} if "firma" in tables else set()
+            extra = ""
+            params: list[object] = []
+            if "adres" in firma_cols:
+                extra += " AND i.sirket NOT IN (SELECT ad FROM firma WHERE adres IS NOT NULL AND trim(adres) != '')"
+            if "adres_guven" in firma_cols:
+                extra += " AND i.sirket NOT IN (SELECT ad FROM firma WHERE adres_guven IN ('yetersiz', 'kapatildi'))"
+            if "adres_deneme" in tables:
+                cutoff = (time.time() if now_ts is None else now_ts) - max(1, retry_days) * 86400
+                extra += (
+                    " AND i.sirket NOT IN (SELECT ad FROM adres_deneme WHERE durum = 'kapatildi')"
+                    " AND i.sirket NOT IN (SELECT ad FROM adres_deneme WHERE durum = 'bulunamadi' AND son_deneme > ?)"
+                )
+                params.append(cutoff)
+            row = con.execute(
+                f"""SELECT COUNT(DISTINCT i.sirket) AS c, COUNT(*) AS apps
+                   FROM ilan i
+                   JOIN (SELECT DISTINCT ilan_id, platform FROM basvuru) b
+                     ON b.ilan_id = i.ilan_id AND b.platform = i.platform
+                   WHERE i.sirket IS NOT NULL AND trim(i.sirket) != ''
+                     AND (i.konum_acik IS NULL OR trim(i.konum_acik) = '')
+                     {extra}""",
+                params,
+            ).fetchone()
+            n, apps = int(row["c"]), int(row["apps"])
     except sqlite3.Error as exc:
-        return {"wakeAgent": False, "reason": f"db_error:{type(exc).__name__}", "pending": 0}
-    return {"wakeAgent": n > 0, "pending": n}
+        return {"wakeAgent": False, "reason": f"db_error:{type(exc).__name__}", "pending": 0, "pending_applications": 0}
+    return {"wakeAgent": n > 0, "pending": n, "pending_applications": apps}
+
+
+def _host_mem_available_mib() -> int | None:
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def check_priority_window(
+    now: datetime | None = None,
+    min_avail_mib: int = 350,
+    mem_avail_mib: int | None = None,
+) -> dict:
+    """Defer low-priority (P3) background routines during P0 live-class window or severe RAM pressure."""
+    local = (now or datetime.now(timezone.utc)).astimezone(TZ)
+    mins = local.hour * 60 + local.minute
+    # Tuesday 13:35..17:15 Europe/Istanbul is protected for DijitalÜni live Statistics class (P0).
+    if local.weekday() == 1 and (13 * 60 + 35) <= mins <= (17 * 60 + 15):
+        return {"wakeAgent": False, "reason": "p0_live_class_window", "local_time": local.strftime("%H:%M")}
+    avail = _host_mem_available_mib() if mem_avail_mib is None else mem_avail_mib
+    if avail is not None and avail < max(64, min_avail_mib):
+        return {"wakeAgent": False, "reason": "host_memory_low", "mem_avail_mib": avail, "min_mib": min_avail_mib}
+    return {"wakeAgent": True, "reason": "ok", "mem_avail_mib": avail}
 
 
 def self_check() -> int:
@@ -128,20 +191,24 @@ def self_check() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Zero-LLM OpenBot routine check_script helpers")
-    ap.add_argument("check", choices=("cipher-engagement", "spider-addresses", "self-check"))
+    ap.add_argument("check", choices=("cipher-engagement", "spider-addresses", "priority-window", "self-check"))
     ap.add_argument("--openbot-db", type=Path,
                     default=Path(os.environ.get("OPENBOT_STATE_DIR", "/mnt/ssd/openbot-native/config/OpenBot")) / "openbot.db")
     ap.add_argument("--spider-db", type=Path,
                     default=Path(os.environ.get("OPENBOT_DATA_ROOT", "/mnt/ssd/openbot-native")) / "fleet/spider/basvurular/spider.db")
     ap.add_argument("--max-unanswered", type=int, default=2)
+    ap.add_argument("--retry-days", type=int, default=7)
+    ap.add_argument("--min-avail-mib", type=int, default=350)
     args = ap.parse_args(argv)
 
     if args.check == "self-check":
         return self_check()
     if args.check == "cipher-engagement":
         out = check_cipher_engagement(args.openbot_db, args.max_unanswered)
+    elif args.check == "priority-window":
+        out = check_priority_window(min_avail_mib=args.min_avail_mib)
     else:
-        out = check_spider_addresses(args.spider_db)
+        out = check_spider_addresses(args.spider_db, retry_days=args.retry_days)
     print(json.dumps(out, ensure_ascii=False))
     return 0
 

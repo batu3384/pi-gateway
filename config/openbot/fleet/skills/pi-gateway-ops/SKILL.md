@@ -37,6 +37,20 @@ pi-gateway-ops report network       # cihazlar, DNS kanıtı, kopmalar ve 7 gün
 pi-gateway-ops report modem         # son kayıttan donanım, WAN, Wi-Fi, LAN, DHCP özeti; yeni oturum açmaz
 pi-gateway-ops report dns           # son DNS kapsam kanıtı; yeni denetim başlatmaz
 pi-gateway-ops report logs          # son 24 saatten sınırlı hata örneklemi
+pi-gateway-ops report internet      # İnternet Kalite Merkezi: yerel DNS / modem / 2 dış hedef / DNS SLI / WAN trafik
+pi-gateway-ops report overview      # bütün sistem + tüm ajanlar tek ekran operasyon özeti
+pi-gateway-ops report fleet         # Ajan Sağlık Merkezi (7 ajan durumu, bekleyen iş, pano tazeliği, işlem kanıtı)
+pi-gateway-ops report routines      # aktif/pasif rutinler, max başlangıç gecikmesi, olay↔projeksiyon talimat sapması
+pi-gateway-ops report providers     # 7g ajan bazlı token/kullanım özeti ve 24s provider günlük hataları
+pi-gateway-ops report automation    # systemd zamanlayıcıları, başarısız birimler ve watchdog süresi
+pi-gateway-ops report resources     # host RAM/swap, OpenBot cgroup bellek/swap olayları ve en yüksek RSS süreçler
+pi-gateway-ops report services      # konteynerler, Tailscale, deprem kaynakları ve Yedek Pasaportu
+pi-gateway-ops report incidents     # son 7g başarısız rutinler, ölü mektup kuyruğu ve system_health olayları
+pi-gateway-ops report deliveries    # outbox, Personal Ops hatırlatma/aktarım ve OpenBot teslimat kuyrukları
+pi-gateway-ops report security      # sandbox, UFW, CrowdSec, Vaultwarden operasyon durumu (sır yok)
+pi-gateway-ops report spider        # Spider başvuru/platform/kuyruk ve gerçek adres adayı sağlığı
+pi-gateway-ops report dijitaluni    # DijitalÜni gözlem güncelliği, Salı başlatıcı↔takip bağlantısı ve takvim kaydı
+pi-gateway-ops report audit         # salt okunur mimari tutarlılık, şablon farkı ve SQLite bütünlük denetimi
 pi-gateway-ops modem status         # modeme canlı bağlanıp tam telemetriyi yeniler ve raporlar
 pi-gateway-ops modem clients        # canlı Wi-Fi (bant/RSSI/Mbps/trafik) + LAN port istemci listesi
 pi-gateway-ops modem ping 1.1.1.1   # modem üzerinden ICMP ping tanılama

@@ -175,6 +175,39 @@ def _items(*, unreadable: list[Path] | None = None) -> list[tuple[Path, dict[str
 _SEQ = 0
 
 
+def _append_system_health_log(key: str, text: str) -> None:
+    """Deterministically append a compact 1-line incident summary to shared/system_health.md."""
+    env_path = os.environ.get("NOTIFY_SYSTEM_HEALTH_MD", "").strip()
+    if env_path:
+        target = Path(env_path)
+    elif str(OUTBOX).startswith("/var/lib/pi-gateway"):
+        data_root = Path(os.environ.get("OPENBOT_DATA_ROOT", "/mnt/ssd/openbot-native"))
+        target = data_root / "OpenBot/Shared/system_health.md"
+    else:
+        return
+    try:
+        resolved = target.resolve(strict=True)
+        if not resolved.is_file():
+            return
+        lines = [ln.strip() for ln in sanitize(text).splitlines() if ln.strip()]
+        if not lines:
+            return
+        # Skip the "Heimdall · uyarı (otomatik bildirim)" banner line when a second headline line exists.
+        headline = lines[1] if len(lines) > 1 and lines[0].startswith("Heimdall ·") else lines[0]
+        detail = lines[2] if len(lines) > 2 and lines[0].startswith("Heimdall ·") else (lines[1] if len(lines) > 1 and not lines[0].startswith("Heimdall ·") else "")
+        summary = f"{headline} — {detail}" if detail else headline
+        summary = re.sub(r"\s+", " ", summary).strip()[:200]
+        safe_key = re.sub(r"[^A-Za-z0-9._:-]", "_", key or "alert")[:48]
+        stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime())
+        entry = f"- **{stamp}** `{safe_key}`: {summary}\n"
+        with open(OUTBOX / ".health-log.lock", "w", encoding="utf-8") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            with open(resolved, "a", encoding="utf-8") as fh:
+                fh.write(entry)
+    except OSError:
+        pass
+
+
 def enqueue(key: str, text: str) -> str:
     global _SEQ
     OUTBOX.mkdir(parents=True, exist_ok=True)
@@ -182,13 +215,15 @@ def enqueue(key: str, text: str) -> str:
     _SEQ += 1
     # Sortable ids keep queue order stable even for alerts queued within the same tick.
     item_id = f"{time.time_ns():020d}-{_SEQ:04d}-{uuid.uuid4().hex[:6]}"
+    clean = sanitize(text)
     _write_json(OUTBOX / f"{item_id}.json", {
-        "id": item_id, "key": key, "created": now, "text": sanitize(text),
+        "id": item_id, "key": key, "created": now, "text": clean,
         "state": "pending", "attempts": 0, "next_attempt": 0, "delivery_id": None, "sent_at": None,
     })
     stats = _load_stats()
     stats["enqueued"] += 1
     _save_stats(stats)
+    _append_system_health_log(key, clean)
     return item_id
 
 

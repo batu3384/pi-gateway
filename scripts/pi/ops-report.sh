@@ -24,7 +24,7 @@ log() { echo "[ops-report] $*"; }
 if [[ "$STDOUT_MODE" -eq 0 ]]; then
   notify_enabled || { log "OpenBot bildirimi kapalı"; exit 1; }
 fi
-[[ -n "$CMD" ]] || { log "Kullanim: $0 [--stdout] dns|ssd|backup|adguard|turns|network|modem|logs|internet|recover [onay]"; exit 1; }
+[[ -n "$CMD" ]] || { log "Kullanim: $0 [--stdout] dns|ssd|backup|adguard|turns|network|modem|logs|internet|overview|fleet|routines|providers|automation|resources|services|incidents|deliveries|security|spider|dijitaluni|audit|recover [onay]"; exit 1; }
 
 _send() {
   local text="$1"
@@ -406,9 +406,19 @@ print("\n".join(lines))
 PY
 }
 
+_cmd_fleet_ops() {
+  local sub="$1"
+  local py="${SCRIPT_DIR}/../lib/fleet_ops.py"
+  [[ -f "$py" ]] || py="${REMOTE_DIR}/scripts/lib/fleet_ops.py"
+  REMOTE_DIR="$REMOTE_DIR" python3 -B "$py" "$sub"
+}
+
 case "$CMD" in
   adguard|turns|network|modem|logs|internet)
     report="$("_cmd_$CMD")" || { log "Rapor alınamadı: $CMD"; exit 1; }
+    _send "$report" ;;
+  overview|fleet|routines|providers|automation|resources|services|incidents|deliveries|security|spider|dijitaluni|audit)
+    report="$(_cmd_fleet_ops "$CMD")" || { log "Rapor alınamadı: $CMD"; exit 1; }
     _send "$report" ;;
   dns) _send "$(_cmd_dns)" ;;
   ssd) _send "$(_cmd_ssd)" ;;

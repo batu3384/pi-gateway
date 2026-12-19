@@ -19,7 +19,10 @@ LIB = Path(os.environ.get("PI_GATEWAY_LIB_DIR", "/usr/local/lib/pi-gateway"))
 REMOTE_DIR = os.environ.get("REMOTE_DIR", "")
 LOCK = Path("/run/pi-gateway-ops/actions.lock")
 TOKEN = re.compile(r"^[A-Za-z0-9._:@-]{1,64}$")
-UNIT = re.compile(r"^(pi-gateway-[a-z0-9-]+|pi-ssd-[a-z0-9-]+|pi-data-[a-z0-9-]+|pi-fleet-watchdog|openbot)\.(service|timer)$")
+UNIT = re.compile(
+    r"^(pi-gateway-[a-z0-9-]+|pi-ssd-[a-z0-9-]+|pi-data-[a-z0-9-]+|"
+    r"pi-fleet-[a-z0-9-]+|pi-personal-[a-z0-9-]+|pi-cpufreq|openbot)\.(service|timer)$"
+)
 MAX_OUTPUT = 64 * 1024
 READ_TIMEOUT, ACTION_TIMEOUT = 90, 360
 
@@ -28,7 +31,11 @@ READ_SCRIPTS = {
     "snapshot": ["jarvis-snapshot.sh"],
     "brief": ["jarvis-health-brief.sh"],
 }
-REPORTS = {"dns", "ssd", "backup", "adguard", "turns", "network", "modem", "logs", "internet"}
+REPORTS = {
+    "dns", "ssd", "backup", "adguard", "turns", "network", "modem", "logs", "internet",
+    "overview", "fleet", "routines", "providers", "automation", "resources", "services",
+    "incidents", "deliveries", "security", "spider", "dijitaluni", "audit",
+}
 ACTION_SCRIPTS = {
     "recover-stack": ["recover-stack.sh"],
     "restart-monitoring": ["restart-monitoring-stack.sh"],
@@ -36,14 +43,16 @@ ACTION_SCRIPTS = {
 }
 HELP = """pi-gateway-ops commands:
   status | snapshot | brief          read-only status cards
-  report dns|ssd|backup|adguard|turns|network|modem|logs|internet read-only reports
+  report dns|ssd|backup|adguard|turns|network|modem|logs|internet
+  report overview|fleet|routines|providers|automation|resources|services
+  report incidents|deliveries|security|spider|dijitaluni|audit
   modem status | clients | ping <host>
   modem dhcp-reserve <mac> <ip> <name> | dhcp-unreserve <mac>
   modem guest-wifi on|off | reboot [confirm]
   network aliases | trust <mac> <name> | untrust <mac>
   ps                                 container states
   logs <container> [lines<=300]      container logs
-  journal <unit> [lines<=300]        pi-gateway/openbot unit journal
+  journal <unit> [lines<=300]        pi-gateway/fleet/openbot unit journal
   restart <container>                restart one stack container
   recover-stack | restart-monitoring | health-check
   recover [confirm]                  SSD recovery (two-step confirmation)

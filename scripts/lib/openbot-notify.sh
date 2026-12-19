@@ -54,6 +54,10 @@ openbot_notify_send() {
     plain="$text"
   fi
   printf '%s' "$plain" | python3 "$outbox" enqueue --key "${NOTIFY_KEY:-alert}" >/dev/null || return 1
+  # Watchdog and high-frequency batch callers enqueue non-blocking; outbox timer delivers.
+  if [[ "${OPENBOT_NOTIFY_ASYNC:-0}" == "1" ]]; then
+    return 0
+  fi
   # Both inventory streams share a 60s unit. Let the existing outbox timer batch them.
   case "${NOTIFY_KEY:-}" in
     network-intel-new|netalert-new-device) return 0 ;;

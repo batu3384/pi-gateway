@@ -94,6 +94,7 @@ SCRIPTS=(
   scripts/lib/openbot-metrics.py
   scripts/lib/personal-ops.py
   scripts/lib/routine-check.py
+  scripts/lib/fleet_ops.py
   scripts/pi/tune-hermes-memory.sh
   scripts/pi/apply-openbot-devin-stall.sh
   scripts/lib/reap-dead-docker-scopes.sh

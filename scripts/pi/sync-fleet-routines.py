@@ -362,11 +362,6 @@ def dirty(con: sqlite3.Connection, want: list[dict]) -> bool:
     if con.execute("""SELECT 1 FROM projection_agent_routines
                       GROUP BY agent_id,name HAVING sum(active)>1 LIMIT 1""").fetchone():
         return True
-    if con.execute("""SELECT 1 FROM projection_agent_routines r
-                      JOIN projection_agents a USING(agent_id)
-                      WHERE json_extract(a.agent_json,'$.name')='Falcon'
-                      AND r.name='Akşam gündem' AND r.active=1""").fetchone():
-        return True
     current = load_current(con)
     for item in want:
         if con.execute("SELECT count(*) FROM projection_agent_routines WHERE agent_id=? AND name=?",
@@ -444,13 +439,52 @@ def runtime_issues(con: sqlite3.Connection) -> dict:
     return issues
 
 
+def instruction_parity(con: sqlite3.Connection) -> dict:
+    """Compare active projection_agent_routines.instruction against latest orchestration_events."""
+    drifted: list[dict] = []
+    cols = {r[1] for r in con.execute("PRAGMA table_info(orchestration_events)")}
+    if "payload_json" not in cols:
+        return {"checked": 0, "drifted_count": 0, "drifted": []}
+    rows = con.execute(
+        """SELECT r.routine_id, r.name, r.instruction,
+                  json_extract(a.agent_json, '$.name') AS agent_name
+           FROM projection_agent_routines r
+           LEFT JOIN projection_agents a USING(agent_id)
+           WHERE r.active = 1"""
+    ).fetchall()
+    for rid, name, proj_instr, agent_name in rows:
+        ev_rows = con.execute(
+            """SELECT payload_json FROM orchestration_events
+               WHERE aggregate_id = ? AND event_type IN ('routine.created', 'routine.updated')
+               ORDER BY sequence""",
+            (rid,),
+        ).fetchall()
+        latest_ev_instr = None
+        for (blob,) in ev_rows:
+            try:
+                payload = json.loads(blob or "{}")
+            except ValueError:
+                continue
+            if "instruction" in payload:
+                latest_ev_instr = payload["instruction"]
+        if latest_ev_instr is not None and latest_ev_instr != proj_instr:
+            drifted.append({
+                "routine_id": rid,
+                "agent": agent_name or "unknown",
+                "name": name,
+                "event_len": len(latest_ev_instr),
+                "projection_len": len(proj_instr or ""),
+            })
+    return {"checked": len(rows), "drifted_count": len(drifted), "drifted": drifted}
+
+
 def main() -> None:
     mode = sys.argv[1] if len(sys.argv) > 1 else "--check"
     if mode == "--self-check":
         self_check()
         return
-    if mode not in ("--check", "--check-runtime", "--check-alert", "--apply-alert"):
-        raise SystemExit("Usage: sync-fleet-routines.py --check|--check-runtime|--check-alert|--apply-alert|--self-check")
+    if mode not in ("--check", "--check-runtime", "--check-parity", "--check-alert", "--apply-alert"):
+        raise SystemExit("Usage: sync-fleet-routines.py --check|--check-runtime|--check-parity|--check-alert|--apply-alert|--self-check")
     path = db_path()
     if not os.path.isfile(path):
         raise SystemExit(f"openbot db yok: {path}")
@@ -467,6 +501,10 @@ def main() -> None:
             issues = runtime_issues(con)
             print(json.dumps(issues))
             sys.exit(10 if any(issues.values()) else 0)
+        if mode == "--check-parity":
+            parity = instruction_parity(con)
+            print(json.dumps(parity, ensure_ascii=False))
+            sys.exit(10 if parity["drifted_count"] else 0)
         if mode == "--check":
             sys.exit(10 if dirty(con, desired(now, ids)) else 0)
         if os.environ.get("OPENBOT_FLEET_SYNC_APPLY") != "1":

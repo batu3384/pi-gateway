@@ -19,7 +19,12 @@ else
   OB_DB="/mnt/ssd/openbot-native/config/OpenBot/openbot.db"
 fi
 HB="/var/lib/pi-gateway/watchdog-heartbeat.txt"
+TIMING_JSON="/var/lib/pi-gateway/watchdog-timing.json"
 TEMP_MAX=75000
+WATCHDOG_START_MS="$(date +%s%3N 2>/dev/null || echo $(( $(date +%s) * 1000 )))"
+WATCHDOG_ALERTS=0
+# Never block 2-min watchdog checks on synchronous OpenBot LLM turn delivery (45s/alert).
+export OPENBOT_NOTIFY_ASYNC=1
 
 # shellcheck source=../lib/notify.sh
 source "${SCRIPT_DIR}/../lib/notify.sh"
@@ -29,6 +34,7 @@ check() {
   local key="watchdog-$1" title="$2" detail="${3:-}"
   if [[ -n "$detail" ]]; then
     notify_send_with_transition "$key" "fail" "$title" "• ${detail}" || true
+    WATCHDOG_ALERTS=$((WATCHDOG_ALERTS + 1))
     printf '%s fail %s\n' "$(date -Is)" "$key"
   else
     notify_send_with_transition "$key" "ok" "${title} — düzeldi" "" || true
@@ -227,5 +233,13 @@ python3 "${SCRIPT_DIR}/../lib/openbot-metrics.py" \
   --url-file "$(dirname "$OB_DB")/automation/url" \
   --out "${PI_GATEWAY_METRICS_DIR:-/var/lib/pi-gateway/metrics}/pi_gateway_openbot.prom" || observer="${observer:+$observer }metrics"
 check telemetry "OpenBot ölçümleri eksik" "$observer"
+_wd_end_ms="$(date +%s%3N 2>/dev/null || echo $(( $(date +%s) * 1000 )))"
+_wd_dur_ms=$(( _wd_end_ms - WATCHDOG_START_MS ))
+(( _wd_dur_ms < 0 )) && _wd_dur_ms=0
+printf '{"ts":"%s","duration_ms":%d,"alerts_triggered":%d}\n' "$(date -Is)" "$_wd_dur_ms" "$WATCHDOG_ALERTS" >"${TIMING_JSON}.tmp" 2>/dev/null \
+  && mv -f "${TIMING_JSON}.tmp" "$TIMING_JSON" 2>/dev/null || rm -f "${TIMING_JSON}.tmp" 2>/dev/null || true
+if (( WATCHDOG_ALERTS > 0 )) && [[ -f "${SCRIPT_DIR}/../lib/notify-outbox.py" ]]; then
+  timeout 15 python3 "${SCRIPT_DIR}/../lib/notify-outbox.py" flush >/dev/null 2>&1 || true
+fi
 [[ -z "$observer" ]] || exit 1
 exit 0
