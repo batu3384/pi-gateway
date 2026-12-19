@@ -243,6 +243,18 @@ if [[ -x "$_agh_export" ]]; then
     || echo "[export-state] WARN export-adguard-metrics failed" >&2
 fi
 
+_log_digest_py="${SCRIPT_DIR}/../lib/log_digest.py"
+[[ -f "$_log_digest_py" ]] || _log_digest_py="${REMOTE_DIR}/scripts/lib/log_digest.py"
+if [[ -f "$_log_digest_py" ]]; then
+  python3 "$_log_digest_py" collect >/dev/null 2>&1 || true
+fi
+
+_net_intel_py="${SCRIPT_DIR}/../lib/network_intel.py"
+[[ -f "$_net_intel_py" ]] || _net_intel_py="${REMOTE_DIR}/scripts/lib/network_intel.py"
+if [[ "${LAN_WATCH_ENABLED:-true}" == "true" && -f "$_net_intel_py" ]]; then
+  REMOTE_DIR="$REMOTE_DIR" python3 "$_net_intel_py" sync >/dev/null 2>&1 || true
+fi
+
 json_tmp="$(mktemp)"
 python3 - "$json_tmp" "$STATE_JSON" "$ts" "$degraded" "$ssd_ok" "$docker_ssd" "${root_pct:-}" "${ssd_pct:-}" \
   "$offsite_age" "$drill_age" "$offsite_copy_age" "$probe_json" "$COVERAGE_STATE_PATH" "$COVERAGE_MAX_AGE_SEC" \
@@ -377,6 +389,104 @@ try:
         data["ram_used_pct"] = int(round((total - avail) * 100.0 / total))
 except (OSError, ValueError):
     pass
+
+# Enrich state.json for the central Glance operations hub (zero PII: counts & status only).
+import sqlite3
+data.setdefault("net_intel_online", -1)
+data.setdefault("net_intel_unknown", -1)
+data.setdefault("net_intel_source_fresh", 0)
+try:
+    ni = json.loads(open("/var/lib/pi-gateway/network-intel-summary.json", encoding="utf-8").read())
+    data["net_intel_online"] = int(ni.get("online_total", -1))
+    data["net_intel_unknown"] = int(ni.get("unknown_online", -1))
+    data["net_intel_source_fresh"] = int(bool(ni.get("source_fresh", False)))
+except (OSError, ValueError, TypeError, json.JSONDecodeError):
+    pass
+
+data.setdefault("log_errors_24h", -1)
+data.setdefault("log_warnings_24h", -1)
+data.setdefault("failed_units_count", 0)
+data.setdefault("log_top_summary", "")
+try:
+    ld = json.loads(open("/var/lib/pi-gateway/log-digest.json", encoding="utf-8").read())
+    data["log_errors_24h"] = int(ld.get("errors_24h", 0))
+    data["log_warnings_24h"] = int(ld.get("warnings_24h", 0))
+    data["failed_units_count"] = int(ld.get("failed_units_count", 0))
+    tops = ld.get("top_signatures") or []
+    if tops:
+        data["log_top_summary"] = f"{tops[0].get('source','?')}: x{tops[0].get('count',1)}"
+except (OSError, ValueError, TypeError, json.JSONDecodeError):
+    pass
+
+data.setdefault("openbot_active", -1)
+data.setdefault("openbot_agents_mem_mib", -1)
+data.setdefault("openbot_agents_max_mib", -1)
+data.setdefault("openbot_agents_oom_kills", 0)
+if metrics_dir:
+    import os as _os
+    ob_prom = _os.path.join(metrics_dir, "pi_gateway_openbot.prom")
+    v, _ = _prom_val(ob_prom, "pi_openbot_active ")
+    if v is not None:
+        try: data["openbot_active"] = int(float(v))
+        except ValueError: pass
+    v, _ = _prom_val(ob_prom, 'pi_openbot_agents_memory_bytes{kind="current"} ')
+    if v is not None:
+        try: data["openbot_agents_mem_mib"] = int(float(v) // 1048576)
+        except ValueError: pass
+    v, _ = _prom_val(ob_prom, 'pi_openbot_agents_memory_bytes{kind="max"} ')
+    if v is not None:
+        try: data["openbot_agents_max_mib"] = int(float(v) // 1048576)
+        except ValueError: pass
+    v, _ = _prom_val(ob_prom, 'pi_openbot_agents_cgroup_events_total{event="oom_kill"} ')
+    if v is not None:
+        try: data["openbot_agents_oom_kills"] = int(float(v))
+        except ValueError: pass
+
+data.setdefault("po_open_tasks", -1)
+data.setdefault("po_pending_handoffs", -1)
+data.setdefault("po_dead_letters", 0)
+data.setdefault("po_gmail_ok", -1)
+po_path = "/mnt/ssd/openbot-native/OpenBot/Shared/Data/personal-ops.db"
+try:
+    import os as _os2
+    if _os2.path.isfile(po_path):
+        con = sqlite3.connect(f"file:{po_path}?mode=ro", uri=True, timeout=1.5)
+        try:
+            data["po_open_tasks"] = int(con.execute("SELECT count(*) FROM tasks WHERE status NOT IN ('done','cancelled')").fetchone()[0])
+            dl = int(con.execute("SELECT count(*) FROM reminder_outbox WHERE state IN ('failed','dead_letter')").fetchone()[0])
+            if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_handoffs'").fetchone():
+                data["po_pending_handoffs"] = int(con.execute("SELECT count(*) FROM task_handoffs WHERE state='pending'").fetchone()[0])
+                dl += int(con.execute("SELECT count(*) FROM task_handoffs WHERE state IN ('failed','dead_letter')").fetchone()[0])
+            data["po_dead_letters"] = dl
+            st_map = dict(con.execute("SELECT key, value FROM sync_state").fetchall())
+            data["po_gmail_ok"] = int(bool(st_map.get("gmail_last_ok_at")) and not bool(st_map.get("gmail_last_error")))
+        finally:
+            con.close()
+except (sqlite3.Error, OSError):
+    pass
+
+attention = []
+if data.get("storage_degraded") == 1 or data.get("ssd_mount_healthy") == 0:
+    attention.append("SSD depolama sağlıklı değil")
+if data.get("failed_units_count", 0) > 0:
+    attention.append(f"{data['failed_units_count']} başarısız systemd birimi var")
+if data.get("openbot_active") == 0:
+    attention.append("OpenBot servisi aktif değil")
+if data.get("openbot_agents_oom_kills", 0) > 0:
+    attention.append(f"OpenBot agents OOM kill: {data['openbot_agents_oom_kills']}")
+if data.get("net_intel_unknown", 0) > 0:
+    attention.append(f"Ağda {data['net_intel_unknown']} tanımlanmamış cihaz var")
+if data.get("po_dead_letters", 0) > 0:
+    attention.append(f"Personal Ops dead-letter: {data['po_dead_letters']}")
+if data.get("backup_restore_drill_failed") == 1:
+    attention.append("Son yedek geri yükleme tatbikatı başarısız")
+if data.get("offsite_backup_age_days", -1) > 7 or data.get("offsite_backup_age_days", -1) < 0:
+    attention.append("Mac offsite yedek güncel değil")
+if data.get("dns_coverage_status") in ("warn", "fail"):
+    attention.append(f"DNS kapsamı %{data.get('dns_coverage_percent', '?')}")
+data["attention_items"] = attention
+data["attention_count"] = len(attention)
+data["attention_summary"] = " | ".join(attention[:5]) if attention else "Sorun tespit edilmedi"
 
 with open(tmp, "w", encoding="utf-8") as f:
     json.dump(data, f, indent=2)

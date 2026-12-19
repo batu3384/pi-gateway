@@ -62,6 +62,21 @@ fi
 soft "Config izinleri" "$SCRIPT_DIR/fix-config-perms.sh"
 soft "SSD SMART timer" "$SCRIPT_DIR/setup-ssd-smart-timer.sh"
 
+if [[ "${ENABLE_GRAFANA:-false}" != "true" ]] && grep -qx grafana < <(docker ps -a --format '{{.Names}}' 2>/dev/null); then
+  docker stop grafana >/dev/null 2>&1 || true
+  docker rm grafana >/dev/null 2>&1 || true
+  log "Grafana container durduruldu/silindi (ENABLE_GRAFANA!=true; data/grafana korundu)"
+fi
+if [[ "${ENABLE_DOZZLE:-false}" != "true" ]]; then
+  for _dsvc in dozzle docker-socket-proxy; do
+    if grep -qx "$_dsvc" < <(docker ps -a --format '{{.Names}}' 2>/dev/null); then
+      docker stop "$_dsvc" >/dev/null 2>&1 || true
+      docker rm "$_dsvc" >/dev/null 2>&1 || true
+      log "${_dsvc} container durduruldu/silindi (ENABLE_DOZZLE!=true)"
+    fi
+  done
+  unset _dsvc
+fi
 if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
   # setup-tailscale-serve.sh icinde setup-caddy-lan-ip.sh ve caddy reload zaten calisir
   soft "Tailscale panel HTTPS" "$SCRIPT_DIR/setup-tailscale-serve.sh"

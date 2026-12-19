@@ -341,7 +341,7 @@ services:
     mem_limit: 256m
     cpus: "1.0"
     pids_limit: 128
-    profiles: ["monitoring"]
+    profiles: ["grafana"]
     depends_on:
       victoriametrics:
         condition: service_started

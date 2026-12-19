@@ -59,6 +59,8 @@ SCRIPTS=(
   scripts/lib/adguard-filters.py
   scripts/lib/unbound-dnssec.sh
   scripts/lib/gateway-probes.py
+  scripts/lib/network_intel.py
+  scripts/lib/log_digest.py
   scripts/lib/netalert-devices.py
   scripts/lib/netalert_inventory.py
   scripts/lib/notify.sh

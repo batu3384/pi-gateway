@@ -50,7 +50,7 @@ check throttle "Pi kısıtlamaya girdi" "$thr_detail"
 
 # Containers the health check does not cover (it owns unbound/adguard/caddy).
 containers=()
-[[ "${ENABLE_DOZZLE:-true}" == "true" ]] && containers+=(docker-socket-proxy)
+[[ "${ENABLE_DOZZLE:-false}" == "true" ]] && containers+=(docker-socket-proxy)
 # Degraded storage stops these on purpose; the SSD alert already explains it.
 if [[ ! -f /run/pi-gateway/storage-degraded ]]; then
   for c in "${containers[@]}"; do

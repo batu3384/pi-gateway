@@ -74,14 +74,13 @@ trap 'rm -rf -- "$RECOVERY_STAGE"' EXIT
 native="${OPENBOT_DATA_ROOT:-/mnt/ssd/openbot-native}"
 OPENBOT_BACKUP_DIR="${OPENBOT_STATE_DIR:-$native/config/OpenBot}"
 [[ -d "$OPENBOT_BACKUP_DIR" ]] || OPENBOT_BACKUP_DIR=/mnt/ssd/openbot/data/.config/OpenBot
-db_args=()
+db_args=(
+  --exclude data/netalertx/db/app.db
+  --exclude data/gatus/gatus.db
+  --exclude data/grafana/grafana.db
+)
 if systemctl is-enabled --quiet pi-personal-reminders.timer 2>/dev/null; then
   db_args+=(--require openbot-user/Shared/Data/personal-ops.db)
-fi
-[[ "${ENABLE_NETALERTX:-true}" != true ]] || db_args+=(--require data/netalertx/db/app.db)
-[[ "${ENABLE_GATUS:-true}" != true ]] || db_args+=(--require data/gatus/gatus.db)
-if [[ "${ENABLE_MONITORING:-true}" == true && -f "${DATA_ROOT}/grafana/grafana.db" ]]; then
-  db_args+=(--require data/grafana/grafana.db)
 fi
 [[ "${ENABLE_VAULTWARDEN:-false}" != true ]] || db_args+=(--require data/vaultwarden/db.sqlite3)
 if [[ "${OPENBOT_JARVIS_AUTOMATION:-false}" == true || -d "$OPENBOT_BACKUP_DIR" ]]; then
@@ -108,9 +107,44 @@ if ! timeout "${SQLITE_STAGE_TIMEOUT_SEC:-600}" python3 "$SCRIPT_DIR/../lib/reco
   --stage "$RECOVERY_STAGE" --openbot "$OPENBOT_BACKUP_DIR" "${db_args[@]}"; then
   # shellcheck source=../lib/notify.sh
   source "$SCRIPT_DIR/../lib/notify.sh"
-  notify_backup_fail "$(date -Iseconds)" "Application database staging failed" || true
+  notify_backup_fail "$(date -Iseconds)" "Critical application database staging failed" || true
   exit 1
 fi
+aux_failed=0
+aux_failed_list=()
+stage_aux_db() {
+  local rel="$1" required_flag="$2" src="${DATA_ROOT}/${1#data/}"
+  [[ -f "$src" || "$required_flag" == "true" ]] || return 0
+  if [[ ! -f "$src" ]]; then
+    log "WARN: auxiliary DB missing: $rel"
+    [[ "$required_flag" == "true" ]] && { aux_failed=1; aux_failed_list+=("$rel"); }
+    return 0
+  fi
+  if [[ -r "$src" ]]; then
+    if ! timeout "${SQLITE_BACKUP_TIMEOUT_SEC:-180}" python3 "$SCRIPT_DIR/../lib/recovery-sqlite.py" stage "$REMOTE_DIR" \
+      --stage "$RECOVERY_STAGE" --only "$rel" --require "$rel" --append-manifest; then
+      log "WARN: auxiliary DB stage failed: $rel (critical backup continues)"
+      [[ "$required_flag" == "true" ]] && { aux_failed=1; aux_failed_list+=("$rel"); }
+    fi
+    return 0
+  fi
+  # Grafana DB (472:472 0640) cannot be read directly as PI_USER; stage via sudo online backup without loosening permissions.
+  if [[ "${EUID}" -ne 0 ]] && sudo -n true 2>/dev/null; then
+    local _owner="${PI_USER:-$(id -un)}"
+    if timeout "${SQLITE_BACKUP_TIMEOUT_SEC:-180}" sudo -n python3 "$SCRIPT_DIR/../lib/recovery-sqlite.py" stage "$REMOTE_DIR" \
+      --stage "$RECOVERY_STAGE" --only "$rel" --require "$rel" --append-manifest; then
+      sudo -n chown -R "${_owner}:${_owner}" "${RECOVERY_STAGE}/data" 2>/dev/null || true
+      chmod -R u+rwX,go-rwx "${RECOVERY_STAGE}/data" 2>/dev/null || true
+      return 0
+    fi
+  fi
+  log "WARN: auxiliary DB unreadable/failed: $rel (critical backup continues)"
+  [[ "$required_flag" == "true" ]] && { aux_failed=1; aux_failed_list+=("$rel"); }
+  return 0
+}
+stage_aux_db "data/netalertx/db/app.db" "$([[ "${ENABLE_NETALERTX:-true}" == "true" ]] && echo true || echo false)"
+stage_aux_db "data/gatus/gatus.db" "$([[ "${ENABLE_GATUS:-true}" == "true" ]] && echo true || echo false)"
+stage_aux_db "data/grafana/grafana.db" "$([[ "${ENABLE_GRAFANA:-false}" == "true" ]] && echo true || echo false)"
 aliases="${ADGUARD_CLIENT_ALIASES_PATH:-/var/lib/pi-gateway/client-aliases.json}"
 if [[ -r "$aliases" ]]; then
   install -m 600 "$aliases" "$RECOVERY_STAGE/client-aliases.json"
@@ -265,15 +299,22 @@ run_restic snapshots --group-by "" --latest 1
 fix_repo_ownership
 # shellcheck source=../lib/notify.sh
 source "$SCRIPT_DIR/../lib/notify.sh"
-if [[ "${NOTIFY_BACKUP_OK:-false}" == "true" ]]; then
-  notify_backup_ok "$STAMP" || true
-else
-  # Clear any prior backup failure state silently so recovery is recorded
-  notify_state_clear "restic-fail" 2>/dev/null || true
+if [[ "$aux_failed" -eq 0 ]]; then
+  if [[ "${NOTIFY_BACKUP_OK:-false}" == "true" ]]; then
+    notify_backup_ok "$STAMP" || true
+  else
+    # Clear any prior backup failure state silently so recovery is recorded
+    notify_state_clear "restic-fail" 2>/dev/null || true
+  fi
 fi
 if [[ "${1:-}" != --no-retention && -x "$SCRIPT_DIR/restic-offsite-copy.sh" ]]; then
   if ! bash "$SCRIPT_DIR/restic-offsite-copy.sh"; then
     log "WARN: offsite copy basarisiz (local backup OK)"
   fi
+fi
+if [[ "$aux_failed" -ne 0 ]]; then
+  log "ERROR: critical backup OK, auxiliary DB staging failed: ${aux_failed_list[*]}"
+  notify_backup_fail "$STAMP" "Critical backup OK; auxiliary DB failed: ${aux_failed_list[*]}" || true
+  exit 1
 fi
 log "Tamamlandi"

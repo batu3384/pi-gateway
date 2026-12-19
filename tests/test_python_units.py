@@ -189,6 +189,10 @@ class BrokerTest(unittest.TestCase):
         self.assertFalse(is_action)
         self.assertEqual(argv[-2:], ["--stdout", "dns"])
         self.assertEqual(argv[:3], ["runuser", "-u", "pi"])
+        for rep in ("network", "logs"):
+            argv_r, is_act_r = broker.plan(["report", rep])
+            self.assertFalse(is_act_r)
+            self.assertEqual(argv_r[-2:], ["--stdout", rep])
 
     def test_actions_are_flagged(self) -> None:
         self.assertTrue(broker.plan(["recover-stack"])[1])
@@ -345,3 +349,11 @@ class SyncAdGuardClientsCleanupTest(unittest.TestCase):
         # Stale inventory must not delete suffix clones
         to_delete_stale, _, _ = mod.plan_sync(existing, desired, fresh=False)
         self.assertEqual(to_delete_stale, [])
+
+
+class NetworkIntelAndLogDigestTest(unittest.TestCase):
+    def test_network_intel_self_check_and_log_digest_self_check(self) -> None:
+        ni = load("network_intel_test", "network_intel.py")
+        ld = load("log_digest_test", "log_digest.py")
+        ni._self_check()
+        ld._self_check()

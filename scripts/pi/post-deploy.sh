@@ -57,7 +57,7 @@ for key in AGH_ADMIN_PASSWORD DOZZLE_ADMIN_PASSWORD RESTIC_PASSWORD; do
   val="${!key:-}"
   case "$val" in
     ""|CHANGE_ME*|Degistir*)
-      if [[ "$key" == "DOZZLE_ADMIN_PASSWORD" && "${ENABLE_DOZZLE:-true}" != "true" ]]; then
+      if [[ "$key" == "DOZZLE_ADMIN_PASSWORD" && "${ENABLE_DOZZLE:-false}" != "true" ]]; then
         continue
       fi
       if [[ "$key" == "RESTIC_PASSWORD" && "${ENABLE_RESTIC:-true}" != "true" ]]; then
@@ -136,9 +136,24 @@ elif [[ "${SYNC_SERVICE_PASSWORDS:-false}" == "true" ]]; then
   run_step_optional "Servis sifreleri" "$SCRIPT_DIR/sync-service-passwords.sh"
 fi
 if [[ "$DEPLOY_DEGRADED" -eq 0 ]]; then
-if [[ "${ENABLE_MONITORING:-true}" == "true" ]]; then
+if [[ "${ENABLE_MONITORING:-true}" == "true" || "${ENABLE_GRAFANA:-false}" == "true" ]]; then
   run_step_critical "Monitoring data dirs" "$SCRIPT_DIR/ensure-monitoring-data.sh"
   run_step_soft "Monitoring stack restart" "$SCRIPT_DIR/restart-monitoring-stack.sh"
+fi
+if [[ "${ENABLE_GRAFANA:-false}" != "true" ]] && grep -qx grafana < <(docker ps -a --format '{{.Names}}' 2>/dev/null); then
+  docker stop grafana >/dev/null 2>&1 || true
+  docker rm grafana >/dev/null 2>&1 || true
+  log "Grafana container durduruldu/silindi (ENABLE_GRAFANA!=true; data/grafana korundu)"
+fi
+if [[ "${ENABLE_DOZZLE:-false}" != "true" ]]; then
+  for _dsvc in dozzle docker-socket-proxy; do
+    if grep -qx "$_dsvc" < <(docker ps -a --format '{{.Names}}' 2>/dev/null); then
+      docker stop "$_dsvc" >/dev/null 2>&1 || true
+      docker rm "$_dsvc" >/dev/null 2>&1 || true
+      log "${_dsvc} container durduruldu/silindi (ENABLE_DOZZLE!=true)"
+    fi
+  done
+  unset _dsvc
 fi
 if [[ "${ENABLE_RESTIC:-true}" == "true" ]]; then
   restic_has_snapshot() {
@@ -163,7 +178,7 @@ if [[ "${ENABLE_RESTIC:-true}" == "true" ]]; then
     run_step_soft "Restic yedek (ilk snapshot)" "$SCRIPT_DIR/restic-backup.sh"
   fi
 fi
-if [[ "${ENABLE_DOZZLE:-true}" == "true" && "${UNIFIED_LOGIN:-true}" != "true" && "${SYNC_SERVICE_PASSWORDS:-false}" != "true" ]]; then
+if [[ "${ENABLE_DOZZLE:-false}" == "true" && "${UNIFIED_LOGIN:-true}" != "true" && "${SYNC_SERVICE_PASSWORDS:-false}" != "true" ]]; then
   run_step_critical "Dozzle auth" "$SCRIPT_DIR/setup-dozzle.sh"
 fi
 if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then

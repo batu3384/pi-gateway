@@ -45,11 +45,11 @@ def active_panels() -> list[tuple[str, str, str, str, int]]:
     items.append(("dns", "🛡️ DNS (AdGuard)", "dns", "/p/dns/", _port("ADGUARD_WEB_PORT", 8080)))
     if env_bool("ENABLE_GATUS", True):
         items.append(("status", "📡 Durum (Gatus)", "status", "/p/status/", _port("GATUS_PORT", 3001)))
-    if env_bool("ENABLE_MONITORING", True):
+    if env_bool("ENABLE_GRAFANA", False):
         items.append(("grafana", "📊 Grafikler", "grafana", "/p/grafana/", _port("GRAFANA_PORT", 3030)))
     if env_bool("ENABLE_NETALERTX", True):
         items.append(("devices", "🌐 Ağ Cihazları", "devices", "/p/devices/", _port("NETALERTX_PORT", 20211)))
-    if env_bool("ENABLE_DOZZLE", True):
+    if env_bool("ENABLE_DOZZLE", False):
         items.append(("logs", "📜 Kayıtlar", "logs", "/p/logs/", _port("DOZZLE_PORT", 9999)))
     return items
 

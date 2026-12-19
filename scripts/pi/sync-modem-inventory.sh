@@ -64,3 +64,31 @@ if [[ -f "${SCRIPT_DIR}/../lib/sync-adguard-clients.py" ]]; then
     MODEM_INVENTORY_PATH="$MODEM_INVENTORY_PATH" \
     python3 "${SCRIPT_DIR}/../lib/sync-adguard-clients.py" || true
 fi
+
+if [[ "${LAN_WATCH_ENABLED:-true}" == "true" && -f "${SCRIPT_DIR}/../lib/network_intel.py" ]]; then
+  _ni_out="$(REMOTE_DIR="$REMOTE_DIR" MODEM_INVENTORY_PATH="$MODEM_INVENTORY_PATH" \
+    python3 "${SCRIPT_DIR}/../lib/network_intel.py" sync --notify 2>/dev/null || true)"
+  if [[ -n "$_ni_out" && -f "${SCRIPT_DIR}/../lib/notify.sh" ]]; then
+    # shellcheck source=../lib/notify.sh
+    source "${SCRIPT_DIR}/../lib/notify.sh"
+    if notify_enabled; then
+      _ni_msg="$(NI_JSON="$_ni_out" python3 - <<'PY'
+import json, os
+data = json.loads(os.environ["NI_JSON"])
+alerts = data.get("alerts") or []
+if not alerts:
+    raise SystemExit(0)
+lines = [f"Ağda {len(alerts)} kalıcı tanımlanmamış cihaz görüldü:"]
+for a in alerts[:5]:
+    tag = "özel MAC" if a.get("privacy_mac") else "MAC"
+    lines.append(f"• IP: {a.get('ip','?')} · {tag}: {a.get('mac','?')} ({a.get('seen_count',1)} ölçüm)")
+print("\n".join(lines))
+PY
+)"
+      if [[ -n "$_ni_msg" ]]; then
+        notify_message "🔍 Ağ Zekâsı: Yeni Cihaz" "$(notify_escape_html "$_ni_msg")" "network-intel-new" "HTML" || true
+      fi
+    fi
+  fi
+  unset _ni_out _ni_msg
+fi

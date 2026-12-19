@@ -111,6 +111,54 @@ class TestVaultwardenContracts(unittest.TestCase):
                 capture_output=True,
             )
 
+    def test_recovery_sqlite_exclude_only_and_append_manifest(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            vw = root / "data/vaultwarden/db.sqlite3"
+            vw.parent.mkdir(parents=True)
+            con = sqlite3.connect(vw)
+            con.execute("CREATE TABLE users (uuid TEXT PRIMARY KEY)")
+            con.execute("CREATE TABLE ciphers (uuid TEXT PRIMARY KEY)")
+            con.commit()
+            con.close()
+
+            graf = root / "data/grafana/grafana.db"
+            graf.parent.mkdir(parents=True)
+            con = sqlite3.connect(graf)
+            con.execute("CREATE TABLE user (id INTEGER PRIMARY KEY)")
+            con.execute("CREATE TABLE dashboard (id INTEGER PRIMARY KEY)")
+            con.commit()
+            con.close()
+
+            stage = root / "stage"
+            helper = [sys.executable, str(ROOT / "scripts/lib/recovery-sqlite.py")]
+            subprocess.run(
+                helper
+                + [
+                    "stage", str(root), "--stage", str(stage),
+                    "--exclude", "data/grafana/grafana.db",
+                    "--require", "data/vaultwarden/db.sqlite3",
+                ],
+                check=True,
+                capture_output=True,
+            )
+            manifest = (stage / "sqlite-manifest.txt").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(manifest, ["data/vaultwarden/db.sqlite3"])
+
+            subprocess.run(
+                helper
+                + [
+                    "stage", str(root), "--stage", str(stage),
+                    "--only", "data/grafana/grafana.db",
+                    "--require", "data/grafana/grafana.db",
+                    "--append-manifest",
+                ],
+                check=True,
+                capture_output=True,
+            )
+            manifest = (stage / "sqlite-manifest.txt").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(manifest, ["data/vaultwarden/db.sqlite3", "data/grafana/grafana.db"])
+
 
 class TestPasswordCsvMerger(unittest.TestCase):
     def test_merge_dedup_conflict_and_permissions(self):

@@ -94,7 +94,7 @@ fi
 compose_config() {
   local yml="$PROJECT_DIR/compose/docker-compose.yml"
   local envf="$PROJECT_DIR/.env"
-  local -a prof=(--profile caddy --profile gatus --profile dozzle --profile netalert --profile crowdsec --profile monitoring)
+  local -a prof=(--profile caddy --profile gatus --profile dozzle --profile netalert --profile crowdsec --profile monitoring --profile grafana)
   if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
     docker compose -f "$yml" --env-file "$envf" "${prof[@]}" config -q
     log "docker-compose validation: OK"

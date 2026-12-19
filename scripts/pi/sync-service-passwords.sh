@@ -28,8 +28,10 @@ run() {
 [[ -f "$REMOTE_DIR/.env" ]] || { log "HATA: .env yok"; exit 1; }
 [[ -n "${AGH_ADMIN_PASSWORD:-}" ]] || { log "HATA: AGH_ADMIN_PASSWORD bos"; exit 1; }
 
-run "Dozzle" "$SCRIPT_DIR/setup-dozzle.sh"
-if [[ -x "$SCRIPT_DIR/setup-netalertx.sh" ]]; then
+if [[ "${ENABLE_DOZZLE:-false}" == "true" ]]; then
+  run "Dozzle" "$SCRIPT_DIR/setup-dozzle.sh"
+fi
+if [[ "${ENABLE_NETALERTX:-true}" == "true" && -x "$SCRIPT_DIR/setup-netalertx.sh" ]]; then
   run "NetAlertX" "$SCRIPT_DIR/setup-netalertx.sh"
 fi
 # Grafana compose env = AGH; reset live admin if container up

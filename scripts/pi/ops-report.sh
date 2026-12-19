@@ -24,7 +24,7 @@ log() { echo "[ops-report] $*"; }
 if [[ "$STDOUT_MODE" -eq 0 ]]; then
   notify_enabled || { log "OpenBot bildirimi kapalı"; exit 1; }
 fi
-[[ -n "$CMD" ]] || { log "Kullanim: $0 [--stdout] dns|ssd|backup|adguard|turns|recover [onay]"; exit 1; }
+[[ -n "$CMD" ]] || { log "Kullanim: $0 [--stdout] dns|ssd|backup|adguard|turns|network|logs|recover [onay]"; exit 1; }
 
 _send() {
   local text="$1"
@@ -303,8 +303,20 @@ Kurtarma şu an çalışıyor."
   return 1
 }
 
+_cmd_network() {
+  local py="${SCRIPT_DIR}/../lib/network_intel.py"
+  [[ -f "$py" ]] || py="${REMOTE_DIR}/scripts/lib/network_intel.py"
+  python3 "$py" report
+}
+
+_cmd_logs() {
+  local py="${SCRIPT_DIR}/../lib/log_digest.py"
+  [[ -f "$py" ]] || py="${REMOTE_DIR}/scripts/lib/log_digest.py"
+  python3 "$py" report
+}
+
 case "$CMD" in
-  adguard|turns)
+  adguard|turns|network|logs)
     report="$("_cmd_$CMD")" || { log "Rapor alınamadı: $CMD"; exit 1; }
     _send "$report" ;;
   dns) _send "$(_cmd_dns)" ;;

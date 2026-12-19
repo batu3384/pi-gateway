@@ -222,6 +222,7 @@ updates = {
     "ADGUARDIMP_FAKE_MAC": "False",
     "UI_MY_DEVICES": "['online','down']",
     "CLEAR_NEW_FLAG": "168",
+    "DEEP_SLEEP": ("True" if os.environ.get("NETALERTX_DEEP_SLEEP", "true").strip().lower() in ("1", "true", "yes") else "False"),
     "DBCLNP_CMD": "'python3 /opt/pi-gateway/db-cleanup.py'",
     "NTFPRCS_INCLUDED_SECTIONS": included_sections,
     "TELEGRAM_RUN": telegram_run,

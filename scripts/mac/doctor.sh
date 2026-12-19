@@ -73,9 +73,9 @@ if [[ -f "$PROJECT_DIR/.env" ]]; then
     fi
   }
 
-  check_pw "DOZZLE_ADMIN_PASSWORD" "${DOZZLE_ADMIN_PASSWORD:-}" "${ENABLE_DOZZLE:-true}"
+  check_pw "DOZZLE_ADMIN_PASSWORD" "${DOZZLE_ADMIN_PASSWORD:-}" "${ENABLE_DOZZLE:-false}"
   check_pw "RESTIC_PASSWORD" "${RESTIC_PASSWORD:-}" "${ENABLE_RESTIC:-true}"
-  check_pw "GRAFANA_ADMIN_PASSWORD" "${GRAFANA_ADMIN_PASSWORD:-}" "${ENABLE_MONITORING:-true}"
+  check_pw "GRAFANA_ADMIN_PASSWORD" "${GRAFANA_ADMIN_PASSWORD:-}" "${ENABLE_GRAFANA:-false}"
 
   if [[ -z "${PI_STATIC_IP:-}" ]]; then
     warn "PI_STATIC_IP empty — run make discover when Pi is online"

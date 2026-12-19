@@ -18,7 +18,18 @@ REPEAT_SEC="${CONTAINER_RESTART_REPEAT_SEC:-21600}"
 WINDOW_SEC="${CONTAINER_RESTART_WINDOW_SEC:-900}"
 STABLE_SEC="${CONTAINER_RESTART_STABLE_SEC:-600}"
 STATE="${CONTAINER_WATCH_STATE_PATH:-/var/lib/pi-gateway/container-watch-state.json}"
-WATCH="${CONTAINER_WATCH_LIST:-docker-socket-proxy victoriametrics grafana adguard unbound caddy glance gatus dozzle crowdsec netalertx node-exporter}"
+if [[ -n "${CONTAINER_WATCH_LIST:-}" ]]; then
+  WATCH="${CONTAINER_WATCH_LIST}"
+else
+  _watch_list=(victoriametrics adguard unbound caddy glance gatus node-exporter)
+  [[ "${ENABLE_GATUS:-true}" == "true" ]] || _watch_list=(victoriametrics adguard unbound caddy glance node-exporter)
+  [[ "${ENABLE_GRAFANA:-false}" == "true" ]] && _watch_list+=(grafana)
+  [[ "${ENABLE_DOZZLE:-false}" == "true" ]] && _watch_list+=(dozzle docker-socket-proxy)
+  [[ "${ENABLE_CROWDSEC:-true}" == "true" ]] && _watch_list+=(crowdsec)
+  [[ "${ENABLE_NETALERTX:-true}" == "true" ]] && _watch_list+=(netalertx)
+  WATCH="${_watch_list[*]}"
+  unset _watch_list
+fi
 
 log() { echo "[container-watch] $*"; }
 

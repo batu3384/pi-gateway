@@ -159,6 +159,42 @@ export LAN_DOMAIN ADGUARD_WEB_PORT NETALERTX_PORT PANEL_PROTOCOL
 envsubst '${LAN_DOMAIN} ${ADGUARD_WEB_PORT} ${NETALERTX_PORT} ${PANEL_PROTOCOL}' \
   < "$PROJECT_DIR/config/glance/glance.yml.template" \
   > "$PROJECT_DIR/config/glance/glance.yml"
+ENABLE_GATUS="${ENABLE_GATUS:-true}" \
+ENABLE_DOZZLE="${ENABLE_DOZZLE:-false}" \
+ENABLE_GRAFANA="${ENABLE_GRAFANA:-false}" \
+ENABLE_NETALERTX="${ENABLE_NETALERTX:-true}" \
+python3 - "$PROJECT_DIR/config/glance/glance.yml" <<'PY'
+import os, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+disabled = []
+if os.environ.get("ENABLE_GATUS", "true").lower() != "true":
+    disabled.extend(["Gatus", "/p/status/"])
+if os.environ.get("ENABLE_DOZZLE", "false").lower() != "true":
+    disabled.extend(["Dozzle", "/p/logs/"])
+if os.environ.get("ENABLE_GRAFANA", "false").lower() != "true":
+    disabled.extend(["Grafana", "/p/grafana/"])
+if os.environ.get("ENABLE_NETALERTX", "true").lower() != "true":
+    disabled.extend(["NetAlertX", "Ağ Cihazları", "/p/devices/"])
+if disabled:
+    out, skip_indent = [], None
+    for line in lines:
+        stripped = line.lstrip()
+        indent = len(line) - len(stripped)
+        if skip_indent is not None:
+            if stripped and indent <= skip_indent and not stripped.startswith("- "):
+                skip_indent = None
+            elif stripped.startswith("- ") and indent <= skip_indent:
+                skip_indent = None
+            else:
+                continue
+        if stripped.startswith("- title:") and any(d in stripped for d in disabled):
+            skip_indent = indent
+            continue
+        out.append(line)
+    path.write_text("".join(out), encoding="utf-8")
+PY
 
 # Gatus status and SLO panel. Push tokens come from .env (make secrets); render never writes .env.
 if [[ "${ENABLE_GATUS:-true}" == "true" ]]; then
@@ -173,6 +209,35 @@ if [[ "${ENABLE_GATUS:-true}" == "true" ]]; then
   envsubst '${LAN_DOMAIN} ${PI_STATIC_IP} ${ADGUARD_WEB_PORT} ${NETALERTX_PORT} ${GATUS_PUSH_TOKEN_STORAGE} ${GATUS_PUSH_TOKEN_OFFSITE} ${GATUS_PUSH_TOKEN_DRILL}' \
     < "$PROJECT_DIR/config/gatus/config.yaml.template" \
     > "$PROJECT_DIR/config/gatus/config.yaml"
+  ENABLE_DOZZLE="${ENABLE_DOZZLE:-false}" \
+  ENABLE_GRAFANA="${ENABLE_GRAFANA:-false}" \
+  ENABLE_NETALERTX="${ENABLE_NETALERTX:-true}" \
+  ENABLE_MONITORING="${ENABLE_MONITORING:-true}" \
+  python3 - "$PROJECT_DIR/config/gatus/config.yaml" <<'PY'
+import os, re, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+disabled = set()
+if os.environ.get("ENABLE_DOZZLE", "false").lower() != "true":
+    disabled.add("Dozzle")
+if os.environ.get("ENABLE_GRAFANA", "false").lower() != "true":
+    disabled.add("Grafana")
+if os.environ.get("ENABLE_NETALERTX", "true").lower() != "true":
+    disabled.add("NetAlertX")
+if os.environ.get("ENABLE_MONITORING", "true").lower() != "true":
+    disabled.update({"VictoriaMetrics", "node-exporter"})
+if disabled:
+    lines = text.splitlines(keepends=True)
+    out, skip = [], False
+    for line in lines:
+        m = re.match(r"^  - name:\s*(.+?)\s*$", line)
+        if m:
+            skip = m.group(1) in disabled
+        if not skip:
+            out.append(line)
+    path.write_text("".join(out), encoding="utf-8")
+PY
   chmod 600 "$PROJECT_DIR/config/gatus/config.yaml" 2>/dev/null || true
   log "Rendered Gatus config (ENABLE_GATUS=true)"
 fi

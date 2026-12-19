@@ -143,7 +143,7 @@ finish_ok() {
     fi
   fi
   if [[ "${COMPOSE_RECOVER_MODE:-}" != "core-dns" ]] \
-    && [[ "${ENABLE_DOZZLE:-true}" == "true" ]] \
+    && [[ "${ENABLE_DOZZLE:-false}" == "true" ]] \
     && [[ ! -f "${REMOTE_DIR}/data/dozzle/users.yml" ]]; then
     echo "[recover-compose] dozzle users.yml eksik — setup-dozzle" >&2
     bash "$SCRIPT_DIR/setup-dozzle.sh" || true

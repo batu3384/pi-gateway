@@ -140,7 +140,7 @@ run_check "dns-rewrite-logs" bash -c \
   "dig +time=3 +tries=1 @${PI_STATIC_IP} logs.${LAN_DOMAIN} A +short | grep -qx '${PI_STATIC_IP}'"
 run_check "dns-rewrite-devices" bash -c \
   "dig +time=3 +tries=1 @${PI_STATIC_IP} devices.${LAN_DOMAIN} A +short | grep -qx '${PI_STATIC_IP}'"
-if [[ "${ENABLE_MONITORING:-true}" == "true" ]]; then
+if [[ "${ENABLE_GRAFANA:-false}" == "true" ]]; then
   run_check "dns-rewrite-grafana" bash -c \
     "dig +time=3 +tries=1 @${PI_STATIC_IP} grafana.${LAN_DOMAIN} A +short | grep -qx '${PI_STATIC_IP}'"
 fi
@@ -161,9 +161,11 @@ if [[ "${ENABLE_CADDY:-true}" == "true" ]]; then
     *)
       run_caddy_auth_checks "gateway"
       run_caddy_auth_checks "status"
-      run_caddy_auth_checks "logs"
+      if [[ "${ENABLE_DOZZLE:-false}" == "true" ]]; then
+        run_caddy_auth_checks "logs"
+      fi
       run_caddy_auth_checks "dns"
-      if [[ "${ENABLE_MONITORING:-true}" == "true" ]]; then
+      if [[ "${ENABLE_GRAFANA:-false}" == "true" ]]; then
         run_caddy_auth_checks "grafana"
       fi
       if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
@@ -217,7 +219,7 @@ _tailscale_serve_ok() {
     [[ "$code" =~ ^[23][0-9][0-9]$ || "$code" == "401" ]] || return 1
   fi
 }
-if [[ "${ENABLE_DOZZLE:-true}" == "true" ]]; then
+if [[ "${ENABLE_DOZZLE:-false}" == "true" ]]; then
   run_check "dozzle" _dozzle_ok
 fi
 if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
@@ -257,10 +259,12 @@ if [[ "$DEGRADED" -eq 0 ]]; then
 fi
 if [[ "${ENABLE_MONITORING:-true}" == "true" ]]; then
   run_check "victoriametrics-container" bash -c 'docker ps --format "{{.Names}}" | grep -qx victoriametrics'
-  run_check "grafana-container" bash -c 'docker ps --format "{{.Names}}" | grep -qx grafana'
   run_check "node-exporter-container" bash -c 'docker ps --format "{{.Names}}" | grep -qx node-exporter'
   run_check "victoriametrics-ready" bash -c \
     'curl -fsS --max-time 5 http://127.0.0.1:9090/health | grep -q OK'
+fi
+if [[ "${ENABLE_GRAFANA:-false}" == "true" ]]; then
+  run_check "grafana-container" bash -c 'docker ps --format "{{.Names}}" | grep -qx grafana'
   run_check "grafana-ready" bash -c \
     'curl -fsS --max-time 5 http://127.0.0.1:'"${GRAFANA_PORT:-3030}"'/api/health | grep -q ok'
 fi
@@ -301,6 +305,41 @@ if [[ "${ENABLE_UFW:-true}" == "true" ]] && [[ -x /usr/sbin/ufw ]]; then
     fi
   fi
 fi
+_tailscale_panel_assets_ok() {
+  local ts_dns ts_ip gatus_ts_port spider_port
+  ts_dns="$(tailscale status --json 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('Self',{}).get('DNSName','').rstrip('.'))" 2>/dev/null || true)"
+  ts_ip="$(tailscale ip -4 2>/dev/null | head -1 || true)"
+  [[ -n "$ts_dns" && -n "$ts_ip" ]] || return 1
+  gatus_ts_port="${GATUS_TS_PORT:-8444}"
+  spider_port="${SPIDER_PANEL_PORT:-8799}"
+
+  # Glance (/) + first JS/CSS asset
+  local html asset_path
+  html="$(curl -skf --max-time 6 --resolve "${ts_dns}:443:${ts_ip}" "https://${ts_dns}/" 2>/dev/null || true)"
+  [[ -n "$html" ]] || return 1
+  for asset_path in $(printf '%s' "$html" | grep -oE '(src|href)="[^"]+\.(js|css)[^"]*"' | head -n 2 | sed -E 's/^(src|href)="([^"]+)"/\2/'); do
+    [[ "$asset_path" == /* ]] || asset_path="/${asset_path}"
+    curl -skf --max-time 6 -o /dev/null --resolve "${ts_dns}:443:${ts_ip}" "https://${ts_dns}${asset_path}" || return 1
+  done
+
+  # AdGuard (/p/dns/login.html)
+  curl -skf --max-time 6 -o /dev/null --resolve "${ts_dns}:443:${ts_ip}" "https://${ts_dns}/p/dns/login.html" || return 1
+
+  # Gatus (dedicated HTTPS Serve port for root assets)
+  if [[ "${ENABLE_GATUS:-true}" == "true" ]]; then
+    curl -skf --max-time 6 -o /dev/null --resolve "${ts_dns}:${gatus_ts_port}:${ts_ip}" "https://${ts_dns}:${gatus_ts_port}/js/app.js" || return 1
+    curl -skf --max-time 6 -o /dev/null --resolve "${ts_dns}:${gatus_ts_port}:${ts_ip}" "https://${ts_dns}:${gatus_ts_port}/css/app.css" || return 1
+  fi
+
+  # Spider (/panel/ + spider-web.js) when active
+  if grep -qE ":${spider_port}\b" < <(ss -lnt 2>/dev/null || true); then
+    local redir_code
+    redir_code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 6 --resolve "${ts_dns}:443:${ts_ip}" "https://${ts_dns}/panel" || echo 000)"
+    [[ "$redir_code" == "302" ]] || return 1
+    curl -skf --max-time 6 -o /dev/null --resolve "${ts_dns}:443:${ts_ip}" "https://${ts_dns}/panel/spider-web.js" || return 1
+  fi
+}
+
 if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
   run_check "tailscale-connected" tailscale status
   case "${TAILSCALE_ACL_OWNER:-}" in
@@ -311,6 +350,7 @@ if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; the
       ;;
   esac
   run_check "tailscale-serve" _tailscale_serve_ok
+  run_check "tailscale-serve-assets" _tailscale_panel_assets_ok
   if [[ "${ENABLE_VAULTWARDEN:-false}" == "true" ]]; then
     run_check "tailscale-serve-vaultwarden" bash -c \
       'tailscale serve status 2>/dev/null | grep -Fq "127.0.0.1:'"${VAULTWARDEN_PORT:-8222}"'"'

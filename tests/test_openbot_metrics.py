@@ -121,6 +121,44 @@ class OpenBotMetricsTests(unittest.TestCase):
         self.assertEqual(data["uid"], "heimdall-memory")
         self.assertGreaterEqual(len(data["panels"]), 8)
 
+    def test_collect_cgroup_reads_agents_subcgroup_metrics(self):
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td) / "openbot.service"
+            agents = cdir / "agents"
+            (cdir / "main").mkdir(parents=True)
+            agents.mkdir(parents=True)
+            (cdir / "memory.current").write_text("1300000000\n", encoding="utf-8")
+            (cdir / "memory.peak").write_text("2400000000\n", encoding="utf-8")
+            (cdir / "memory.high").write_text("2411724800\n", encoding="utf-8")
+            (cdir / "memory.max").write_text("2726297600\n", encoding="utf-8")
+            (cdir / "memory.swap.current").write_text("400000000\n", encoding="utf-8")
+            (cdir / "memory.swap.max").write_text("805306368\n", encoding="utf-8")
+            (cdir / "memory.events").write_text("high 10\nmax 0\noom 0\noom_kill 0\n", encoding="utf-8")
+            (cdir / "memory.swap.events").write_text("max 0\nfail 0\n", encoding="utf-8")
+            (cdir / "memory.stat").write_text("pgmajfault 55\n", encoding="utf-8")
+            (cdir / "main/memory.current").write_text("600000000\n", encoding="utf-8")
+            (agents / "memory.current").write_text("700000000\n", encoding="utf-8")
+            (agents / "memory.peak").write_text("1650000000\n", encoding="utf-8")
+            (agents / "memory.max").write_text("1652555776\n", encoding="utf-8")
+            (agents / "memory.swap.current").write_text("200000000\n", encoding="utf-8")
+            (agents / "memory.swap.max").write_text("1073737728\n", encoding="utf-8")
+            (agents / "memory.stat").write_text("anon 180000000\nfile 420000000\nshmem 1024\n", encoding="utf-8")
+            (agents / "memory.events.local").write_text("high 0\nmax 9391\noom 0\noom_kill 4\n", encoding="utf-8")
+            cg = metrics.collect_cgroup("openbot.service", cgroup_root=Path(td))
+            self.assertEqual(cg["agents_memory_max"], 1652555776)
+            self.assertEqual(cg["agents_ev_max"], 9391)
+            self.assertEqual(cg["agents_ev_oom_kill"], 4)
+            prom = metrics.render_prometheus(
+                cg,
+                {"orig_bytes": 0, "compr_bytes": 0, "mem_total_bytes": 0, "ratio": 0.0},
+                {"pss_by_role": {r: 0 for r in metrics.ROLE_ORDER}, "swap_by_role": {r: 0 for r in metrics.ROLE_ORDER}, "count_by_role": {r: 0 for r in metrics.ROLE_ORDER}, "max_renderer_pss": 0},
+                {"available": 0, "running": 0, "completed": 0, "failed": 0, "interrupted": 0},
+                1,
+                0.01,
+            )
+            self.assertIn('pi_openbot_agents_memory_bytes{kind="max"} 1652555776', prom)
+            self.assertIn('pi_openbot_agents_cgroup_events_total{event="oom_kill"} 4', prom)
+
 
 if __name__ == "__main__":
     unittest.main()

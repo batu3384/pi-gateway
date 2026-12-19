@@ -13,6 +13,13 @@ PI_IP="${PI_STATIC_IP:-}"
 ADGUARD_WEB_PORT="${ADGUARD_WEB_PORT:-8080}"
 NETALERTX_PORT="${NETALERTX_PORT:-20211}"
 NETALERTX_LISTEN_ADDR="${NETALERTX_LISTEN_ADDR:-172.17.0.1}"
+GATUS_PORT="${GATUS_PORT:-3001}"
+GATUS_TS_PORT="${GATUS_TS_PORT:-8444}"
+GRAFANA_PORT="${GRAFANA_PORT:-3030}"
+GRAFANA_TS_PORT="${GRAFANA_TS_PORT:-8445}"
+DOZZLE_PORT="${DOZZLE_PORT:-9999}"
+DOZZLE_TS_PORT="${DOZZLE_TS_PORT:-8446}"
+SPIDER_PANEL_PORT="${SPIDER_PANEL_PORT:-8799}"
 STATE_OWNER="${PI_USER:-${SUDO_USER:-${USER:-pi}}}"
 CADDYFILE="${REMOTE_DIR}/config/caddy/Caddyfile"
 MARKER="${REMOTE_DIR}/config/caddy/.tailscale-serve-block"
@@ -38,7 +45,15 @@ print(json.load(sys.stdin).get('Self',{}).get('DNSName','').rstrip('.'))
 log "Tailscale panel: https://${TS_DNS}"
 # Caddy: path tabanli uzaktan erisim blogu
 if [[ -f "$CADDYFILE" ]]; then
+  ENABLE_GATUS="${ENABLE_GATUS:-true}" \
+  ENABLE_DOZZLE="${ENABLE_DOZZLE:-false}" \
+  ENABLE_NETALERTX="${ENABLE_NETALERTX:-true}" \
+  ENABLE_GRAFANA="${ENABLE_GRAFANA:-false}" \
+  GATUS_TS_PORT="$GATUS_TS_PORT" \
+  GRAFANA_TS_PORT="$GRAFANA_TS_PORT" \
+  DOZZLE_TS_PORT="$DOZZLE_TS_PORT" \
   python3 - "$CADDYFILE" "$MARKER" "$TS_DNS" "$LAN_DOMAIN" "$PI_IP" "$ADGUARD_WEB_PORT" "$NETALERTX_PORT" "$NETALERTX_LISTEN_ADDR" <<'PY'
+import os
 import sys
 from pathlib import Path
 caddyfile, marker, ts_dns, domain, pi_ip, agh_port, nax_port, nax_host = sys.argv[1:9]
@@ -46,41 +61,50 @@ path = Path(caddyfile)
 text = path.read_text()
 start = f"# BEGIN TAILSCALE PANEL {ts_dns}"
 end = f"# END TAILSCALE PANEL {ts_dns}"
+gatus_on = os.environ.get("ENABLE_GATUS", "true").lower() == "true"
+dozzle_on = os.environ.get("ENABLE_DOZZLE", "false").lower() == "true"
+nax_on = os.environ.get("ENABLE_NETALERTX", "true").lower() == "true"
+graf_on = os.environ.get("ENABLE_GRAFANA", "false").lower() == "true"
+gatus_ts_port = os.environ.get("GATUS_TS_PORT", "8444")
+graf_ts_port = os.environ.get("GRAFANA_TS_PORT", "8445")
+doz_ts_port = os.environ.get("DOZZLE_TS_PORT", "8446")
+
+status_block = (
+    f"\thandle /p/status* {{\n\t\tredir https://{ts_dns}:{gatus_ts_port}/ 302\n\t}}"
+    if gatus_on
+    else '\thandle /p/status* {\n\t\trespond "Gatus disabled" 404\n\t}'
+)
+logs_block = (
+    f"\thandle /p/logs* {{\n\t\tredir https://{ts_dns}:{doz_ts_port}/ 302\n\t}}"
+    if dozzle_on
+    else '\thandle /p/logs* {\n\t\trespond "Dozzle disabled (ENABLE_DOZZLE=false)" 404\n\t}'
+)
+devices_block = (
+    f"\thandle /p/devices* {{\n\t\turi strip_prefix /p/devices\n\t\treverse_proxy {nax_host}:{nax_port} {{\n\t\t\theader_down Location / /p/devices/\n\t\t}}\n\t}}"
+    if nax_on
+    else '\thandle /p/devices* {\n\t\trespond "NetAlertX disabled" 404\n\t}'
+)
+grafana_block = (
+    f"\thandle /p/grafana* {{\n\t\tredir https://{ts_dns}:{graf_ts_port}/ 302\n\t}}"
+    if graf_on
+    else '\thandle /p/grafana* {\n\t\trespond "Grafana disabled (ENABLE_GRAFANA=false)" 404\n\t}'
+)
+
 # Tailscale Serve terminates TLS on 100.x:443, then HTTP → 127.0.0.1:8088 (loopback-only Caddy).
 # Site MUST be http:// (no tls) — otherwise Caddy 308→https loops through Serve.
 block = f"""{start}
 http://{ts_dns}:8088 {{
 \t# no basic_auth — Tailscale ACL + loopback isolation; Serve = HTTPS to phone
-\thandle /p/status* {{
-\t\turi strip_prefix /p/status
-\t\treverse_proxy gatus:8080 {{
-\t\t\theader_down Location / /p/status/
-\t\t}}
-\t}}
-\thandle /p/logs* {{
-\t\turi strip_prefix /p/logs
-\t\treverse_proxy dozzle:8080 {{
-\t\t\theader_down Location / /p/logs/
-\t\t}}
-\t}}
+{status_block}
+{logs_block}
 \thandle /p/dns* {{
 \t\turi strip_prefix /p/dns
 \t\treverse_proxy {pi_ip}:{agh_port} {{
 \t\t\theader_down Location / /p/dns/
 \t\t}}
 \t}}
-\thandle /p/devices* {{
-\t\turi strip_prefix /p/devices
-\t\treverse_proxy {nax_host}:{nax_port} {{
-\t\t\theader_down Location / /p/devices/
-\t\t}}
-\t}}
-\thandle /p/grafana* {{
-\t\turi strip_prefix /p/grafana
-\t\treverse_proxy grafana:3000 {{
-\t\t\theader_down Location / /p/grafana/
-\t\t}}
-\t}}
+{devices_block}
+{grafana_block}
 \thandle {{
 \t\treverse_proxy glance:8080
 \t}}
@@ -126,30 +150,44 @@ ts_ip="$(tailscale ip -4 2>/dev/null | head -1 || true)"
 code="000"
 if [[ -n "$ts_ip" ]]; then
   code="$(curl -sk -o /dev/null -w '%{http_code}' --connect-timeout 5 \
-    --resolve "${TS_DNS}:443:${ts_ip}" "https://${TS_DNS}/p/status/" 2>/dev/null || echo 000)"
+    --resolve "${TS_DNS}:443:${ts_ip}" "https://${TS_DNS}/" 2>/dev/null || echo 000)"
 fi
 case "$code" in
-  000|502|503) log "WARN: Serve smoke https://${TS_DNS}/p/status/ -> HTTP ${code}" ;;
+  000|502|503) log "WARN: Serve smoke https://${TS_DNS}/ -> HTTP ${code}" ;;
   *) log "Serve smoke OK (HTTP ${code})" ;;
 esac
-if [[ "${ENABLE_VAULTWARDEN:-false}" == "true" ]]; then
-  vw_port="${VAULTWARDEN_PORT:-8222}"
-  vw_ts_port="${VAULTWARDEN_TS_PORT:-8443}"
-  vw_target="http://127.0.0.1:${vw_port}"
-  log "Vaultwarden Serve -> https://${TS_DNS}:${vw_ts_port} (${vw_target})"
-  if sudo tailscale serve --bg --https="${vw_ts_port}" "${vw_target}" 2>&1; then
-    vw_code="000"
-    if [[ -n "$ts_ip" ]]; then
-      vw_code="$(curl -sk -o /dev/null -w '%{http_code}' --connect-timeout 5 \
-        --resolve "${TS_DNS}:${vw_ts_port}:${ts_ip}" "https://${TS_DNS}:${vw_ts_port}/alive" 2>/dev/null || echo 000)"
-    fi
-    case "$vw_code" in
-      200) log "Vaultwarden Serve smoke OK (HTTP ${vw_code})" ;;
-      *) log "WARN: Vaultwarden Serve smoke https://${TS_DNS}:${vw_ts_port}/alive -> HTTP ${vw_code}" ;;
-    esac
-  else
-    log "WARN: Vaultwarden Tailscale Serve baslatilamadi (port ${vw_ts_port})"
-  fi
+# Spider panel (/panel): preserve /panel prefix so redirects & spider-web.js resolve cleanly
+if grep -qE ":${SPIDER_PANEL_PORT}\b" < <(ss -lnt 2>/dev/null || true) || grep -q '127.0.0.1:'"${SPIDER_PANEL_PORT}" <<<"$prev_serve"; then
+  log "Spider Serve -> https://${TS_DNS}/panel/ (http://127.0.0.1:${SPIDER_PANEL_PORT}/panel)"
+  sudo tailscale serve --bg --set-path /panel "http://127.0.0.1:${SPIDER_PANEL_PORT}/panel" >/dev/null 2>&1 \
+    || log "WARN: Spider Tailscale Serve guncellenemedi"
 fi
+serve_port_toggle() {
+  local enabled="$1" label="$2" ts_port="$3" local_port="$4" probe_path="${5:-/}"
+  if [[ "$enabled" == "true" ]]; then
+    local target="http://127.0.0.1:${local_port}"
+    log "${label} Serve -> https://${TS_DNS}:${ts_port} (${target})"
+    if sudo tailscale serve --bg --https="${ts_port}" "${target}" 2>&1; then
+      local scode="000"
+      if [[ -n "$ts_ip" ]]; then
+        scode="$(curl -sk -o /dev/null -w '%{http_code}' --connect-timeout 5 \
+          --resolve "${TS_DNS}:${ts_port}:${ts_ip}" "https://${TS_DNS}:${ts_port}${probe_path}" 2>/dev/null || echo 000)"
+      fi
+      case "$scode" in
+        200|301|302|307|401) log "${label} Serve smoke OK (HTTP ${scode})" ;;
+        *) log "WARN: ${label} Serve smoke https://${TS_DNS}:${ts_port}${probe_path} -> HTTP ${scode}" ;;
+      esac
+    else
+      log "WARN: ${label} Tailscale Serve baslatilamadi (port ${ts_port})"
+    fi
+  elif grep -q ":${ts_port}" <<<"$prev_serve"; then
+    sudo tailscale serve --https="${ts_port}" off >/dev/null 2>&1 || true
+    log "${label} Serve kapatildi (port ${ts_port})"
+  fi
+}
+serve_port_toggle "${ENABLE_VAULTWARDEN:-false}" "Vaultwarden" "${VAULTWARDEN_TS_PORT:-8443}" "${VAULTWARDEN_PORT:-8222}" "/alive"
+serve_port_toggle "${ENABLE_GATUS:-true}" "Gatus" "${GATUS_TS_PORT}" "${GATUS_PORT}" "/"
+serve_port_toggle "${ENABLE_GRAFANA:-false}" "Grafana" "${GRAFANA_TS_PORT}" "${GRAFANA_PORT}" "/api/health"
+serve_port_toggle "${ENABLE_DOZZLE:-false}" "Dozzle" "${DOZZLE_TS_PORT}" "${DOZZLE_PORT}" "/"
 log "Tamamlandi — uzaktan: https://${TS_DNS}/"
-log "Paneller: /p/dns /p/status /p/logs /p/devices /p/grafana ..."
+log "Paneller: /p/dns /p/status /p/logs /p/devices /p/grafana /panel/"

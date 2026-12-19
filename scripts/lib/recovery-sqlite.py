@@ -85,12 +85,17 @@ def main():
     parser.add_argument("--openbot", type=Path)
     parser.add_argument("--native", type=Path)
     parser.add_argument("--require", action="append", choices=DATABASES, default=[])
+    parser.add_argument("--only", action="append", choices=DATABASES, default=[])
+    parser.add_argument("--exclude", action="append", choices=DATABASES, default=[])
+    parser.add_argument("--append-manifest", action="store_true")
     args = parser.parse_args()
     if args.action == "stage" and not args.stage:
         parser.error("--stage is required")
     os.umask(0o077)
     found = []
     required = set(args.require)
+    only = set(args.only)
+    excluded = set(args.exclude)
     native_roots = {
         "openbot-fleet": "fleet",
         "openbot-user": "OpenBot",
@@ -98,6 +103,10 @@ def main():
         "openbot-devin": "devin-cli",
     }
     for relative, expected in DATABASES.items():
+        if only and relative not in only:
+            continue
+        if relative in excluded:
+            continue
         if args.action == "verify":
             source = restored_file(args.root, relative)
             for suffix in ("-wal", "-shm", "-journal"):
@@ -144,7 +153,14 @@ def main():
     if not found or required.difference(found):
         raise ValueError("No application databases or missing required database")
     if args.action == "stage":
-        (args.stage / "sqlite-manifest.txt").write_text("".join(f"{path}\n" for path in found))
+        manifest_path = args.stage / "sqlite-manifest.txt"
+        merged = []
+        if args.append_manifest and manifest_path.is_file():
+            merged.extend(ln.strip() for ln in manifest_path.read_text(encoding="utf-8").splitlines() if ln.strip())
+        for path in found:
+            if path not in merged:
+                merged.append(path)
+        manifest_path.write_text("".join(f"{path}\n" for path in merged), encoding="utf-8")
     else:
         manifest = restored_file(args.root, "recovery/sqlite-manifest.txt")
         if not manifest.is_file() and "openbot-user/Shared/Data/agent-data.db" not in found:
