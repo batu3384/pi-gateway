@@ -17,6 +17,7 @@ LIB = ROOT / "scripts/lib"
 sys.path.insert(0, str(LIB))
 import gateway_observations as hub  # noqa: E402
 import log_digest  # noqa: E402
+import modem_inventory  # noqa: E402
 import network_intel as intel  # noqa: E402
 
 
@@ -327,3 +328,54 @@ class DashboardTests(unittest.TestCase):
                 log_digest.collect(out_path=out, prom_path=prom)
             data = hub.observations(root, root, True)
             self.assertEqual((data["failed_units_count"], data["log_incomplete"]), (-1, 1))
+
+    def test_modem_telemetry_flows_to_network_intel_prometheus_and_glance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            modem_path = root / "modem.json"
+            modem_path.write_text(json.dumps({
+                "schema_version": 1,
+                "source": "zte-h3600p",
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+                "system": {"model": "H3600P V9.0", "software_ver": "TTN.10", "cpu_pct": 4, "mem_pct": 21, "uptime_sec": 7200},
+                "wan": {"conn_status": "Connected", "wantype": "PPPoE", "eth_speed_mbps": 1000, "eth_duplex": "Full",
+                        "eth_rx_bytes": 104857600, "eth_tx_bytes": 10485760, "uptime_sec": 3600},
+                "lan_ports": [{"port": "LAN1", "status": "Up", "speed_mbps": 1000}],
+                "wifi": {"band_steering": True, "radios": [{"id": "DEV.WIFI.RD2", "band": "5GHz", "channel": 44, "bandwidth": "160MHz", "enabled": True}]},
+                "security": {"wan_firewall": True, "anti_attack": True, "upnp_mappings": 0},
+                "devices": [
+                    {"mac": "aa:bb:cc:dd:ee:01", "ip": "192.0.2.10", "name": "Batu", "network": "WLAN",
+                     "port": "SSID5", "band": "5GHz", "rssi": -64, "link_rate_mbps": 1201.0,
+                     "rx_bytes": 4096, "tx_bytes": 2048, "online_duration_sec": 1200, "privacy_mac": False},
+                    {"mac": "aa:bb:cc:dd:ee:02", "ip": "192.0.2.11", "name": "Mac", "network": "LAN",
+                     "port": "LAN2", "online_duration_sec": 5000, "privacy_mac": False},
+                ],
+                "lan_dhcp": {"dns1": "192.0.2.2", "dns2": "0.0.0.0", "server_enable": True, "relay_enable": False,
+                             "lease_sec": 86400, "pool_min": "192.0.2.2", "pool_max": "192.0.2.254",
+                             "static_leases": [{"mac": "aa:bb:cc:dd:ee:09", "ip": "192.0.2.2", "name": "pi"}]},
+            }))
+            (root / "aliases.json").write_text(json.dumps({"aa:bb:cc:dd:ee:01": "Batu"}))
+            summary_path, db_path, prom_path = root / "network-intel-summary.json", root / "net.db", root / "net.prom"
+            summary, _ = intel.sync(
+                db_path=db_path, summary_path=summary_path, prom_path=prom_path,
+                modem_path=modem_path, netalert_db=root / "missing.db",
+                aliases_path=root / "aliases.json", coverage_path=root / "cov.json",
+                gateway_ip="192.0.2.1", pi_ip="192.0.2.2", lan_subnet="192.0.2.0/24",
+                collect_arp=False, netalert_enabled=False,
+            )
+            self.assertEqual(summary["modem_telemetry"]["cpu_pct"], 4)
+            self.assertEqual(summary["modem_telemetry"]["wan_up"], 1)
+            self.assertEqual(summary["modem_telemetry"]["wifi_clients"], 1)
+            self.assertEqual(summary["modem_telemetry"]["lan_clients"], 1)
+            self.assertEqual(summary["modem_telemetry"]["wifi_rssi_min_dbm"], -64)
+            prom_text = prom_path.read_text()
+            self.assertIn("pi_gateway_modem_cpu_percent 4", prom_text)
+            self.assertIn("pi_gateway_modem_wifi_rssi_min_dbm -64", prom_text)
+            obs = hub.observations(root, root, True)
+            self.assertEqual((obs["modem_wan_up"], obs["modem_cpu_pct"], obs["modem_wifi_rssi_min"]), (1, 4, -64))
+            report = intel.format_report(summary_path, db_path)
+            self.assertIn("5GHz -64 dBm 1201 Mbps", report)
+            self.assertIn("LAN2", report)
+            inv = modem_inventory.load_modem_inventory(str(modem_path))
+            self.assertIn("H3600P V9.0", modem_inventory.modem_report(inv, "192.0.2.2"))
+            self.assertIn("-64 dBm", modem_inventory.modem_clients_report(inv))

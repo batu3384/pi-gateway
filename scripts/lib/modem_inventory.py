@@ -63,6 +63,12 @@ def _empty(path: str) -> dict[str, Any]:
         "ips": set(),
         "devices": [],
         "lan_dhcp": {},
+        "system": {},
+        "wan": {},
+        "lan_ports": [],
+        "wifi": {},
+        "security": {},
+        "dhcp_leases": [],
     }
 
 
@@ -163,9 +169,38 @@ def load_modem_inventory(path: str = "", stale_sec: int | None = None) -> dict[s
             "devices_by_mac": devices_by_mac,
             "ips": ips,
             "lan_dhcp": data.get("lan_dhcp") if isinstance(data.get("lan_dhcp"), dict) else {},
+            "system": data.get("system") if isinstance(data.get("system"), dict) else {},
+            "wan": data.get("wan") if isinstance(data.get("wan"), dict) else {},
+            "lan_ports": data.get("lan_ports") if isinstance(data.get("lan_ports"), list) else [],
+            "wifi": data.get("wifi") if isinstance(data.get("wifi"), dict) else {},
+            "security": data.get("security") if isinstance(data.get("security"), dict) else {},
+            "dhcp_leases": data.get("dhcp_leases") if isinstance(data.get("dhcp_leases"), list) else [],
         }
     )
     return snapshot
+
+
+def _fmt_duration(seconds: int) -> str:
+    if seconds <= 0:
+        return "?"
+    days, rem = divmod(seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    mins = rem // 60
+    if days:
+        return f"{days}g {hours}s"
+    if hours:
+        return f"{hours}s {mins}dk"
+    return f"{mins}dk"
+
+
+def _fmt_bytes(num: int) -> str:
+    if num < 0:
+        return "?"
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if num < 1024 or unit == "TiB":
+            return f"{num:.1f} {unit}" if unit != "B" else f"{num} B"
+        num = num / 1024
+    return "?"
 
 
 def dhcp_evidence(inventory: dict[str, Any], pi_ip: str) -> dict[str, int]:
@@ -189,15 +224,52 @@ def modem_report(inventory: dict[str, Any], pi_ip: str) -> str:
     lan = inventory.get("lan_dhcp") or {}
     evidence = dhcp_evidence(inventory, pi_ip)
     lines = [f"Modem: {inventory['age']} saniye önce · {len(inventory['devices_by_mac'])} MAC kaydı (Pi dahil olabilir)."]
+    sys_info = inventory.get("system") or {}
+    if sys_info:
+        model = sys_info.get("model") or "ZTE H3600P"
+        fw = sys_info.get("software_ver") or "?"
+        cpu = sys_info.get("cpu_pct", "?")
+        mem = sys_info.get("mem_pct", "?")
+        up = _fmt_duration(int(sys_info.get("uptime_sec") or 0))
+        lines.append(f"Donanım: {model} ({fw}) · CPU %{cpu} · RAM %{mem} · Uptime {up}")
+    wan = inventory.get("wan") or {}
+    if wan:
+        status = wan.get("conn_status") or wan.get("eth_status") or "?"
+        speed = f"{wan['eth_speed_mbps']} Mbps {wan.get('eth_duplex', '')}".strip() if wan.get("eth_speed_mbps") else "?"
+        rx = _fmt_bytes(int(wan.get("eth_rx_bytes") or 0))
+        tx = _fmt_bytes(int(wan.get("eth_tx_bytes") or 0))
+        wan_up = _fmt_duration(int(wan.get("uptime_sec") or 0))
+        lines.append(f"WAN: {status} ({wan.get('wantype', '?')}) · {speed} · Uptime {wan_up} · ↓{rx} / ↑{tx}")
+    lan_ports = [p for p in (inventory.get("lan_ports") or []) if isinstance(p, dict)]
+    if lan_ports:
+        up_ports = [f"{p['port']}({p.get('speed_mbps', '?')}M)" for p in lan_ports if str(p.get("status", "")).lower() == "up"]
+        lines.append(f"LAN portları: {len(up_ports)}/{len(lan_ports)} aktif" + (f" ({', '.join(up_ports)})" if up_ports else ""))
+    wifi = inventory.get("wifi") or {}
+    radios = [r for r in (wifi.get("radios") or []) if isinstance(r, dict)]
+    if radios:
+        r_parts = [
+            f"{r.get('band', '?')} ch{r.get('channel', '?')}/{r.get('bandwidth', '?')} {'açık' if r.get('enabled', True) else 'kapalı'}"
+            for r in radios
+        ]
+        bs = wifi.get("band_steering")
+        bs_txt = f" · Band steering: {'açık' if bs else 'kapalı'}" if isinstance(bs, bool) else ""
+        lines.append(f"Wi-Fi: {' | '.join(r_parts)}{bs_txt}")
+    sec = inventory.get("security") or {}
+    if sec:
+        fw_txt = "açık" if sec.get("wan_firewall") else "kapalı"
+        aa_txt = "açık" if sec.get("anti_attack") else "kapalı"
+        upnp = sec.get("upnp_mappings", "?")
+        lines.append(f"Güvenlik: WAN firewall {fw_txt} · Anti-attack {aa_txt} · UPnP port: {upnp}")
     if not evidence:
-        return lines[0] + "\nDHCP ayarları okunamadı."
+        lines.append("DHCP ayarları okunamadı.")
+        return "\n".join(lines)
     for key, label in (("server_enable", "DHCP sunucusu"), ("relay_enable", "DHCP relay")):
         if type(lan.get(key)) is bool:
             lines.append(f"{label}: {'açık' if lan[key] else 'kapalı'}")
     if evidence["lease_sec"] > 0:
         lines.append(f"Kira süresi: {evidence['lease_sec']} saniye")
     if evidence["reservations"] >= 0:
-        lines.append(f"DHCP rezervasyonu: {evidence['reservations']}")
+        lines.append(f"DHCP rezervasyonu: {evidence['reservations']} · Aktif kira: {len(inventory.get('dhcp_leases') or [])}")
     try:
         start, end, pi = (ipaddress.IPv4Address(v) for v in (lan.get("pool_min"), lan.get("pool_max"), pi_ip))
     except ValueError:
@@ -213,6 +285,46 @@ def modem_report(inventory: dict[str, Any], pi_ip: str) -> str:
     secondary = {1: "tanımlı", 0: "boş", -1: "bilinmiyor"}[evidence["secondary_dns"]]
     lines.append(f"Panelde birincil DNS {primary} · ikincil DNS {secondary}.")
     lines.append("Panel ayarı, verilen DHCP teklifini veya istemcinin kullandığı DNS’i doğrulamaz.")
+    return "\n".join(lines)
+
+
+def modem_clients_report(inventory: dict[str, Any]) -> str:
+    if not inventory.get("fresh"):
+        return "Güncel modem envanteri yok."
+    devices = inventory.get("devices") or []
+    lines = [f"Modem İstemcileri ({len(devices)} aktif · {inventory['age']} sn önce):"]
+    for d in devices:
+        name = d.get("name") or "Etiketsiz"
+        ip = d.get("ip") or "?"
+        mac = d.get("mac") or "?"
+        net = d.get("network") or "?"
+        port = d.get("port") or ""
+        band = d.get("band") or ""
+        conn = f"{band} {port}".strip() if band else (port or net)
+        extras = []
+        if type(d.get("rssi")) is int:
+            extras.append(f"{d['rssi']} dBm")
+        if d.get("link_rate_mbps"):
+            extras.append(f"{int(round(float(d['link_rate_mbps'])))} Mbps")
+        if d.get("online_duration_sec"):
+            extras.append(f"süre {_fmt_duration(int(d['online_duration_sec']))}")
+        if d.get("rx_bytes") or d.get("tx_bytes"):
+            extras.append(f"↓{_fmt_bytes(int(d.get('rx_bytes') or 0))}/↑{_fmt_bytes(int(d.get('tx_bytes') or 0))}")
+        if d.get("privacy_mac"):
+            extras.append("özel-MAC")
+        tail = " · ".join(extras)
+        lines.append(f"• {name} ({ip} · {mac[-8:]}) [{conn}]" + (f" — {tail}" if tail else ""))
+    leases = inventory.get("dhcp_leases") or []
+    if leases:
+        active_macs = {d.get("mac") for d in devices if d.get("mac")}
+        inactive = [row for row in leases if row.get("mac") not in active_macs]
+        if inactive:
+            lines.append(f"Yakın geçmiş DHCP kiraları ({len(inactive)} çevrimdışı):")
+            for row in inactive[:8]:
+                lines.append(
+                    f"  - {row.get('name') or 'Etiketsiz'} ({row.get('ip') or '?'} · {str(row.get('mac', '?'))[-8:]}) "
+                    f"[{row.get('port') or '?'}] kalan {_fmt_duration(int(row.get('lease_remaining_sec') or 0))}"
+                )
     return "\n".join(lines)
 
 
@@ -284,5 +396,7 @@ if __name__ == "__main__":
             sys.exit("Modem envanteri eksik, geçersiz veya güncel değil.")
     elif sys.argv[1:] == ["report"]:
         print(modem_report(load_modem_inventory(), os.getenv("PI_STATIC_IP", "")))
+    elif sys.argv[1:] == ["clients"]:
+        print(modem_clients_report(load_modem_inventory()))
     else:
-        sys.exit("Usage: modem_inventory.py check|report|--self-check")
+        sys.exit("Usage: modem_inventory.py check|report|clients|--self-check")

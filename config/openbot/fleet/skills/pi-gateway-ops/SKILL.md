@@ -17,9 +17,9 @@ Home server: Raspberry Pi 4B 4GB (Hibrit: OS microSD, veri + Docker `/mnt/ssd`).
 
 **Aktif:** AdGuard Home → Unbound (DoT `:853`), Caddy (`*.home` TLS), Glance (`gateway.home`), Gatus (`status.home`),
 VictoriaMetrics (`victoriametrics:8428`, dahili bridge) + node-exporter (`:9100`),
-NetAlertX (`devices.home`), CrowdSec (`DOCKER-USER` + journald) + UFW, Restic, Tailscale, OpenBot Jarvis, deprem + İBB HKI zamanlayıcıları.
+Network Intelligence + ZTE H3600P tam telemetri & kontrol botu, CrowdSec (`DOCKER-USER` + journald) + UFW, Restic, Tailscale, OpenBot Jarvis, deprem + İBB HKI zamanlayıcıları.
 
-**İsteğe bağlı:** Grafana (`grafana.home`) ve Dozzle (`logs.home`) varsayılan olarak kapalıdır. Yalnızca etkinleştirildiklerinde izlenirler.
+**İsteğe bağlı / Kapalı:** NetAlertX (`devices.home`), Grafana (`grafana.home`) ve Dozzle (`logs.home`) varsayılan olarak kapalıdır. Yalnızca etkinleştirildiklerinde izlenirler.
 
 **Emekli / Yok:** Homepage, Uptime Kuma, Prometheus, n8n (`ENABLE_N8N=false`), Forgejo, Syncthing, Alertmanager, Immich, Nextcloud, Home Assistant.
 
@@ -34,9 +34,16 @@ pi-gateway-ops status                # durum kartı
 pi-gateway-ops report adguard       # panel ve DNS; parola içermez
 pi-gateway-ops report turns         # son yedi günlük tur durumları; mesaj içeriği yok
 pi-gateway-ops report network       # cihazlar, DNS kanıtı, kopmalar ve 7 günlük kaynak karşılaştırması
-pi-gateway-ops report modem         # son kayıttan DHCP, havuz ve DNS ayarları; yeni oturum açmaz
+pi-gateway-ops report modem         # son kayıttan donanım, WAN, Wi-Fi, LAN, DHCP özeti; yeni oturum açmaz
 pi-gateway-ops report dns           # son DNS kapsam kanıtı; yeni denetim başlatmaz
 pi-gateway-ops report logs          # son 24 saatten sınırlı hata örneklemi
+pi-gateway-ops modem status         # modeme canlı bağlanıp tam telemetriyi yeniler ve raporlar
+pi-gateway-ops modem clients        # canlı Wi-Fi (bant/RSSI/Mbps/trafik) + LAN port istemci listesi
+pi-gateway-ops modem ping 1.1.1.1   # modem üzerinden ICMP ping tanılama
+pi-gateway-ops modem guest-wifi on|off  # misafir Wi-Fi aç/kapat (emirle)
+pi-gateway-ops modem dhcp-reserve <mac> <ip> <ad>  # statik DHCP rezervasyonu ekle (emirle)
+pi-gateway-ops modem dhcp-unreserve <mac>          # DHCP rezervasyonu sil; Pi korumalı (emirle)
+pi-gateway-ops modem reboot [confirm]              # 2 aşamalı 60 sn onaylı modem reboot (emirle)
 pi-gateway-ops ps                    # konteyner durumları
 pi-gateway-ops logs adguard 100      # konteyner logu (en fazla 300 satır)
 pi-gateway-ops journal pi-gateway-health.service 50

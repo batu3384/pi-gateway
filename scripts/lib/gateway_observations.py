@@ -42,6 +42,7 @@ def observations(state_dir: Path, metrics_dir: Path, watch: bool) -> dict:
     fresh = net.get("source_fresh") is True
     sources = net.get("sources") or {}
     comparison = net.get("comparison_7d") or {}
+    mt = net.get("modem_telemetry") or {}
     data = {
         "net_intel_source_fresh": int(fresh),
         "net_intel_online": net.get("online_total", -1) if fresh else -1,
@@ -51,6 +52,12 @@ def observations(state_dir: Path, metrics_dir: Path, watch: bool) -> dict:
         "net_intel_paired_scans_7d": comparison.get("scans", -1),
         "net_intel_modem_missing": int(bool(net.get("modem_enabled")) and not sources.get("modem")),
         "net_intel_netalert_missing": int(bool(net.get("netalert_enabled")) and not sources.get("netalertx")),
+        "modem_cpu_pct": mt.get("cpu_pct", -1) if fresh else -1,
+        "modem_mem_pct": mt.get("mem_pct", -1) if fresh else -1,
+        "modem_wan_up": mt.get("wan_up", -1) if fresh else -1,
+        "modem_wifi_clients": mt.get("wifi_clients", -1) if fresh else -1,
+        "modem_lan_clients": mt.get("lan_clients", -1) if fresh else -1,
+        "modem_wifi_rssi_min": mt.get("wifi_rssi_min_dbm", 0) if fresh else 0,
         "log_errors_24h": digest.get("errors_24h", -1),
         "log_warnings_24h": digest.get("warnings_24h", -1),
         "failed_units_count": digest.get("failed_units_count", -1),

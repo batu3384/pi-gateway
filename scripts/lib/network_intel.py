@@ -346,7 +346,15 @@ def sync(
 
     merged: dict[str, dict[str, Any]] = {}
 
-    def ingest(mac: str, ip: str, name: str, vendor: str, source: str, privacy: bool | None = None) -> None:
+    def ingest(
+        mac: str,
+        ip: str,
+        name: str,
+        vendor: str,
+        source: str,
+        privacy: bool | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
         if not mac or _is_noise_mac(mac):
             return
         if ip and (ip in {gateway_ip, pi_ip} or not _in_lan_subnet(ip, lan_net)):
@@ -360,6 +368,13 @@ def sync(
                 "vendor": "?",
                 "sources": [],
                 "privacy_mac": _is_privacy_mac(mac) if privacy is None else bool(privacy),
+                "band": "",
+                "rssi": None,
+                "link_rate_mbps": None,
+                "connection": "",
+                "rx_bytes": None,
+                "tx_bytes": None,
+                "online_duration_sec": None,
             },
         )
         if ip and not rec["ip"]:
@@ -368,6 +383,11 @@ def sync(
             rec["name"] = name
         if vendor and vendor != "?" and rec["vendor"] == "?":
             rec["vendor"] = vendor
+        if extra:
+            for field in ("band", "rssi", "link_rate_mbps", "connection", "rx_bytes", "tx_bytes", "online_duration_sec"):
+                val = extra.get(field)
+                if val not in (None, "") and rec.get(field) in (None, ""):
+                    rec[field] = val
         if source not in rec["sources"]:
             rec["sources"].append(source)
 
@@ -376,7 +396,27 @@ def sync(
             mac = _norm_mac(d.get("mac"))
             ip = str(d.get("ip") or "").strip()
             name = _clean_name(d.get("name") or d.get("label"))
-            ingest(mac, ip, name, "?", "zte_modem", privacy=d.get("privacy_mac"))
+            band = str(d.get("band") or "").strip()
+            port = str(d.get("port") or "").strip()
+            net_kind = str(d.get("network") or "").strip()
+            conn = port or band or (net_kind if net_kind not in {"", "unknown"} else "")
+            ingest(
+                mac,
+                ip,
+                name,
+                "?",
+                "zte_modem",
+                privacy=d.get("privacy_mac"),
+                extra={
+                    "band": band,
+                    "rssi": d.get("rssi") if type(d.get("rssi")) is int else None,
+                    "link_rate_mbps": float(d["link_rate_mbps"]) if d.get("link_rate_mbps") is not None else None,
+                    "connection": conn,
+                    "rx_bytes": int(d["rx_bytes"]) if d.get("rx_bytes") is not None else None,
+                    "tx_bytes": int(d["tx_bytes"]) if d.get("tx_bytes") is not None else None,
+                    "online_duration_sec": int(d["online_duration_sec"]) if d.get("online_duration_sec") is not None else None,
+                },
+            )
 
     for d in nax_rows:
         ingest(d["mac"], d["ip"], d["name"], d["vendor"], "netalertx")
@@ -396,6 +436,18 @@ def sync(
         db_path.touch(mode=0o600)
     with closing(sqlite3.connect(db_path, timeout=5.0)) as con:
         con.executescript(SCHEMA_SQL)
+        cols = {row[1] for row in con.execute("PRAGMA table_info(devices)")}
+        for col, col_def in (
+            ("band", "TEXT NOT NULL DEFAULT ''"),
+            ("rssi", "INTEGER"),
+            ("link_rate_mbps", "REAL"),
+            ("connection", "TEXT NOT NULL DEFAULT ''"),
+            ("rx_bytes", "INTEGER"),
+            ("tx_bytes", "INTEGER"),
+            ("online_duration_sec", "INTEGER"),
+        ):
+            if col not in cols:
+                con.execute(f"ALTER TABLE devices ADD COLUMN {col} {col_def}")
         con.execute("BEGIN IMMEDIATE")
         samples = {"zte_modem": modem.get("fetched_at") if modem_fresh else None, "netalertx": nax_scan}
         comparison = {}
@@ -461,10 +513,14 @@ def sync(
                 if prev is None:
                     con.execute(
                         "INSERT INTO devices (device_key, mac, ip, display_name, trust, vendor, privacy_mac, "
-                        "first_seen, last_seen, last_source, seen_count, online, state, disconnects_24h, last_alerted_at, dns_verified) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'online', 0, '', ?)",
+                        "first_seen, last_seen, last_source, seen_count, online, state, disconnects_24h, "
+                        "last_alerted_at, dns_verified, band, rssi, link_rate_mbps, connection, "
+                        "rx_bytes, tx_bytes, online_duration_sec) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'online', 0, '', ?, ?, ?, ?, ?, ?, ?, ?)",
                         (key, mac, ip, display_name, trust, item["vendor"], int(item["privacy_mac"]),
-                         now_iso, now_iso, src_str, seen_count, dns_ver),
+                         now_iso, now_iso, src_str, seen_count, dns_ver,
+                         item["band"], item["rssi"], item["link_rate_mbps"], item["connection"],
+                         item["rx_bytes"], item["tx_bytes"], item["online_duration_sec"]),
                     )
                     con.execute(
                         "INSERT INTO events (ts, device_key, kind, detail) VALUES (?, ?, 'seen_new', ?)",
@@ -478,11 +534,14 @@ def sync(
                         )
                     con.execute(
                         "UPDATE devices SET mac=?, ip=?, display_name=?, trust=?, vendor=?, privacy_mac=?, "
-                        "last_seen=?, last_source=?, seen_count=?, online=1, state='online', dns_verified=? "
+                        "last_seen=?, last_source=?, seen_count=?, online=1, state='online', dns_verified=?, "
+                        "band=?, rssi=?, link_rate_mbps=?, connection=?, rx_bytes=?, tx_bytes=?, online_duration_sec=? "
                         "WHERE device_key=?",
                         (mac, ip or prev["ip"], display_name, trust,
                          item["vendor"] if item["vendor"] != "?" else prev["vendor"],
-                         int(item["privacy_mac"]), last_seen, src_str, seen_count, dns_ver, key),
+                         int(item["privacy_mac"]), last_seen, src_str, seen_count, dns_ver,
+                         item["band"], item["rssi"], item["link_rate_mbps"], item["connection"],
+                         item["rx_bytes"], item["tx_bytes"], item["online_duration_sec"], key),
                     )
 
             for key, prev in existing.items():
@@ -524,6 +583,28 @@ def sync(
     privacy_unknown_online = [r for r in unknown_online if int(r[5]) == 1]
     modem_devices = [d for d in modem.get("devices", []) if _norm_mac(d.get("mac")) in modem_macs]
 
+    modem_sys = modem.get("system") or {}
+    modem_wan = modem.get("wan") or {}
+    modem_sec = modem.get("security") or {}
+    wifi_devs = [d for d in modem_devices if str(d.get("network") or "").upper() == "WLAN" or d.get("band") or type(d.get("rssi")) is int]
+    lan_devs = [d for d in modem_devices if d not in wifi_devs]
+    rssi_vals = [d["rssi"] for d in wifi_devs if type(d.get("rssi")) is int and -127 <= d["rssi"] < 0]
+    modem_telemetry = {}
+    if modem_fresh:
+        wan_status = str(modem_wan.get("conn_status") or modem_wan.get("eth_status") or "").lower()
+        modem_telemetry = {
+            "cpu_pct": int(modem_sys["cpu_pct"]) if type(modem_sys.get("cpu_pct")) is int and modem_sys["cpu_pct"] >= 0 else -1,
+            "mem_pct": int(modem_sys["mem_pct"]) if type(modem_sys.get("mem_pct")) is int and modem_sys["mem_pct"] >= 0 else -1,
+            "uptime_sec": int(modem_sys["uptime_sec"]) if type(modem_sys.get("uptime_sec")) is int and modem_sys["uptime_sec"] >= 0 else -1,
+            "wan_up": int(wan_status in {"connected", "up"}) if wan_status else -1,
+            "wan_rx_bytes": int(modem_wan.get("eth_rx_bytes") or 0) if modem_wan else -1,
+            "wan_tx_bytes": int(modem_wan.get("eth_tx_bytes") or 0) if modem_wan else -1,
+            "wifi_clients": len(wifi_devs),
+            "lan_clients": len(lan_devs),
+            "wifi_rssi_min_dbm": min(rssi_vals) if rssi_vals else 0,
+            "upnp_mappings": int(modem_sec["upnp_mappings"]) if type(modem_sec.get("upnp_mappings")) is int else -1,
+        }
+
     summary = {
         "ts": now_iso,
         "source_fresh": source_fresh,
@@ -539,6 +620,7 @@ def sync(
         "netalert_enabled": netalert_enabled,
         "netalert_db_readable": nax_readable,
         "modem_enabled": modem_enabled,
+        "modem_telemetry": modem_telemetry,
         "modem_evidence": {
             "clients": len(modem_macs),
             "named": len({_norm_mac(d["mac"]) for d in modem_devices if _clean_name(d.get("name"))}),
@@ -590,6 +672,25 @@ def sync(
     for field, value in comparison.items():
         key = f"pi_gateway_net_intel_{field}_7d"
         prom_text += f"# TYPE {key} gauge\n{key} {value}\n"
+    if modem_telemetry:
+        for src_key, prom_key in (
+            ("cpu_pct", "pi_gateway_modem_cpu_percent"),
+            ("mem_pct", "pi_gateway_modem_memory_percent"),
+            ("uptime_sec", "pi_gateway_modem_uptime_seconds"),
+            ("wan_up", "pi_gateway_modem_wan_up"),
+            ("wan_rx_bytes", "pi_gateway_modem_wan_rx_bytes"),
+            ("wan_tx_bytes", "pi_gateway_modem_wan_tx_bytes"),
+            ("wifi_clients", "pi_gateway_modem_wifi_clients"),
+            ("lan_clients", "pi_gateway_modem_lan_clients"),
+            ("wifi_rssi_min_dbm", "pi_gateway_modem_wifi_rssi_min_dbm"),
+            ("upnp_mappings", "pi_gateway_modem_upnp_mappings"),
+        ):
+            val = modem_telemetry.get(src_key, -1)
+            if src_key == "wifi_rssi_min_dbm":
+                if val < 0:
+                    prom_text += f"# TYPE {prom_key} gauge\n{prom_key} {val}\n"
+            elif val >= 0:
+                prom_text += f"# TYPE {prom_key} gauge\n{prom_key} {val}\n"
     _atomic_write_text(prom_path, prom_text, mode=0o644)
     return summary, alerts_due
 
@@ -642,16 +743,39 @@ def format_report(summary_path: Path, db_path: Path) -> str:
     if db_path.is_file():
         try:
             with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0)) as con:
-                rows = con.execute(
-                    "SELECT display_name, ip, trust, privacy_mac, last_source, dns_verified, disconnects_24h "
-                    "FROM devices WHERE state='online' "
-                    "ORDER BY trust='unknown' DESC, display_name COLLATE NOCASE LIMIT 12"
-                ).fetchall()
-                for name, ip, trust, priv, lsrc, dns, disconnects in rows:
+                cols = {row[1] for row in con.execute("PRAGMA table_info(devices)")}
+                has_rf = {"band", "rssi", "link_rate_mbps", "connection"}.issubset(cols)
+                if has_rf:
+                    rows = con.execute(
+                        "SELECT display_name, ip, trust, privacy_mac, last_source, dns_verified, "
+                        "disconnects_24h, band, rssi, link_rate_mbps, connection "
+                        "FROM devices WHERE state='online' "
+                        "ORDER BY trust='unknown' DESC, display_name COLLATE NOCASE LIMIT 12"
+                    ).fetchall()
+                else:
+                    rows = [
+                        (*r, "", None, None, "")
+                        for r in con.execute(
+                            "SELECT display_name, ip, trust, privacy_mac, last_source, dns_verified, disconnects_24h "
+                            "FROM devices WHERE state='online' "
+                            "ORDER BY trust='unknown' DESC, display_name COLLATE NOCASE LIMIT 12"
+                        ).fetchall()
+                    ]
+                for name, ip, trust, priv, lsrc, dns, disconnects, band, rssi, rate, conn in rows:
                     tag = trust + (" · özel-MAC" if priv else "")
                     label = _clean_name(name) if trust == "trusted" else "Etiketsiz cihaz"
                     dns_label = "doğrulandı" if dns else "kanıt yok"
-                    lines.append("• " + html.escape(f"{label} ({ip or '?'}) [{tag} · {lsrc}] "
+                    rf_parts = []
+                    if band:
+                        rf_parts.append(band)
+                    elif conn:
+                        rf_parts.append(conn)
+                    if type(rssi) is int:
+                        rf_parts.append(f"{rssi} dBm")
+                    if rate:
+                        rf_parts.append(f"{int(round(float(rate)))} Mbps")
+                    rf_txt = (" · " + " ".join(rf_parts)) if rf_parts else ""
+                    lines.append("• " + html.escape(f"{label} ({ip or '?'}) [{tag} · {lsrc}{rf_txt}] "
                                                    f"DNS: {dns_label} · 24 saatte kopma: {disconnects}"))
         except sqlite3.Error:
             lines.append("Cihaz ayrıntıları okunamadı.")

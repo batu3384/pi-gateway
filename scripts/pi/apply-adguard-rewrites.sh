@@ -26,6 +26,10 @@ agh_login "$BASE" "$COOKIE" "$AGH_ADMIN_USER" "$AGH_ADMIN_PASSWORD" || {
 }
 
 export BASE COOKIE PI_STATIC_IP LAN_DOMAIN
+export ENABLE_GATUS="${ENABLE_GATUS:-true}"
+export ENABLE_DOZZLE="${ENABLE_DOZZLE:-false}"
+export ENABLE_NETALERTX="${ENABLE_NETALERTX:-false}"
+export ENABLE_GRAFANA="${ENABLE_GRAFANA:-false}"
 python3 - <<'PY'
 import json
 import os
@@ -56,9 +60,19 @@ def api_post(path: str, payload: dict) -> None:
 
 
 rows = api_get("/control/rewrite/list")
-# Rewrites of retired services are removed on every apply.
+# Rewrites of retired or disabled services are removed on every apply.
 obsolete_subs = ["git", "sync", "n8n"]
-desired_subs = ["gateway", "dns", "status", "panel", "logs", "devices", "grafana"]
+desired_subs = ["gateway", "dns", "panel"]
+for sub, flag in (
+    ("status", "ENABLE_GATUS"),
+    ("logs", "ENABLE_DOZZLE"),
+    ("devices", "ENABLE_NETALERTX"),
+    ("grafana", "ENABLE_GRAFANA"),
+):
+    if os.environ.get(flag) == "true":
+        desired_subs.append(sub)
+    else:
+        obsolete_subs.append(sub)
 
 obsolete_domains = {f"{s}.{lan_dom}" for s in obsolete_subs}
 desired_map = {f"{s}.{lan_dom}": pi_ip for s in desired_subs}

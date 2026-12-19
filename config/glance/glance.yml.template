@@ -43,6 +43,12 @@ pages:
               {{- $local := .JSON.Int "net_intel_native_online" -}}
               {{- $only := .JSON.Int "net_intel_netalert_only" -}}
               {{- $pairs := .JSON.Int "net_intel_paired_scans_7d" -}}
+              {{- $mWan := .JSON.Int "modem_wan_up" -}}
+              {{- $mCpu := .JSON.Int "modem_cpu_pct" -}}
+              {{- $mMem := .JSON.Int "modem_mem_pct" -}}
+              {{- $mWifi := .JSON.Int "modem_wifi_clients" -}}
+              {{- $mLan := .JSON.Int "modem_lan_clients" -}}
+              {{- $mRssi := .JSON.Int "modem_wifi_rssi_min" -}}
               {{- $poTasks := .JSON.Int "po_open_tasks" -}}
               {{- $poHand := .JSON.Int "po_pending_handoffs" -}}
               {{- $poDead := .JSON.Int "po_dead_letters" -}}
@@ -51,6 +57,7 @@ pages:
               {{- $attTxt := .JSON.String "attention_summary" -}}
               DNS: {{ .JSON.Int "dns_latency_ms" }} ms ({{ .JSON.String "dns_coverage_status" }} · %{{ printf "%.1f" $aghPct }} engel) ·
               Hız: {{ if gt $spd 0.0 }}{{ printf "%.0f" $spd }} Mbps ({{ $ping }} ms){{ else }}—{{ end }} ·
+              Modem: {{ if eq $mWan 1 }}WAN Açık{{ else if eq $mWan 0 }}WAN Kapalı{{ else }}—{{ end }}{{ if ge $mCpu 0 }} (CPU %{{ $mCpu }} · RAM %{{ $mMem }}){{ end }}{{ if ge $mWifi 0 }} · {{ $mWifi }} Wi-Fi / {{ $mLan }} LAN{{ if lt $mRssi 0 }} · min {{ $mRssi }} dBm{{ end }}{{ end }} ·
               Ağ Zekâsı: {{ if ge $niOn 0 }}{{ $niOn }} cihaz (etiketsiz: {{ $niUnk }}){{ else }}güncel veri yok{{ end }} ·
               {{ if and (ge $only 0) (gt $pairs 0) }}Modem + ARP: {{ $local }} · Yalnız NetAlertX: {{ $only }} · Son 7 gün: {{ $pairs }} eşleşen tarama · {{ end }}
               Personal Ops: {{ if ge $poTasks 0 }}{{ $poTasks }} açık görev · {{ $poHand }} aktarım · dead-letter {{ $poDead }} · Gmail {{ if eq $poGmail 1 }}OK{{ else }}kontrol{{ end }}{{ else }}—{{ end }}

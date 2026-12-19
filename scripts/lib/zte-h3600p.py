@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
-"""Read-only ZTE H3600P client inventory adapter.
+"""ZTE H3600P telemetry collector and audited control adapter.
 
-Firmware endpoints are private and can change without notice. Keep this
-adapter fail-soft: a malformed or expired response must never replace the
-last known snapshot.
+Firmware endpoints are private and can change without notice. Keep snapshot
+collection fail-soft: a malformed or expired response must never replace the
+last known snapshot. Control operations sign POST payloads with the session
+RSA public key embedded by the router.
 """
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import secrets
 import ssl
 import sys
 import tempfile
@@ -29,20 +33,25 @@ SCHEMA_VERSION = 1
 SUCCESS_MARKERS = frozenset({"", "OK", "SUCC", "SUCCESS"})
 MAC_RE = re.compile(r"^(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}$", re.I)
 IP_RE = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
+HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 FIELD_ALIASES = {
     "mac": "mac",
     "macaddr": "mac",
     "macaddress": "mac",
     "macaddrress": "mac",
+    "admacaddress": "mac",
     "ip": "ip",
+    "ipaddr": "ip",
     "ipaddress": "ip",
     "ipv4": "ip",
     "ipv4address": "ip",
+    "ipv6address": "ipv6",
     "hostname": "name",
     "host": "name",
     "name": "name",
     "devname": "name",
-    "aliasname": "label",
+    "aliasname": "port",
+    "phyportname": "port",
     "label": "label",
     "networktype": "network",
     "accesstype": "network",
@@ -55,11 +64,18 @@ FIELD_ALIASES = {
     "ssid": "ssid",
     "rssi": "rssi",
     "signalstrength": "rssi",
+    "assocrate": "assoc_rate_kbps",
     "active": "active",
+    "onlineduration": "online_duration_sec",
     "linktime": "link_time",
     "connecttime": "connect_time",
     "leasetime": "lease_time",
     "remainingleasetime": "lease_time",
+    "expiredtime": "lease_remaining_sec",
+    "rxbytes": "rx_bytes",
+    "txbytes": "tx_bytes",
+    "rxpkts": "rx_pkts",
+    "txpkts": "tx_pkts",
 }
 
 
@@ -92,6 +108,85 @@ def _page_session_token(html: str) -> str:
             return ""
     match = re.search(r'_sessionTmpToken\s*=\s*"([^"]+)"', html)
     return match.group(1) if match else ""
+
+
+def _extract_public_key_pem(html: str) -> str:
+    match = re.search(r"(-----BEGIN PUBLIC KEY-----.*?-----END PUBLIC KEY-----)", html, re.S)
+    return match.group(1).replace("\\n", "\n") if match else ""
+
+
+def _parse_spki_rsa(pem: str) -> tuple[int, int]:
+    """Decode RSA (n, e) from a SubjectPublicKeyInfo PEM using stdlib only."""
+    b64 = "".join(
+        line.strip()
+        for line in pem.replace("\\n", "\n").splitlines()
+        if line.strip() and not line.startswith("-----")
+    )
+    try:
+        der = base64.b64decode(b64)
+    except (ValueError, TypeError) as exc:
+        raise AdapterError("invalid router public key PEM") from exc
+
+    def read_tlv(buf: bytes, pos: int) -> tuple[int, bytes, int]:
+        if pos + 2 > len(buf):
+            raise AdapterError("truncated ASN.1 structure")
+        tag = buf[pos]
+        pos += 1
+        length = buf[pos]
+        pos += 1
+        if length & 0x80:
+            n_len = length & 0x7F
+            if n_len == 0 or pos + n_len > len(buf):
+                raise AdapterError("invalid ASN.1 length")
+            length = int.from_bytes(buf[pos : pos + n_len], "big")
+            pos += n_len
+        if pos + length > len(buf):
+            raise AdapterError("ASN.1 value out of bounds")
+        return tag, buf[pos : pos + length], pos + length
+
+    tag, outer, _ = read_tlv(der, 0)
+    if tag != 0x30:
+        raise AdapterError("unexpected SPKI outer tag")
+    _, _, pos = read_tlv(outer, 0)
+    tag_b, bitstr, _ = read_tlv(outer, pos)
+    if tag_b != 0x03 or len(bitstr) < 2 or bitstr[0] != 0:
+        raise AdapterError("unexpected SPKI bitstring")
+    tag_r, rsa_seq, _ = read_tlv(bitstr, 1)
+    if tag_r != 0x30:
+        raise AdapterError("unexpected RSA key sequence")
+    tag_n, n_bytes, pos2 = read_tlv(rsa_seq, 0)
+    tag_e, e_bytes, _ = read_tlv(rsa_seq, pos2)
+    if tag_n != 0x02 or tag_e != 0x02:
+        raise AdapterError("unexpected RSA integer tags")
+    n = int.from_bytes(n_bytes, "big")
+    e = int.from_bytes(e_bytes, "big")
+    if n <= 0 or e <= 1:
+        raise AdapterError("invalid RSA modulus/exponent")
+    return n, e
+
+
+def _rsa_pkcs1v15_encrypt_b64(pem: str, text: str) -> str:
+    n, e = _parse_spki_rsa(pem)
+    k = (n.bit_length() + 7) // 8
+    msg = text.encode("utf-8")
+    pad_len = k - len(msg) - 3
+    if pad_len < 8:
+        raise AdapterError("payload too large for router RSA key")
+    ps = bytearray()
+    while len(ps) < pad_len:
+        b = secrets.token_bytes(1)[0]
+        if b != 0:
+            ps.append(b)
+    em = b"\x00\x02" + bytes(ps) + b"\x00" + msg
+    cipher = pow(int.from_bytes(em, "big"), e, n)
+    return base64.b64encode(cipher.to_bytes(k, "big")).decode("ascii")
+
+
+def _safe_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(float(str(value or "").strip()))
+    except (TypeError, ValueError):
+        return default
 
 
 def _safe_xml_fromstring(payload: str) -> ET.Element:
@@ -250,6 +345,17 @@ def _normalize_fields(fields: dict[str, Any], source: str) -> dict[str, Any]:
                 out[alias] = int(float(value_text))
             except (TypeError, ValueError):
                 continue
+        elif alias == "assoc_rate_kbps":
+            kbps = _safe_int(value_text, -1)
+            if kbps > 0:
+                out["link_rate_mbps"] = round(kbps / 1000.0, 1)
+        elif alias in {"online_duration_sec", "lease_remaining_sec", "rx_bytes", "tx_bytes", "rx_pkts", "tx_pkts"}:
+            num = _safe_int(value_text, -1)
+            if num >= 0:
+                out[alias] = num
+        elif alias == "port":
+            if value_text:
+                out[alias] = value_text
         elif alias == "active":
             out[alias] = value_text.lower() in {"1", "true", "yes", "on", "connected"}
         else:
@@ -360,6 +466,7 @@ class ZteH3600P:
         self.password = password
         self.timeout = timeout
         self.session_token = ""
+        self.public_key_pem = ""
         self.logged_in = False
         self.guid = int(time.time() * 1000)
         handlers: list[Any] = [
@@ -389,7 +496,8 @@ class ZteH3600P:
         path: str,
         *,
         params: dict[str, Any] | None = None,
-        form: dict[str, Any] | None = None,
+        form: dict[str, Any] | list[tuple[str, Any]] | None = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> str:
         query = dict(params or {})
         query.setdefault("_", self._next_guid())
@@ -398,16 +506,19 @@ class ZteH3600P:
         if encoded:
             url = f"{url}{'&' if '?' in url else '?'}{encoded}"
         data = urllib.parse.urlencode(form).encode() if form is not None else None
+        headers = {
+            "User-Agent": "Mozilla/5.0 Pi-Gateway modem inventory",
+            "Accept": "application/json, text/xml, */*",
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": f"{self.base_url}/",
+            "Content-Type": "application/x-www-form-urlencoded",
+        }
+        if extra_headers:
+            headers.update(extra_headers)
         request = urllib.request.Request(
             url,
             data=data,
-            headers={
-                "User-Agent": "Mozilla/5.0 Pi-Gateway modem inventory",
-                "Accept": "application/json, text/xml, */*",
-                "X-Requested-With": "XMLHttpRequest",
-                "Referer": f"{self.base_url}/",
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
+            headers=headers,
             method="POST" if form is not None else "GET",
         )
         try:
@@ -418,6 +529,52 @@ class ZteH3600P:
         if _is_session_timeout(payload):
             raise AdapterError("router session expired")
         return payload
+
+    def open_view(self, view_tag: str) -> tuple[str, str]:
+        html = self.request("/", params={"_type": "menuView", "_tag": view_tag})
+        token = _page_session_token(html) or self.session_token
+        if token:
+            self.session_token = token
+        return html, token
+
+    def menu_data(
+        self,
+        tag: str,
+        token: str,
+        *,
+        extra_params: dict[str, Any] | None = None,
+    ) -> str:
+        params: dict[str, Any] = {"_type": "menuData", "_tag": tag, "_sessionTOKEN": token}
+        if extra_params:
+            params.update(extra_params)
+        return self.request("/", params=params)
+
+    def signed_post(
+        self,
+        tag: str,
+        fields: list[tuple[str, str]],
+        *,
+        view_tag: str,
+        extra_params: dict[str, Any] | None = None,
+    ) -> str:
+        if not self.public_key_pem:
+            home = self.request("/")
+            self.public_key_pem = _extract_public_key_pem(home)
+        if not self.public_key_pem:
+            raise AdapterError("router RSA public key unavailable")
+        _, token = self.open_view(view_tag)
+        if not token:
+            raise AdapterError(f"session token unavailable for {view_tag}")
+        body_pairs = list(fields) + [("_sessionTOKEN", token)]
+        body = urllib.parse.urlencode(body_pairs)
+        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+        check_hdr = _rsa_pkcs1v15_encrypt_b64(self.public_key_pem, digest)
+        params: dict[str, Any] = {"_type": "menuData", "_tag": tag}
+        if extra_params:
+            params.update(extra_params)
+        xml = self.request("/", params=params, form=body_pairs, extra_headers={"Check": check_hdr})
+        _para_rows(xml)
+        return xml
 
     def login(self) -> None:
         try:
@@ -470,7 +627,8 @@ class ZteH3600P:
             self.session_token = _text(result.get("sess_token")) or session_token
             self.logged_in = True
             try:
-                self.request("/")
+                home = self.request("/")
+                self.public_key_pem = _extract_public_key_pem(home)
             except AdapterError:
                 pass
             return
@@ -492,72 +650,440 @@ class ZteH3600P:
         except AdapterError:
             pass
 
-    def fetch_devices(self) -> list[dict[str, Any]]:
-        endpoints = (
-            ("hiddenData", "accessdev_data", {"DeveiceType": "ALL"}, "ALL"),
-            ("hiddenData", "accessdev_data", {"DeveiceType": "WLAN"}, "WLAN"),
-            ("menuData", "Localnet_Lan_Clinet_lua.lua", {}, "LAN"),
-            ("menuData", "accessdev_landevs_lua.lua", {}, "LAN"),
-            ("menuData", "accessdev_ssiddev_lua.lua", {}, "WLAN"),
-            ("menuData", "wlan_status_lua.lua", {}, "WLAN"),
-            ("menuData", "topo_lua.lua", {"Action": "GetALLClients"}, "TOPOLOGY"),
-        )
+    def fetch_telemetry(self) -> dict[str, Any]:
+        """Collect read-only router system, WAN, LAN port, Wi-Fi, security & DHCP lease telemetry."""
+        telemetry: dict[str, Any] = {}
+
+        # 1. System info (CPU, RAM, uptime, model, firmware)
+        try:
+            _, tok = self.open_view("statusMgr")
+            sys_info: dict[str, Any] = {}
+            for row in _para_rows(self.menu_data("SystemInfo_lua.lua", tok)):
+                if "cpuusage" in row:
+                    sys_info["cpu_pct"] = _safe_int(row["cpuusage"], -1)
+                if "memoryusage" in row:
+                    sys_info["mem_pct"] = _safe_int(row["memoryusage"], -1)
+                if "uptime" in row:
+                    sys_info["uptime_sec"] = _safe_int(row["uptime"], -1)
+            for row in _para_rows(self.menu_data("devmgr_statusmgr_lua.lua", tok)):
+                for src, dst in (
+                    ("modelname", "model"),
+                    ("hardwarever", "hardware_ver"),
+                    ("softwarever", "software_ver"),
+                ):
+                    if row.get(src):
+                        sys_info[dst] = row[src]
+            if sys_info:
+                telemetry["system"] = sys_info
+        except AdapterError:
+            pass
+
+        # 2. WAN interface & PPPoE INTERNET status (public IP & credentials intentionally omitted)
+        try:
+            _, tok = self.open_view("ethWanStatus")
+            wan: dict[str, Any] = {}
+            eth_rows = _para_rows(self.menu_data("eth_interface_status_lua.lua", tok))
+            if eth_rows:
+                r = eth_rows[0]
+                wan.update({
+                    "eth_status": r.get("status", ""),
+                    "eth_speed_mbps": _safe_int(r.get("linkspeed"), 0),
+                    "eth_duplex": r.get("linkduplex", ""),
+                    "eth_rx_bytes": _safe_int(r.get("bytesreceived"), 0),
+                    "eth_tx_bytes": _safe_int(r.get("bytessent"), 0),
+                    "eth_rx_pkts": _safe_int(r.get("packetsreceived"), 0),
+                    "eth_tx_pkts": _safe_int(r.get("packetssent"), 0),
+                })
+            try:
+                inet_xml = self.menu_data(
+                    "wan_internet_lua.lua",
+                    tok,
+                    extra_params={"TypeUplink": "2", "pageType": "1"},
+                )
+                for r in _para_rows(inet_xml):
+                    if str(r.get("wancname") or "").upper() == "INTERNET" or r.get("strservlist") == "INTERNET":
+                        wan.update({
+                            "conn_status": r.get("connstatus", ""),
+                            "conn_status6": r.get("connstatus6", ""),
+                            "wantype": r.get("wantype", ""),
+                            "ip_mode": r.get("ipmode", ""),
+                            "uptime_sec": _safe_int(r.get("uptime"), 0),
+                            "mtu": _safe_int(r.get("mtu"), 0),
+                            "vlan_id": _safe_int(r.get("vlanid"), 0),
+                            "isp_dns1": normalize_ip(r.get("dns1", "")),
+                            "isp_dns2": normalize_ip(r.get("dns2", "")),
+                            "firewall_enable": r.get("firewallenable") in {"1", "true", "yes"},
+                        })
+                        break
+            except AdapterError:
+                pass
+            if wan:
+                telemetry["wan"] = wan
+        except AdapterError:
+            pass
+
+        # 3. LAN Ethernet ports
+        try:
+            _, tok = self.open_view("LANStatusBar")
+            lan_ports: list[dict[str, Any]] = []
+            for r in _para_rows(self.menu_data("eth_lanstatus_lua.lua", tok)):
+                alias = r.get("aliasname", "")
+                if not alias.upper().startswith("LAN"):
+                    continue
+                lan_ports.append({
+                    "port": alias,
+                    "status": r.get("status", ""),
+                    "speed_mbps": _safe_int(r.get("linkspeed"), 0),
+                    "duplex": r.get("linkduplex", ""),
+                    "rx_bytes": _safe_int(r.get("bytesreceived"), 0),
+                    "tx_bytes": _safe_int(r.get("bytessent"), 0),
+                })
+            if lan_ports:
+                telemetry["lan_ports"] = lan_ports
+        except AdapterError:
+            pass
+
+        # 4. Wi-Fi radios, channels, SSIDs, traffic (passphrases/keys never collected)
+        try:
+            _, tok = self.open_view("WLANStatusBar")
+            wifi_rows = _para_rows(self.menu_data("wlan_status_lua.lua", tok))
+            rd_bands: dict[str, str] = {}
+            ssids_by_id: dict[str, dict[str, Any]] = {}
+            for r in wifi_rows:
+                iid = r.get("instid", "")
+                if iid.startswith("DEV.WIFI.RD") and r.get("band"):
+                    rd_bands[iid] = r["band"]
+                elif iid.startswith("DEV.WIFI.AP"):
+                    rec = ssids_by_id.setdefault(iid, {"instid": iid})
+                    if "alias" in r:
+                        rec["alias"] = r["alias"]
+                    if "essid" in r:
+                        rec["ssid"] = r["essid"]
+                    if "enable" in r:
+                        rec["enabled"] = r["enable"] in {"1", "true", "yes"}
+                    if r.get("wlanviewname"):
+                        rec["radio"] = r["wlanviewname"]
+                    if r.get("channelinused"):
+                        rec["channel"] = _safe_int(r["channelinused"], 0)
+                    if r.get("bandwidthinused"):
+                        rec["bandwidth"] = r["bandwidthinused"]
+                    if "totalbytessent" in r:
+                        rec["tx_bytes"] = _safe_int(r["totalbytessent"], 0)
+                    if "totalbytesreceived" in r:
+                        rec["rx_bytes"] = _safe_int(r["totalbytesreceived"], 0)
+            radios_by_id: dict[str, dict[str, Any]] = {
+                rid: {"id": rid, "band": band} for rid, band in rd_bands.items()
+            }
+            try:
+                _, wtok = self.open_view("wlanBasic")
+                for r in _para_rows(self.menu_data("wlan_basiconoff_lua.lua", wtok)):
+                    rid = r.get("instid", "")
+                    if rid.startswith("DEV.WIFI.RD"):
+                        rec = radios_by_id.setdefault(rid, {"id": rid, "band": r.get("band", "")})
+                        rec["enabled"] = r.get("radiostatus") in {"1", "true", "yes"}
+                for r in _para_rows(self.menu_data("wlan_basicadconf_lua.lua", wtok)):
+                    rid = r.get("instid", "")
+                    if rid.startswith("DEV.WIFI.RD"):
+                        rec = radios_by_id.setdefault(rid, {"id": rid, "band": r.get("band", "")})
+                        if r.get("band"):
+                            rec["band"] = r["band"]
+                        if r.get("channel"):
+                            rec["channel"] = _safe_int(r["channel"], 0)
+                        if r.get("bandwidth"):
+                            rec["bandwidth"] = r["bandwidth"]
+                        if r.get("cardmode"):
+                            rec["mode"] = r["cardmode"]
+                        rec["auto_channel"] = r.get("autochannelenabled") in {"1", "true", "yes"}
+            except AdapterError:
+                pass
+            band_steering: bool | None = None
+            try:
+                _, btok = self.open_view("wlanbandsteer")
+                bs_rows = _para_rows(self.menu_data("wlan_band_steering_lua.lua", btok))
+                if bs_rows and "bandsteering" in bs_rows[0]:
+                    band_steering = bs_rows[0]["bandsteering"] in {"1", "true", "yes"}
+            except AdapterError:
+                pass
+            ssids: list[dict[str, Any]] = []
+            for rec in ssids_by_id.values():
+                rid = rec.get("radio", "")
+                if rid and rid in radios_by_id:
+                    rec["band"] = radios_by_id[rid].get("band", "")
+                ssids.append(rec)
+            telemetry["wifi"] = {
+                "band_steering": band_steering,
+                "radios": sorted(radios_by_id.values(), key=lambda x: x.get("id", "")),
+                "ssids": sorted(ssids, key=lambda x: x.get("instid", "")),
+            }
+        except AdapterError:
+            pass
+
+        # 5. Security & UPnP summary
+        security: dict[str, Any] = {}
+        try:
+            _, tok = self.open_view("firewall")
+            for r in _para_rows(self.menu_data("firewall_config_lua.lua", tok)):
+                if "quickwanfirewall" in r:
+                    security["wan_firewall"] = r["quickwanfirewall"] in {"1", "true", "yes"}
+                if "antiattack" in r:
+                    security["anti_attack"] = r["antiattack"] in {"1", "true", "yes"}
+        except AdapterError:
+            pass
+        try:
+            _, tok = self.open_view("upnp")
+            security["upnp_mappings"] = len(_para_rows(self.menu_data("upnp_portmapping_lua.lua", tok)))
+        except AdapterError:
+            pass
+        try:
+            _, tok = self.open_view("wlanAdvanced")
+            policies = {}
+            for r in _para_rows(self.menu_data("wlan_macfilteraclpolicy_lua.lua", tok)):
+                if r.get("alias") and r.get("aclpolicy"):
+                    policies[r["alias"]] = r["aclpolicy"]
+            if policies:
+                security["mac_filter_policies"] = policies
+        except AdapterError:
+            pass
+        if security:
+            telemetry["security"] = security
+
+        return telemetry
+
+    def fetch_devices(
+        self,
+        wifi_info: dict[str, Any] | None = None,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Collect active Wi-Fi + LAN devices (with RSSI, band, rate, traffic) and DHCP leases."""
+        ssid_band: dict[str, str] = {}
+        for ssid in (wifi_info or {}).get("ssids") or []:
+            alias = str(ssid.get("alias") or "").strip()
+            band = str(ssid.get("band") or "").strip()
+            if alias and band:
+                ssid_band[alias] = band
+        # Fallback ZTE H3600P convention if WLANStatusBar was skipped
+        for n in range(1, 5):
+            ssid_band.setdefault(f"SSID{n}", "2.4GHz")
+        for n in range(5, 9):
+            ssid_band.setdefault(f"SSID{n}", "5GHz")
+
         raw: list[dict[str, Any]] = []
         expired = False
-        for type_name, tag, extra_params, network in endpoints:
+
+        # 1. Active Wi-Fi clients with RSSI, link rate (Mbps), online duration & RX/TX counters
+        try:
+            _, tok = self.open_view("SSIDDevBar")
+            for tag in ("accessdev_ssiddev_lua.lua", "wlanclient_state_count_lua.lua"):
+                try:
+                    payload = self.menu_data(tag, tok)
+                    for item in parse_response(payload, f"{tag}:WLAN"):
+                        item["network"] = "WLAN"
+                        item["active"] = True
+                        port = str(item.get("port") or "")
+                        if port in ssid_band and not item.get("band"):
+                            item["band"] = ssid_band[port]
+                        raw.append(item)
+                except AdapterError as exc:
+                    if str(exc) == "router session expired":
+                        expired = True
+        except AdapterError as exc:
+            if str(exc) == "router session expired":
+                expired = True
+
+        # 2. Active wired LAN clients with physical port & online duration
+        try:
+            _, tok = self.open_view("LANDevsBar")
+            payload = self.menu_data("accessdev_landevs_lua.lua", tok)
+            for item in parse_response(payload, "accessdev_landevs_lua.lua:LAN"):
+                item["network"] = "LAN"
+                item["active"] = True
+                raw.append(item)
+        except AdapterError as exc:
+            if str(exc) == "router session expired":
+                expired = True
+
+        # 3. Fallback hiddenData endpoints (captures anything missed by SSIDDevBar/LANDevsBar)
+        for tag, extra_params, network in (
+            ("accessdev_data", {"DeveiceType": "ALL"}, "ALL"),
+            ("accessdev_data", {"DeveiceType": "WLAN"}, "WLAN"),
+        ):
             try:
-                payload = self.request(
-                    "/",
-                    params={"_type": type_name, "_tag": tag, **extra_params},
-                )
-                raw.extend(parse_response(payload, f"{tag}:{network}"))
+                payload = self.request("/", params={"_type": "hiddenData", "_tag": tag, **extra_params})
+                for item in parse_response(payload, f"{tag}:{network}"):
+                    if network == "WLAN":
+                        item["network"] = "WLAN"
+                    raw.append(item)
             except AdapterError as exc:
                 if str(exc) == "router session expired":
                     expired = True
-                continue
+
+        # 4. DHCP active leases (enriches hostnames & lease_remaining_sec without marking offline leases online)
+        dhcp_leases: list[dict[str, Any]] = []
+        lease_by_mac: dict[str, dict[str, Any]] = {}
+        try:
+            _, tok = self.open_view("lanMgrIpv4")
+            for row in _para_rows(self.menu_data("Localnet_Lan_Clinet_lua.lua", tok)):
+                mac = normalize_mac(row.get("macaddr") or row.get("mac") or "")
+                ip = normalize_ip(row.get("ipaddr") or row.get("ip") or "")
+                if not mac:
+                    continue
+                lease = {
+                    "mac": mac,
+                    "ip": ip,
+                    "name": clean_device_name(row.get("hostname") or row.get("name") or ""),
+                    "port": _text(row.get("phyportname")),
+                    "lease_remaining_sec": _safe_int(row.get("expiredtime"), 0),
+                }
+                dhcp_leases.append(lease)
+                lease_by_mac[mac] = lease
+        except AdapterError:
+            pass
+
         devices = merge_devices(raw)
+        for dev in devices:
+            lease = lease_by_mac.get(dev.get("mac", ""))
+            if lease:
+                if not dev.get("name") and lease.get("name"):
+                    dev["name"] = lease["name"]
+                    dev["confidence"] = "high" if dev.get("mac") and dev.get("ip") else dev.get("confidence", "medium")
+                if lease.get("lease_remaining_sec"):
+                    dev["lease_remaining_sec"] = lease["lease_remaining_sec"]
+                if not dev.get("port") and lease.get("port"):
+                    dev["port"] = lease["port"]
+                    if lease["port"] in ssid_band and not dev.get("band"):
+                        dev["band"] = ssid_band[lease["port"]]
         if not devices:
             if expired:
                 raise AdapterError("router session expired")
             raise AdapterError("no valid device records in router responses")
-        return devices
+        return devices, dhcp_leases
 
     def fetch_lan_dhcp(self) -> dict[str, Any]:
-        html = self.request("/", params={"_type": "menuView", "_tag": "lanMgrIpv4"})
-        token = _page_session_token(html) or self.session_token
+        _, token = self.open_view("lanMgrIpv4")
         if not token:
             raise AdapterError("lan dhcp session token empty")
-        self.session_token = token
-        group_xml = self.request(
-            "/",
-            params={
-                "_type": "menuData",
-                "_tag": "Localnet_Lan_group_lua.lua",
-                "_sessionTOKEN": token,
-            },
-        )
-        relay_xml = self.request(
-            "/",
-            params={
-                "_type": "menuData",
-                "_tag": "Localnet_Lan_dhcp_enable_lua.lua",
-                "_sessionTOKEN": token,
-            },
-        )
+        group_xml = self.menu_data("Localnet_Lan_group_lua.lua", token)
+        relay_xml = self.menu_data("Localnet_Lan_dhcp_enable_lua.lua", token)
         static_xml = ""
         try:
-            static_xml = self.request(
-                "/",
-                params={
-                    "_type": "menuData",
-                    "_tag": "Localnet_LanMgrIpv4_DHCPStaticRule_lua.lua",
-                    "_sessionTOKEN": token,
-                },
-            )
+            static_xml = self.menu_data("Localnet_LanMgrIpv4_DHCPStaticRule_lua.lua", token)
         except AdapterError:
             static_xml = ""
         gateway_ip = os.environ.get("LAN_GATEWAY") or os.environ.get("MODEM_GATEWAY") or "192.168.1.1"
         return parse_lan_dhcp(group_xml, relay_xml, gateway_ip, static_xml=static_xml)
+
+    def ping_diagnostic(self, host: str, *, interface: str = "DEV.IP.IF1", wait_sec: float = 6.0) -> dict[str, Any]:
+        host = host.strip()
+        if not host or not (normalize_ip(host) or HOST_RE.fullmatch(host)):
+            raise AdapterError("invalid diagnostic host")
+        self.signed_post(
+            "networkdiag_ping_lua.lua",
+            [
+                ("IF_ACTION", "PingDiagnosis"),
+                ("_InstID", ""),
+                ("Host", host),
+                ("Interface", interface),
+                ("IPVersion", "IPv4"),
+            ],
+            view_tag="networkDiag",
+        )
+        deadline = time.monotonic() + max(1.0, wait_sec)
+        last: dict[str, str] = {}
+        while time.monotonic() < deadline:
+            time.sleep(1.0)
+            _, tok = self.open_view("networkDiag")
+            rows = _para_rows(self.menu_data("networkdiag_ping_lua.lua", tok))
+            if rows:
+                last = rows[0]
+                if last.get("diagnosticsstate", "").lower() not in {"", "requested", "none"}:
+                    break
+        return {
+            "host": host,
+            "state": last.get("diagnosticsstate", "Unknown"),
+            "result": last.get("pingack") or last.get("pingresult") or "",
+        }
+
+    def add_dhcp_reservation(self, mac: str, ip: str, name: str) -> dict[str, str]:
+        norm_mac = normalize_mac(mac)
+        norm_ip = normalize_ip(ip)
+        clean_name = re.sub(r"[^A-Za-z0-9._-]", "", name.strip())[:32]
+        if not norm_mac or not norm_ip or not clean_name:
+            raise AdapterError("valid MAC, IPv4, and alphanumeric name are required")
+        addr = ipaddress.IPv4Address(norm_ip)
+        if not addr.is_private:
+            raise AdapterError("reservation IP must be a private LAN IPv4 address")
+        self.signed_post(
+            "Localnet_LanMgrIpv4_DHCPStaticRule_lua.lua",
+            [
+                ("IF_ACTION", "Apply"),
+                ("_InstID", "-1"),
+                ("HostCfgViewName", "IGD.LD1.HostCfg"),
+                ("Name", clean_name),
+                ("MACAddr", norm_mac),
+                ("IPAddr", norm_ip),
+            ],
+            view_tag="lanMgrIpv4",
+        )
+        return {"mac": norm_mac, "ip": norm_ip, "name": clean_name}
+
+    def delete_dhcp_reservation(self, mac: str, *, protect_ip: str = "") -> dict[str, str]:
+        norm_mac = normalize_mac(mac)
+        if not norm_mac:
+            raise AdapterError("valid MAC address is required")
+        _, tok = self.open_view("lanMgrIpv4")
+        rows = _para_rows(self.menu_data("Localnet_LanMgrIpv4_DHCPStaticRule_lua.lua", tok))
+        target: dict[str, str] | None = None
+        for r in rows:
+            if normalize_mac(r.get("macaddr") or r.get("mac") or "") == norm_mac:
+                target = r
+                break
+        if not target or not target.get("instid"):
+            raise AdapterError(f"no DHCP reservation found for {norm_mac}")
+        if protect_ip and normalize_ip(target.get("ipaddr", "")) == normalize_ip(protect_ip):
+            raise AdapterError("refusing to delete Pi static DHCP reservation")
+        self.signed_post(
+            "Localnet_LanMgrIpv4_DHCPStaticRule_lua.lua",
+            [
+                ("IF_ACTION", "Delete"),
+                ("_InstID", target["instid"]),
+            ],
+            view_tag="lanMgrIpv4",
+        )
+        return {"mac": norm_mac, "ip": target.get("ipaddr", ""), "instid": target["instid"]}
+
+    def set_guest_wifi(self, enable: bool) -> list[dict[str, Any]]:
+        _, tok = self.open_view("wlanBasic")
+        rows = _para_rows(self.menu_data("wlan_sssidconf_encryoption_lua.lua", tok))
+        targets = [
+            r for r in rows
+            if r.get("instid") in {"DEV.WIFI.AP4", "DEV.WIFI.AP8"}
+            or str(r.get("essid") or "").lower().startswith("misafir")
+        ]
+        if not targets:
+            raise AdapterError("no guest Wi-Fi SSID instances found")
+        updated: list[dict[str, Any]] = []
+        flag = "1" if enable else "0"
+        for r in targets:
+            iid = r["instid"]
+            self.signed_post(
+                "wlan_sssidconf_encryoption_lua.lua",
+                [
+                    ("IF_ACTION", "Apply"),
+                    ("_InstID", iid),
+                    ("Enable", flag),
+                    ("ESSID", r.get("essid") or r.get("alias") or iid),
+                    ("ESSIDHideEnable", r.get("essidhideenable", "0")),
+                ],
+                view_tag="wlanBasic",
+            )
+            updated.append({"instid": iid, "ssid": r.get("essid", ""), "enabled": enable})
+        return updated
+
+    def reboot(self) -> None:
+        self.signed_post(
+            "devmgr_restartmgr_lua.lua",
+            [("IF_ACTION", "Restart")],
+            view_tag="rebootAndReset",
+        )
 
 
 def write_snapshot(
@@ -565,6 +1091,8 @@ def write_snapshot(
     base_url: str,
     devices: list[dict[str, Any]],
     lan_dhcp: dict[str, Any] | None = None,
+    telemetry: dict[str, Any] | None = None,
+    dhcp_leases: list[dict[str, Any]] | None = None,
 ) -> None:
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -577,6 +1105,12 @@ def write_snapshot(
     }
     if lan_dhcp:
         snapshot["lan_dhcp"] = lan_dhcp
+    if telemetry:
+        for key in ("system", "wan", "lan_ports", "wifi", "security"):
+            if telemetry.get(key):
+                snapshot[key] = telemetry[key]
+    if dhcp_leases:
+        snapshot["dhcp_leases"] = dhcp_leases
     fd, temp_path = tempfile.mkstemp(
         prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
     )
@@ -612,6 +1146,18 @@ def self_check() -> None:
     assert parsed[0]["name"] == "M2003J15SC"
     assert parsed[0]["mac"] == "aa:bb:cc:dd:ee:01"
     assert parsed[0]["ip"] == "192.0.2.10"
+    ssid_xml = """
+    <ajax_response_xml_root>
+      <IF_ERRORSTR>SUCC</IF_ERRORSTR>
+      <OBJ_WLAN_AD_ID><Instance>
+        <ParaName>RSSI</ParaName><ParaValue>-68</ParaValue>
+        <ParaName>AssocRate</ParaName><ParaValue>1201000</ParaValue>
+        <ParaName>ADMACAddress</ParaName><ParaValue>AA-BB-CC-DD-EE-01</ParaValue>
+      </Instance></OBJ_WLAN_AD_ID>
+    </ajax_response_xml_root>
+    """
+    ssid_parsed = parse_response(ssid_xml, "accessdev_ssiddev_lua.lua:WLAN")
+    assert ssid_parsed[0]["rssi"] == -68 and ssid_parsed[0]["link_rate_mbps"] == 1201.0
     liquid = """
     <ajax_response_xml_root>
       <IF_ERRORSTR>SUCC</IF_ERRORSTR>
@@ -625,8 +1171,8 @@ def self_check() -> None:
     liquid_parsed = parse_response(liquid, "hiddenData")
     assert liquid_parsed[0]["name"] == "iPhone"
     assert liquid_parsed[0]["mac"] == "aa:bb:cc:dd:ee:02"
-    merged = merge_devices(parsed + [{"mac": parsed[0]["mac"], "ip": "", "name": "M2003J15SC", "source": "topology"}])
-    assert len(merged) == 1
+    merged = merge_devices(parsed + ssid_parsed + [{"mac": parsed[0]["mac"], "ip": "", "name": "M2003J15SC", "source": "topology"}])
+    assert len(merged) == 1 and merged[0]["rssi"] == -68 and merged[0]["link_rate_mbps"] == 1201.0
     assert "last_seen" in merged[0]
     assert "source" in merged[0]
     assert merged[0]["privacy_mac"] is True
@@ -686,6 +1232,23 @@ def self_check() -> None:
     assert lan_static["static_leases"][0]["mac"] == "aa:bb:cc:dd:ee:50"
     assert lan_static["static_leases"][0]["ip"] == "192.0.2.50"
     assert _page_session_token(r'_sessionTmpToken = "\x31\x32";') == "12"
+    # Verify SPKI RSA-PKCS1v15 signing round-trip with a synthetic 512-bit public key DER
+    def _der_len(n: int) -> bytes:
+        if n < 0x80:
+            return bytes([n])
+        b = n.to_bytes((n.bit_length() + 7) // 8, "big")
+        return bytes([0x80 | len(b)]) + b
+    def _der_tlv(tag: int, body: bytes) -> bytes:
+        return bytes([tag]) + _der_len(len(body)) + body
+    test_n = (1 << 511) + 123456789123456789123456789123456789123456789123456789123456789
+    n_der = b"\x00" + test_n.to_bytes(64, "big")
+    e_der = (65537).to_bytes(3, "big")
+    rsa_seq = _der_tlv(0x30, _der_tlv(0x02, n_der) + _der_tlv(0x02, e_der))
+    spki = _der_tlv(0x30, _der_tlv(0x30, b"\x06\x01\x00") + _der_tlv(0x03, b"\x00" + rsa_seq))
+    test_pem = "-----BEGIN PUBLIC KEY-----\n" + base64.b64encode(spki).decode() + "\n-----END PUBLIC KEY-----"
+    assert _parse_spki_rsa(test_pem) == (test_n, 65537)
+    enc = _rsa_pkcs1v15_encrypt_b64(test_pem, "a" * 32)
+    assert len(base64.b64decode(enc)) == 64
     try:
         _para_rows("<!DOCTYPE foo [<!ENTITY xxe '1'>]><r/>")
     except AdapterError:
@@ -696,19 +1259,45 @@ def self_check() -> None:
     print("[zte-h3600p] self-check OK")
 
 
+def _refresh_snapshot(client: ZteH3600P, url: str, output: str) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    telemetry = client.fetch_telemetry()
+    devices, dhcp_leases = client.fetch_devices(wifi_info=telemetry.get("wifi"))
+    lan_dhcp: dict[str, Any] = {}
+    try:
+        lan_dhcp = client.fetch_lan_dhcp()
+    except AdapterError as exc:
+        print(f"[zte-h3600p] WARN lan dhcp: {exc}", file=sys.stderr)
+    write_snapshot(
+        output,
+        url,
+        devices,
+        lan_dhcp=lan_dhcp or None,
+        telemetry=telemetry or None,
+        dhcp_leases=dhcp_leases or None,
+    )
+    return devices, lan_dhcp, telemetry
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="ZTE H3600P read-only inventory snapshot")
+    parser = argparse.ArgumentParser(description="ZTE H3600P telemetry and control adapter")
     parser.add_argument("--self-check", action="store_true")
+    parser.add_argument("--action", default="snapshot",
+                        choices=("snapshot", "ping", "dhcp-reserve", "dhcp-unreserve", "guest-wifi", "reboot"))
     parser.add_argument("--output", default="")
     parser.add_argument("--url", default=os.environ.get("MODEM_URL", "https://192.168.1.1"))
     parser.add_argument("--username", default=os.environ.get("MODEM_USERNAME", ""))
     parser.add_argument("--password", default=os.environ.get("MODEM_PASSWORD", ""))
     parser.add_argument("--timeout", type=float, default=float(os.environ.get("MODEM_HTTP_TIMEOUT_SEC", "8")))
+    parser.add_argument("--host", default="")
+    parser.add_argument("--mac", default="")
+    parser.add_argument("--ip", default="")
+    parser.add_argument("--name", default="")
+    parser.add_argument("--state", choices=("on", "off"), default="off")
     args = parser.parse_args()
     if args.self_check:
         self_check()
         return 0
-    if not args.output or not args.username or not args.password:
+    if not args.username or not args.password or (args.action == "snapshot" and not args.output):
         print("[zte-h3600p] credentials/output missing", file=sys.stderr)
         return 2
     scheme = urllib.parse.urlsplit(args.url).scheme.lower()
@@ -728,26 +1317,46 @@ def main() -> int:
         )
 
     lan_dhcp: dict[str, Any] = {}
+    devices: list[dict[str, Any]] = []
+    telemetry: dict[str, Any] = {}
     for attempt in range(2):
         client = ZteH3600P(args.url, args.username, args.password, args.timeout)
-        lan_dhcp = {}
         try:
             client.login()
-            devices = client.fetch_devices()
-            try:
-                lan_dhcp = client.fetch_lan_dhcp()
-            except AdapterError as exc:
-                print(f"[zte-h3600p] WARN lan dhcp: {exc}", file=sys.stderr)
-            write_snapshot(args.output, args.url, devices, lan_dhcp=lan_dhcp or None)
+            if args.action == "snapshot":
+                devices, lan_dhcp, telemetry = _refresh_snapshot(client, args.url, args.output)
+            elif args.action == "ping":
+                res = client.ping_diagnostic(args.host)
+                print(json.dumps(res, ensure_ascii=False))
+            elif args.action == "dhcp-reserve":
+                res = client.add_dhcp_reservation(args.mac, args.ip, args.name)
+                if args.output:
+                    _refresh_snapshot(client, args.url, args.output)
+                print(f"[zte-h3600p] DHCP reservation added: {res['name']} {res['mac']} -> {res['ip']}")
+            elif args.action == "dhcp-unreserve":
+                res = client.delete_dhcp_reservation(args.mac, protect_ip=os.environ.get("PI_STATIC_IP", ""))
+                if args.output:
+                    _refresh_snapshot(client, args.url, args.output)
+                print(f"[zte-h3600p] DHCP reservation deleted: {res['mac']} ({res['ip']})")
+            elif args.action == "guest-wifi":
+                updated = client.set_guest_wifi(args.state == "on")
+                if args.output:
+                    _refresh_snapshot(client, args.url, args.output)
+                print(f"[zte-h3600p] Guest Wi-Fi {'enabled' if args.state == 'on' else 'disabled'}: {len(updated)} SSID(s)")
+            elif args.action == "reboot":
+                client.reboot()
+                print("[zte-h3600p] Modem reboot triggered")
             break
         except AdapterError as exc:
             if attempt == 0 and str(exc) == "router session expired":
                 print("[zte-h3600p] session expired; renewing once", file=sys.stderr)
             else:
-                print(f"[zte-h3600p] snapshot not updated: {exc}", file=sys.stderr)
+                print(f"[zte-h3600p] {args.action} failed: {exc}", file=sys.stderr)
                 return 1
         finally:
             client.logout()
+    if args.action != "snapshot":
+        return 0
     pi_ip = os.environ.get("PI_STATIC_IP", "").strip()
     if lan_dhcp.get("dns1") and pi_ip and lan_dhcp["dns1"] != pi_ip:
         print(
@@ -759,6 +1368,9 @@ def main() -> int:
     extra = ""
     if lan_dhcp.get("dns1"):
         extra = f" dns1={lan_dhcp['dns1']} dns2={lan_dhcp.get('dns2') or '-'}"
+    sys_info = telemetry.get("system") or {}
+    if sys_info:
+        extra += f" cpu={sys_info.get('cpu_pct', '?')}% mem={sys_info.get('mem_pct', '?')}%"
     print(f"[zte-h3600p] snapshot updated: {len(devices)} devices{extra}")
     return 0
 

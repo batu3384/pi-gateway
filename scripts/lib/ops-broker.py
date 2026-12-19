@@ -37,6 +37,9 @@ ACTION_SCRIPTS = {
 HELP = """pi-gateway-ops commands:
   status | snapshot | brief          read-only status cards
   report dns|ssd|backup|adguard|turns|network|modem|logs read-only reports
+  modem status | clients | ping <host>
+  modem dhcp-reserve <mac> <ip> <name> | dhcp-unreserve <mac>
+  modem guest-wifi on|off | reboot [confirm]
   ps                                 container states
   logs <container> [lines<=300]      container logs
   journal <unit> [lines<=300]        pi-gateway/openbot unit journal
@@ -76,6 +79,11 @@ def lines_arg(args: list[str]) -> str:
     return n
 
 
+def as_root(script: str, *args: str) -> list[str]:
+    return ["env", f"REMOTE_DIR={REMOTE_DIR}", "LC_ALL=C.UTF-8",
+            "bash", str(LIB / "scripts/pi" / script), *args]
+
+
 def plan(tokens: list[str]) -> tuple[list[str], bool]:
     """Map a request to (argv, is_action). Raises ValueError for anything not allowlisted."""
     cmd, args = tokens[0], tokens[1:]
@@ -83,6 +91,21 @@ def plan(tokens: list[str]) -> tuple[list[str], bool]:
         return as_user(READ_SCRIPTS[cmd]), False
     if cmd == "report" and len(args) == 1 and args[0] in REPORTS:
         return as_user(["ops-report.sh", "--stdout"], args[0]), False
+    if cmd == "modem" and args:
+        sub, rest = args[0], args[1:]
+        if sub in ("status", "clients") and not rest:
+            return as_root("modem-ctl.sh", sub), False
+        if sub == "ping" and len(rest) == 1:
+            return as_root("modem-ctl.sh", "ping", rest[0]), False
+        if sub == "dhcp-reserve" and len(rest) == 3:
+            return as_root("modem-ctl.sh", "dhcp-reserve", *rest), True
+        if sub == "dhcp-unreserve" and len(rest) == 1:
+            return as_root("modem-ctl.sh", "dhcp-unreserve", rest[0]), True
+        if sub == "guest-wifi" and rest in (["on"], ["off"]):
+            return as_root("modem-ctl.sh", "guest-wifi", rest[0]), True
+        if sub == "reboot" and rest in ([], ["confirm"]):
+            return as_root("modem-ctl.sh", "reboot", *rest), True
+        raise ValueError("modem subcommand not allowed")
     if cmd == "ps" and not args:
         return ["docker", "ps", "-a", *docker_project_filter(), "--format", "table {{.Names}}\t{{.Status}}"], False
     if cmd == "logs" and 1 <= len(args) <= 2:
@@ -151,7 +174,15 @@ def self_check() -> None:
     assert plan(["report", "dns"])[0][-2:] == ["--stdout", "dns"]
     assert plan(["recover", "confirm"])[1] is True and plan(["recover", "confirm"])[0][-1] == "onay"
     assert plan(["journal", "pi-gateway-health.service", "50"])[0][:3] == ["journalctl", "-u", "pi-gateway-health.service"]
-    for bad in (["journal", "ssh.service"], ["report", "x"], ["status", "extra"], ["rm"], ["journal", "openbot.service", "999"]):
+    assert plan(["modem", "status"])[1] is False and plan(["modem", "status"])[0][-1] == "status"
+    assert plan(["modem", "clients"])[1] is False and plan(["modem", "clients"])[0][-1] == "clients"
+    assert plan(["modem", "ping", "1.1.1.1"])[1] is False
+    assert plan(["modem", "guest-wifi", "off"])[1] is True
+    assert plan(["modem", "dhcp-reserve", "aa:bb:cc:dd:ee:01", "192.168.1.55", "mac"])[1] is True
+    assert plan(["modem", "reboot", "confirm"])[1] is True
+    for bad in (["journal", "ssh.service"], ["report", "x"], ["status", "extra"], ["rm"],
+                ["journal", "openbot.service", "999"], ["modem"], ["modem", "reset"],
+                ["modem", "guest-wifi", "maybe"], ["modem", "reboot", "now"]):
         try:
             plan(bad)
         except ValueError:

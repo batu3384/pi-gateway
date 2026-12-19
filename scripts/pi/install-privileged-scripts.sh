@@ -54,6 +54,7 @@ SCRIPTS=(
   scripts/pi/ensure-netalert-db-access.sh
   scripts/pi/wait-adguard-dns.sh
   scripts/pi/sync-modem-inventory.sh
+  scripts/pi/modem-ctl.sh
   scripts/lib/adguard-metrics.py
   scripts/lib/sync-adguard-clients.py
   scripts/lib/adguard-filters.py
