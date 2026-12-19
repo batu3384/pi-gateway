@@ -96,10 +96,13 @@ ZIP oluşturulur. Var olan ZIP değişmez; otomatik silme veya yükleme yoktur.
   geçiş veya seçilen zamanın ±5 dakikası. Sonraki süre dolmamışsa `preliminary`.
   VictoriaMetrics 30 saniyede bir okur, ağ ölçümü yaklaşık beş dakikada bir
   güncellenir. Aynı `probe_at` tek ölçümdür. Kısa kesintiler kaçabilir.
-- `pi-gateway-ops report performance`: son başarılı sürümden 1, 24 ve 168
-  saat sonra önceki haftayla karşılaştırma. Farklı yük, eksik veri veya yeni
-  dağıtım denemesi karşılaştırmayı sınırlayabilir. DNS p95, diğer metrikler
-  medyan; rutin gecikmesi en yüksek değerdir.
+- `pi-gateway-ops report performance [sürüm]`: son başarılı sürümü (veya seçilen
+  sürümü) 1, 24 ve 168 saat sonra önceki haftayla kıyaslar. Farklı yük, eksik veri
+  veya karşılaştırma dönemindeki başarısız dağıtım/geri dönüş denemeleri
+  (`mixed_baseline`) karşılaştırmayı sınırlar. DNS p95 (`unique_probes` ile
+  yinelenen örnek ayrımı), diğer metrikler medyan; rutin gecikmesi en yüksek değerdir.
 - `pi-gateway-ops report forecast`: en az 14 tam UTC günü, iki ardışık
-  üç günlük pencere. `transition` rapor sonucudur, otomatik alarm değildir.
-  Tekrar okunan aynı günün sonucunu ikinci olay olarak saymayın.
+  üç günlük pencere. Tek seferlik kalıcı seviye artışı `step_shift`, %90 üzeri
+  sabit disk doluluğu `critical_plateau`, sürekli artış `rising` olarak ayrılır.
+  `transition` rapor sonucudur, otomatik alarm değildir. Tekrar okunan aynı günün
+  sonucunu ikinci olay olarak saymayın.

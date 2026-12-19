@@ -102,6 +102,7 @@ if [[ -d "$native" ]]; then
   fi
   [[ ! -d "$native/fleet/spider/basvurular" ]] || db_args+=(--require openbot-fleet/spider/basvurular/spider.db)
   [[ ! -d "$native/OpenBot/Shared/Data" ]] || db_args+=(--require openbot-user/Shared/Data/agent-data.db)
+  [[ ! -f "$native/OpenBot/Shared/Data/personal-intel.db" ]] || db_args+=(--require openbot-user/Shared/Data/personal-intel.db)
   if [[ "${BACKUP_INCLUDE_DEVIN_SESSIONS:-true}" == true && -f "$native/devin-cli/sessions.db" ]]; then
     db_args+=(--require openbot-devin/sessions.db)
   fi

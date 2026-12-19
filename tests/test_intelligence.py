@@ -360,3 +360,173 @@ class Intelligence(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), original)
         with closing(sqlite3.connect(self.path.with_name("personal-intel.db"))) as db:
             self.assertEqual(db.execute("SELECT decision FROM observations").fetchone()[0], "digest")
+
+    def test_preflight_conflicts_ownership_and_date_only_guards(self):
+        # P1-04, P2-06, P2-08
+        with closing(sqlite3.connect(self.path)) as db, db:
+            # Ongoing class 09:45-10:45, interview 10:10-10:50, meeting 10:35-10:55 (now=10:00)
+            db.execute(
+                "INSERT INTO calendar_events(event_id,title,start_at,end_at,source,status,updated_at,is_all_day) "
+                "VALUES('cls-1','Ders','2026-12-12T09:45:00Z','2026-12-12T10:45:00Z','dijitaluni','confirmed',?,0)",
+                (NOW,),
+            )
+            db.execute(
+                "INSERT INTO calendar_events(event_id,title,start_at,end_at,source,status,updated_at,is_all_day) "
+                "VALUES('int-1','Mulakat','2026-12-12T10:10:00Z','2026-12-12T10:50:00Z','google','confirmed',?,0)",
+                (NOW,),
+            )
+            db.execute(
+                "INSERT INTO calendar_events(event_id,title,start_at,end_at,source,status,updated_at,is_all_day) "
+                "VALUES('mtg-1','Toplanti','2026-12-12T10:35:00Z','2026-12-12T10:55:00Z','google','confirmed',?,0)",
+                (NOW,),
+            )
+            # Same source_ref as a DijitalUni calendar event, but from Gmail for Spider -> must NOT merge!
+            db.execute(
+                "INSERT INTO calendar_events(event_id,title,start_at,end_at,source,status,updated_at,is_all_day) "
+                "VALUES('shared-ref','Akademik','2026-12-12T10:20:00Z','2026-12-12T11:00:00Z','dijitaluni','confirmed',?,0)",
+                (NOW,),
+            )
+            db.execute(
+                "INSERT INTO tasks(task_id,title,category,owner_agent,status,priority,due_at,next_remind_at,source,source_ref,created_at,updated_at) "
+                "VALUES('t-gmail-int','Mulakat','interview','spider','open','critical','2026-12-12T10:20:00Z',NULL,'gmail','shared-ref',?,?)",
+                (NOW, NOW),
+            )
+            # Date-only academic task at midnight Istanbul (2026-12-12T21:00:00Z = 2026-12-13T00:00:00+03:00)
+            db.execute(
+                "INSERT INTO tasks(task_id,title,category,owner_agent,status,priority,due_at,next_remind_at,source,source_ref,created_at,updated_at,due_is_date_only) "
+                "VALUES('t-dateonly','Odev','academic','dijitaluni','open','high','2026-12-12T21:00:00Z',NULL,'dijitaluni','du-1',?,?,1)",
+                (NOW, NOW),
+            )
+        cards = self.op("preflight")
+        int_cards = [c for c in cards if c["start"] == "2026-12-12T10:10:00Z"]
+        self.assertEqual(len(int_cards), 1)
+        # Interview overlaps ongoing class (09:45-10:45), meeting (10:35-10:55), and the 10:20 cards
+        self.assertGreaterEqual(int_cards[0]["conflicts"], 2)
+        owners_1020 = sorted(c["owner"] for c in cards if c["start"] == "2026-12-12T10:20:00Z")
+        self.assertEqual(owners_1020, ["dijitaluni", "spider"])
+        # Date-only task must NOT emit a midnight preflight card at 20:45Z (23:45 Istanbul)
+        self.assertEqual(self.op("preflight", now="2026-12-12T20:45:00Z"), [])
+
+    def test_notice_priority_preservation_and_expectation_order(self):
+        # P2-01 + P2-05
+        self.op("focus", mode="focus", until="2026-12-12T14:00:00Z")
+        self.op("notice", id="crit-1", priority="critical", expires="2026-12-12T16:00:00Z")
+        replayed = self.op("notice", id="crit-1")
+        self.assertEqual(replayed["priority"], "critical")
+        self.assertEqual(replayed["expires"], "2026-12-12T16:00:00Z")
+        downgrade_attempt = self.op("notice", id="crit-1", priority="medium")
+        self.assertEqual(downgrade_attempt["priority"], "critical")
+        self.assertEqual(self.op("overview")["decisions"]["notice:crit-1"][0], "immediate")
+        # Explicit downgrade allowed when requested
+        self.assertEqual(self.op("notice", id="crit-1", priority="low", allow_downgrade=True)["priority"], "low")
+
+        # Zero-length absence interval rejected; late-arriving found proof accepted
+        exp = self.op(
+            "expect", id="late-1", owner="iron", source="gmail", proof="reply",
+            deadline="2026-12-12T08:00:00Z", grace=60,
+        )
+        with self.assertRaises(ValueError):
+            self.op(
+                "evidence", id="late-1", owner="iron", source="gmail", proof="reply",
+                version=exp["version"], result="absent", receipt="r0",
+                since="2026-12-12T08:00:00Z", checked="2026-12-12T08:00:00Z",
+            )
+        self.op(
+            "evidence", id="late-1", owner="iron", source="gmail", proof="reply",
+            version=exp["version"], result="absent", receipt="r1",
+            since="2026-12-12T07:00:00Z", checked="2026-12-12T10:00:00Z",
+        )
+        found = self.op(
+            "evidence", id="late-1", owner="iron", source="gmail", proof="reply",
+            version=exp["version"], result="found", receipt="r-late-found",
+            checked="2026-12-12T09:30:00Z",
+        )
+        self.assertEqual(found["status"], "found")
+
+    def test_simulator_deficit_work_overlap_and_refund_ledger(self):
+        # P2-02: oversubscription deficit + out-of-window fixed events ignored
+        sim = self.op(
+            "simulate", added_minutes=0, block=60, rest=120, movable=10080,
+            fixed=[
+                {"start": "2027-06-01T10:00:00Z", "end": "2027-06-01T12:00:00Z"},
+                {"start": "2027-06-01T11:00:00Z", "end": "2027-06-01T13:00:00Z"},
+            ],
+        )
+        self.assertEqual(sim["verdict"], "deficit")
+        self.assertLess(sim["remaining_minutes"], 0)
+        self.assertEqual(sim["fixed_conflicts"], 0)
+        self.assertEqual(sim["out_of_window_fixed"], 2)
+
+        # P2-03: overlapping work sessions rejected; 2 days of 10 sessions stays insufficient
+        self.op("work", id="w1", category="code", actual=60, finished="2026-11-15T10:00:00Z")
+        with self.assertRaises(ValueError):
+            self.op("work", id="w2", category="code", actual=60, finished="2026-11-15T10:30:00Z")
+        for i in range(1, 5):
+            self.op("work", id=f"d1-{i}", category="code", actual=30, finished=f"2026-11-15T{11 + i:02d}:00:00Z")
+        for i in range(5):
+            self.op("work", id=f"d2-{i}", category="code", actual=30, finished=f"2026-12-05T{10 + i:02d}:00:00Z")
+        cap = self.op("capacity")
+        self.assertEqual(cap["model"], "user_estimates")
+
+        # P2-04: refund receipt immutability + pre-delivery full refund cancels delivery expectation
+        self.op(
+            "purchase", order="ord-rf", item="it-1", vendor="shop", currency="TRY", total=1000,
+            ordered="2026-12-01", delivery_due="2026-12-20", refund_due="2026-12-25",
+        )
+        self.op("purchase", order="ord-rf", item="it-1", verified=150, receipt="rec-1")
+        with self.assertRaises(ValueError):
+            self.op("purchase", order="ord-rf", item="it-1", verified=1000, receipt="rec-1")
+        with self.assertRaises(ValueError):
+            self.op("purchase", order="ord-rf", item="it-1", verified=150, receipt="rec-other")
+        self.op("purchase", order="ord-rf", item="it-1", verified=1000, receipt="rec-2")
+        self.assertEqual(self.op("expectations"), [])
+        with closing(sqlite3.connect(self.path.with_name("personal-intel.db"))) as idb:
+            exps = dict(idb.execute("SELECT proof, status FROM expectations").fetchall())
+        self.assertEqual(exps["delivery"], "cancelled")
+        self.assertEqual(exps["refund"], "found")
+
+    def test_career_dedup_and_infra_step_shift_and_mixed_baseline(self):
+        # P2-07 + H18
+        spider_path = self.path.with_name("spider-dedup.db")
+        with closing(sqlite3.connect(spider_path)) as db, db:
+            db.execute(
+                "CREATE TABLE ilan(platform TEXT, ilan_id TEXT, baslik TEXT, sirket TEXT, "
+                "ozet TEXT, ilan_aktif INTEGER)"
+            )
+            db.execute("INSERT INTO ilan VALUES('kariyer','dup-1','Dev','Acme','python',1)")
+        with closing(sqlite3.connect(spider_path)) as db:
+            with self.assertRaises(ValueError):
+                CAREER["skills"](
+                    db,
+                    NOW,
+                    known=[],
+                    reviewed=[
+                        {"platform": "kariyer", "job": "dup-1", "canonical_id": "c1", "required": ["python"], "other_conditions_met": True},
+                        {"platform": "kariyer", "job": "dup-1", "canonical_id": "c2", "required": ["python"], "other_conditions_met": True},
+                    ],
+                )
+        docs_dir = self.path.with_name("docs_dedup")
+        docs_dir.mkdir()
+        (docs_dir / "cv.pdf").write_bytes(b"%PDF-1.7\n%%EOF\n")
+        with self.assertRaises(ValueError):
+            CAREER["documents"](
+                docs_dir,
+                NOW,
+                required={"CV": None, "cv": None},
+                selected={"CV": {"name": "cv.pdf"}, "cv": {"name": "cv.pdf"}},
+                max_bytes=10000,
+            )
+
+        # H21 + H22
+        self.assertEqual(INFRA["trend"]([5] * 8 + [10] * 6, 2)["status"], "step_shift")
+        self.assertEqual(INFRA["trend"]([92] * 14, 2, high_limit=90)["status"], "critical_plateau")
+        base_dt = datetime.fromisoformat("2026-12-10T10:00:00+00:00")
+        base = int(base_dt.timestamp())
+        state = self.path.with_name("state_attempt")
+        state.mkdir()
+        (state / "release-history").write_text(
+            "deploy-attempted v0 2026-12-03T10:30:00Z code\n"
+            "deployed-version v1 2026-12-10T10:00:00Z code\n"
+        )
+        perf = INFRA["performance"](base + 4000, root=state)
+        self.assertEqual(perf["windows"]["1h"]["status"], "mixed_baseline")

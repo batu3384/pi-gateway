@@ -71,8 +71,45 @@ echo "Pi=${PI_IP} gateway=${GATEWAY_IP} (ARP + son ${QUERY_LIMIT} sorgu)"
 
 COOKIE="$(mktemp)"
 trap 'rm -f "$COOKIE"' EXIT
-agh_login "http://127.0.0.1:${ADGUARD_WEB_PORT}" "$COOKIE" "$AGH_ADMIN_USER" "$AGH_ADMIN_PASSWORD" \
-  || { note_fail "AdGuard API login"; exit 1; }
+if ! agh_login "http://127.0.0.1:${ADGUARD_WEB_PORT}" "$COOKIE" "$AGH_ADMIN_USER" "$AGH_ADMIN_PASSWORD" 3; then
+  python3 - "${ADGUARD_DNS_COVERAGE_STATE_PATH:-/var/lib/pi-gateway/dns-coverage-state.json}" <<'PY' || true
+import json, os, sys, tempfile
+from datetime import datetime, timezone
+
+path = sys.argv[1]
+payload = {
+    "ts": datetime.now(timezone.utc).isoformat(),
+    "status": "unknown",
+    "exit_code": 12,
+    "coverage_percent": -1,
+    "active_devices": 0,
+    "using_pi_dns": 0,
+    "verified_clients": {},
+    "reported_devices": 0,
+    "unverified_devices": 0,
+    "low_activity_count": 0,
+    "silent_count": 0,
+    "conflict_count": 0,
+    "querylog_truncated": False,
+    "oldest_query_age_sec": -1,
+    "inventory_fresh": False,
+    "netalert_db_readable": False,
+    "ipv6_query_clients": 0,
+    "protocol_unknown": True,
+    "api_login_failed": True,
+}
+directory = os.path.dirname(path) or "."
+os.makedirs(directory, exist_ok=True)
+fd, tmp = tempfile.mkstemp(prefix=".dns-coverage-", dir=directory)
+with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    json.dump(payload, fh, ensure_ascii=False)
+    fh.write("\n")
+os.chmod(tmp, 0o600)
+os.replace(tmp, path)
+PY
+  note_fail "AdGuard API login"
+  exit 1
+fi
 
 export COOKIE PI_IP GATEWAY_IP LAN_NET_PREFIX LAN_SUBNET_CIDR QUERY_LIMIT MIN_QUERIES MIN_COVERAGE BYPASS_CHECK ADGUARD_WEB_PORT REMOTE_DIR MODEM_INVENTORY_PATH MODEM_INVENTORY_STALE_SEC MODEM_INVENTORY_REQUIRED MODEM_INVENTORY_ENABLED NETALERTX_RECENCY_SEC QUERY_RECENCY_SEC
 set +e
@@ -376,7 +413,8 @@ snapshot_ips = set(modem["ips"])
 if modem["fresh"]:
     modem_ips = snapshot_ips
     active_ips = modem_ips & (online_ips | query_ips | recent_netalert_ips)
-    unknown_ips = sorted((online_ips | query_ips) - modem_ips)
+    unknown_ips = sorted(online_ips - modem_ips)
+    departed_query_ips = sorted((query_ips - modem_ips) - online_ips)
     stale_ips = sorted(
         ip for ip in (modem_ips | idle_ips)
         if ip not in active_ips and ip not in recent_netalert_ips
@@ -385,6 +423,7 @@ else:
     modem_ips = set()
     active_ips = online_ips | query_ips | recent_netalert_ips
     unknown_ips = []
+    departed_query_ips = []
     stale_ips = sorted(
         ip for ip in (snapshot_ips | idle_ips)
         if clients.get(ip, 0) == 0 and ip not in recent_netalert_ips
@@ -434,6 +473,8 @@ for ip in stale_ips:
     print(f"  [STALE] {ip}{host_label(ip)} ({mac_for(ip)}, {seen_label(ip)}): aktiflik kaniti yok")
 for ip in unknown_ips:
     print(f"  [UNKNOWN] {ip}{host_label(ip)} ({mac_for(ip)}, {seen_label(ip)}): modem snapshot'ta yok")
+for ip in departed_query_ips:
+    print(f"  [RECENT_DEPARTED] {ip}{host_label(ip)} ({mac_for(ip)}, {seen_label(ip)}): son sorguda Pi DNS kullandi, modemde artik aktif degil")
 if ipv6_query_clients:
     print(
         "  [IPV6_DNS_QUERY] "

@@ -520,6 +520,154 @@ class PersonalOpsTests(unittest.TestCase):
             self.assertEqual(rep["spider"]["total_applications"], 1)
             self.assertEqual(rep["spider"]["missing_applied_addresses"], 1)
 
+    def test_handoff_reschedule_roundtrip_and_factory_retry_cap(self):
+        stamp = "2026-12-17T10:00:00Z"
+        sent: list[tuple[str, str]] = []
+
+        class FakeSpider:
+            def send(self, text, client_id):
+                sent.append((text, client_id))
+                return f"del-rt-{len(sent)}"
+
+            def status(self, delivery_id):
+                return "completed"
+
+        def broken_factory():
+            raise RuntimeError("openbot unreachable")
+
+        with contextlib.closing(MOD.connect(self.db)) as con:
+            # P1-02: due A -> B -> A must produce a fresh handoff instead of colliding with obsolete signature.
+            res = MOD.ingest_mail(
+                con, message_id="m-rt-1", thread_id="th-rt", sender="hr@acme.com",
+                subject="Mülakat A-B-A", received_at=stamp, category="interview",
+                priority="critical", routed_to="spider", due_at="2026-12-18T16:00:00+03:00",
+                now_str=stamp,
+            )
+            tid = res["task"]["task_id"]
+            src_ref = res["task"]["source_ref"]
+            with self.assertRaises(RuntimeError):
+                MOD.dispatch_handoffs(con, broken_factory, now_str=stamp)
+            # Move due time 16:00 -> 17:00 -> 16:00 on the same task
+            MOD.upsert_task(
+                con, title="Mülakat A-B-A", source="gmail", source_ref=src_ref,
+                owner_agent="spider", priority="critical", category="interview",
+                due_at="2026-12-18T17:00:00+03:00", now_str="2026-12-17T10:01:00Z",
+            )
+            MOD.upsert_task(
+                con, title="Mülakat A-B-A", source="gmail", source_ref=src_ref,
+                owner_agent="spider", priority="critical", category="interview",
+                due_at="2026-12-18T16:00:00+03:00", now_str="2026-12-17T10:02:00Z",
+            )
+            con.commit()
+            delivered = MOD.dispatch_handoffs(con, FakeSpider, now_str="2026-12-17T10:05:00Z")
+            self.assertEqual(delivered["status"], "completed")
+            self.assertEqual(delivered["task_id"], tid)
+            self.assertEqual(len(sent), 1)
+            MOD.set_task_status(con, tid, "done", "handoff_tested", now_str="2026-12-17T10:06:00Z")
+            con.commit()
+
+            # P1-03: repeated transport_factory failures must transition to failed at MAX_DELIVERY_ATTEMPTS.
+            MOD.upsert_task(
+                con, title="Factory fail reminder", source="user", source_ref="ff-1",
+                owner_agent="iron", priority="critical", category="security",
+                due_at="2026-12-17T12:00:00Z", now_str=stamp,
+            )
+            con.commit()
+            cursor = MOD.parse_dt("2026-12-17T11:30:00Z")
+            final_rem = None
+            for idx in range(MOD.MAX_DELIVERY_ATTEMPTS):
+                ts = MOD.now_iso(cursor.isoformat())
+                if idx < MOD.MAX_DELIVERY_ATTEMPTS - 1:
+                    with self.assertRaises(RuntimeError):
+                        MOD.dispatch_reminders(con, broken_factory, now_str=ts)
+                else:
+                    final_rem = MOD.dispatch_reminders(con, broken_factory, now_str=ts)
+                cursor += MOD.timedelta(minutes=20)
+            self.assertEqual(final_rem["status"], "failed")
+            self.assertEqual(
+                MOD.dispatch_reminders(con, broken_factory, now_str=MOD.now_iso(cursor.isoformat()))["status"],
+                "idle",
+            )
+
+            # Same retry cap for Spider handoffs when transport_factory fails
+            MOD.ingest_mail(
+                con, message_id="m-ff-2", thread_id="th-ff", sender="hr@beta.com",
+                subject="Factory fail handoff", received_at=stamp, category="interview",
+                priority="critical", routed_to="spider", now_str=stamp,
+            )
+            h_cursor = MOD.parse_dt("2026-12-17T10:10:00Z")
+            final_ho = None
+            for idx in range(MOD.MAX_DELIVERY_ATTEMPTS):
+                ts = MOD.now_iso(h_cursor.isoformat())
+                if idx < MOD.MAX_DELIVERY_ATTEMPTS - 1:
+                    with self.assertRaises(RuntimeError):
+                        MOD.dispatch_handoffs(con, broken_factory, now_str=ts)
+                else:
+                    final_ho = MOD.dispatch_handoffs(con, broken_factory, now_str=ts)
+                h_cursor += MOD.timedelta(minutes=20)
+            self.assertEqual(final_ho["status"], "failed")
+
+    def test_observer_records_successful_reminder_and_date_only_task(self):
+        # P1-01 + P2-06
+        stamp = "2026-12-17T11:30:00Z"
+        with contextlib.closing(MOD.connect(self.db)) as con:
+            MOD.upsert_task(
+                con, title="Critical security check", source="user", source_ref="sec-1",
+                owner_agent="iron", priority="critical", category="security",
+                due_at="2026-12-17T12:00:00Z", now_str="2026-12-17T10:00:00Z",
+            )
+            date_only = MOD.upsert_task(
+                con, title="Sadece tarihli odev", source="dijitaluni", source_ref="du-date-1",
+                owner_agent="dijitaluni", priority="high", category="academic",
+                due_at="2026-12-18", now_str="2026-12-17T10:00:00Z",
+            )["task"]
+            self.assertEqual(date_only["due_is_date_only"], 1)
+            MOD.upsert_calendar_event(
+                con, event_id="ev-midnight", title="Gece etkinligi",
+                start_at="2026-12-17T20:30:00Z", end_at="2026-12-17T21:30:00Z",
+                source="google", now_str="2026-12-17T10:00:00Z",
+            )
+            con.commit()
+            # Date-only task must not report a false midnight calendar conflict.
+            self.assertEqual(MOD.find_calendar_conflicts(con, now_str="2026-12-17T10:00:00Z"), [])
+
+        # Enable personal_intel observer and run dispatch-events with a fake OpenBot transport.
+        import sys
+        lib_dir = str(Path(__file__).resolve().parents[1] / "scripts/lib")
+        if lib_dir not in sys.path:
+            sys.path.insert(0, lib_dir)
+        import personal_intel
+
+        personal_intel.run(self.db, "observer", {"enabled": True}, now=stamp)
+
+        class FakeIron:
+            def send(self, text, client_id):
+                return "del-obs-1"
+
+            def status(self, delivery_id):
+                return "completed"
+
+        buf = io.StringIO()
+        real_run_path = MOD.runpy.run_path
+
+        def fake_run_path(path_str, *a, **k):
+            if str(path_str).endswith("notify-outbox.py"):
+                return {"Transport": lambda **kw: FakeIron()}
+            return real_run_path(path_str, *a, **k)
+
+        with mock.patch.object(MOD.runpy, "run_path", side_effect=fake_run_path):
+            with mock.patch.object(MOD, "now_iso", side_effect=lambda s=None: stamp if s is None else MOD.parse_dt(s).astimezone(MOD.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")):
+                with contextlib.redirect_stdout(buf):
+                    rc = MOD.main(["--db", str(self.db), "dispatch-events"])
+        self.assertEqual(rc, 0)
+        out = json.loads(buf.getvalue())
+        self.assertEqual(out["status"], "completed")
+        with contextlib.closing(sqlite3.connect(self.db.with_name("personal-intel.db"))) as idb:
+            obs_rows = idb.execute("SELECT id, decision FROM observations ORDER BY rowid").fetchall()
+            daily_rows = idb.execute("SELECT decision, changes FROM daily").fetchall()
+        self.assertTrue(any(r[0] == "immediate" and r[1] >= 1 for r in daily_rows), daily_rows)
+        self.assertTrue(any(r[0].startswith("reminder:") and r[1] == "inactive" for r in obs_rows), obs_rows)
+
 
 if __name__ == "__main__":
     unittest.main()

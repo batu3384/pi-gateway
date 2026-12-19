@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     category TEXT NOT NULL DEFAULT 'general',
     status TEXT NOT NULL DEFAULT 'action_needed',
     due_at TEXT,
+    due_is_date_only INTEGER NOT NULL DEFAULT 0,
     next_remind_at TEXT,
     last_reminded_at TEXT,
     remind_count INTEGER NOT NULL DEFAULT 0,
@@ -293,17 +294,31 @@ def compute_next_reminder(
 
 
 def _handoff_signature(con: sqlite3.Connection, task_id: str, due_at: str | None) -> str:
-    reopens = con.execute(
-        "SELECT count(*) FROM task_events WHERE task_id=? AND status IN ('done','cancelled')",
+    rows = con.execute(
+        "SELECT status, due_at FROM task_events WHERE task_id=? ORDER BY sequence ASC",
         (task_id,),
-    ).fetchone()[0]
-    return f"v1|r={int(reopens)}|d={due_at or ''}"
+    ).fetchall()
+    reopens = 0
+    due_changes = 0
+    prev_due = None
+    has_prev = False
+    for row in rows:
+        if row["status"] in TERMINAL_STATUSES:
+            reopens += 1
+        if has_prev and row["due_at"] != prev_due:
+            due_changes += 1
+        prev_due = row["due_at"]
+        has_prev = True
+    return f"v2|r={reopens}|t={due_changes}|d={due_at or ''}"
 
 
 def _ensure_migrations(con: sqlite3.Connection) -> None:
     cal_cols = {r[1] for r in con.execute("PRAGMA table_info(calendar_events)")}
     if cal_cols and "is_all_day" not in cal_cols:
         con.execute("ALTER TABLE calendar_events ADD COLUMN is_all_day INTEGER NOT NULL DEFAULT 0")
+    task_cols = {r[1] for r in con.execute("PRAGMA table_info(tasks)")}
+    if task_cols and "due_is_date_only" not in task_cols:
+        con.execute("ALTER TABLE tasks ADD COLUMN due_is_date_only INTEGER NOT NULL DEFAULT 0")
     if not get_state(con, "task_history_v1"):
         con.execute("""INSERT INTO task_events(task_id,status,due_at,evidence,changed_at)
                        SELECT task_id,status,due_at,evidence,updated_at FROM tasks""")
@@ -333,6 +348,15 @@ def _ensure_migrations(con: sqlite3.Connection) -> None:
             sig = _handoff_signature(con, row["task_id"], row["due_at"])
             con.execute("UPDATE task_handoffs SET handoff_sig=? WHERE id=?", (sig, row["id"]))
         set_state(con, "handoffs_v2", "1")
+    if get_state(con, "handoffs_v3") != "1":
+        for row in con.execute(
+            """SELECT h.id, h.task_id, t.due_at FROM task_handoffs h
+               LEFT JOIN tasks t USING(task_id)
+               WHERE h.state IN ('pending','completed','failed') AND (h.handoff_sig='' OR h.handoff_sig LIKE 'v1|%')"""
+        ).fetchall():
+            sig = _handoff_signature(con, row["task_id"], row["due_at"])
+            con.execute("UPDATE task_handoffs SET handoff_sig=? WHERE id=?", (sig, row["id"]))
+        set_state(con, "handoffs_v3", "1")
 
 
 def connect(db_path: Path, readonly: bool = False) -> sqlite3.Connection:
@@ -433,6 +457,7 @@ def upsert_task(
     norm_ref = (source_ref or "").strip() or None
     stamp = now_iso(now_str)
     now_dt = parse_dt(stamp).astimezone(timezone.utc)
+    due_date_only = 1 if (due_at and is_date_only(due_at)) else 0
     norm_due = parse_dt(due_at).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if due_at else None
     clean_title = sanitize_text(title, 180)
     clean_summary = sanitize_text(summary, 320)
@@ -479,6 +504,7 @@ def upsert_task(
         final_status = status or ("action_needed" if reopen else existing["status"])
         if due_at is None:
             norm_due = existing["due_at"]
+            due_date_only = int(existing["due_is_date_only"]) if "due_is_date_only" in existing.keys() else 0
         due_changed = existing["due_at"] != norm_due
         last_rem = None if due_changed or reopen else existing["last_reminded_at"]
         nxt = compute_next_reminder(category, norm_due, final_status, now_dt, last_rem)
@@ -503,11 +529,11 @@ def upsert_task(
         final_owner = "dijitaluni" if final_source == "dijitaluni" else owner_agent
         con.execute(
             """UPDATE tasks SET title=?, source=?, source_ref=?, owner_agent=?, priority=?, category=?, status=?,
-               due_at=?, next_remind_at=?, summary=?, evidence=?, updated_at=?
+               due_at=?, due_is_date_only=?, next_remind_at=?, summary=?, evidence=?, updated_at=?
                WHERE task_id=?""",
             (
                 clean_title, final_source, final_ref, final_owner, priority, category, final_status,
-                norm_due, nxt, clean_summary or existing["summary"],
+                norm_due, due_date_only, nxt, clean_summary or existing["summary"],
                 clean_evidence or existing["evidence"], stamp, task_id,
             ),
         )
@@ -519,12 +545,12 @@ def upsert_task(
         con.execute(
             """INSERT INTO tasks (
                    task_id, title, source, source_ref, owner_agent, priority, category,
-                   status, due_at, next_remind_at, last_reminded_at, remind_count,
+                   status, due_at, due_is_date_only, next_remind_at, last_reminded_at, remind_count,
                    summary, evidence, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?)""",
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?)""",
             (
                 task_id, clean_title, source, norm_ref, owner_agent, priority, category,
-                status, norm_due, nxt, clean_summary, clean_evidence, stamp, stamp,
+                status, norm_due, due_date_only, nxt, clean_summary, clean_evidence, stamp, stamp,
             ),
         )
         action = "created"
@@ -816,12 +842,14 @@ def find_calendar_conflicts(
                 })
 
     # Due task overlap window: [-30 min, +60 min] around due_at for timed interviews/exams/academic items.
+    task_cols = {r[1] for r in con.execute("PRAGMA table_info(tasks)")}
+    date_only_filter = "AND COALESCE(due_is_date_only, 0) = 0" if "due_is_date_only" in task_cols else ""
     tasks = [
         dict(r)
         for r in con.execute(
-            """SELECT * FROM tasks
+            f"""SELECT * FROM tasks
                WHERE status NOT IN ('done', 'cancelled')
-                 AND due_at IS NOT NULL AND due_at >= ? AND due_at <= ?
+                 AND due_at IS NOT NULL {date_only_filter} AND due_at >= ? AND due_at <= ?
                  AND category IN ('interview', 'exam', 'academic')""",
             (s_win, e_win),
         )
@@ -977,8 +1005,14 @@ def dispatch_reminders(con, transport_factory, now_str=None):
         later = parse_dt(stamp) + timedelta(seconds=min(600, 60 * 2 ** min(row["attempts"], 4)))
         con.execute("UPDATE reminder_outbox SET retry_at=?, attempts=? WHERE id=?",
                     (now_iso(later.isoformat()), attempt_num, row["id"]))
-    transport = transport_factory()
     delivery = row["delivery_id"]
+    try:
+        transport = transport_factory()
+    except Exception:
+        if attempt_num >= MAX_DELIVERY_ATTEMPTS:
+            with con:
+                return _exhaust_uncertain_delivery(con, "reminder_outbox", row, delivery)
+        raise
     if not delivery:
         text = (f"Personal Ops hatırlatması: {row['task_id']}, uyarı zamanı {row['slot']}. "
                 "Yalnız bu görevi kontrol et. next_remind_at değiştiyse bildirme. "
@@ -1088,7 +1122,11 @@ def dispatch_handoffs(con, transport_factory, now_str=None):
                 (task["task_id"], sig),
             ).fetchone():
                 continue
-            hid = "handoff-" + hashlib.sha256(f"{task['task_id']}|Spider|{sig}".encode()).hexdigest()
+            version = con.execute(
+                "SELECT COALESCE(max(sequence), 0) FROM task_events WHERE task_id=?",
+                (task["task_id"],),
+            ).fetchone()[0]
+            hid = "handoff-" + hashlib.sha256(f"{task['task_id']}|Spider|{sig}|{version}".encode()).hexdigest()
             con.execute(
                 """INSERT OR IGNORE INTO task_handoffs(id,task_id,target_agent,retry_at,handoff_sig)
                    VALUES(?,?,'Spider',?,?)""",
@@ -1109,8 +1147,14 @@ def dispatch_handoffs(con, transport_factory, now_str=None):
             "UPDATE task_handoffs SET retry_at=?, attempts=? WHERE id=?",
             (now_iso(later.isoformat()), attempt_num, row["id"]),
         )
-    transport = transport_factory()
     delivery = row["delivery_id"]
+    try:
+        transport = transport_factory()
+    except Exception:
+        if attempt_num >= MAX_DELIVERY_ATTEMPTS:
+            with con:
+                return {**_exhaust_uncertain_delivery(con, "task_handoffs", row, delivery), "task_id": row["task_id"]}
+        raise
     if not delivery:
         due_txt = f" Son tarih: {row['due_at']}." if row["due_at"] else ""
         text = (
@@ -1721,14 +1765,22 @@ def intelligence(path, operation, payload=None):
     return module["run"](path, operation, {} if payload is None else payload, now_iso())
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    status = execute(args)
-    if args.cmd == "dispatch-events" and args.db.with_name("personal-intel.db").is_file():
+def _safe_tick(db_path: Path) -> None:
+    if db_path.with_name("personal-intel.db").is_file():
         try:
-            intelligence(args.db, "tick")
+            intelligence(db_path, "tick")
         except (sqlite3.Error, OSError, ValueError, TypeError, OverflowError) as exc:
             print(f"observation unavailable: {type(exc).__name__}", file=sys.stderr)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.cmd == "dispatch-events":
+        # Observe eligible reminder slots before dispatch advances next_remind_at.
+        _safe_tick(args.db)
+    status = execute(args)
+    if args.cmd == "dispatch-events":
+        _safe_tick(args.db)
     return status
 
 

@@ -753,11 +753,24 @@ def collect_audit(
         findings.append(f"Paylaşılan dosya bağlantısı kopuk: {', '.join(shared_broken)}")
 
     db_ok = {}
-    for label, p in (("personal-ops.db", personal_ops_db), ("spider.db", spider_db)):
+    dbs: list[tuple[str, Path]] = [("personal-ops.db", personal_ops_db), ("spider.db", spider_db)]
+    intel_db = personal_ops_db.with_name("personal-intel.db")
+    if intel_db.exists():
+        dbs.append(("personal-intel.db", intel_db))
+    for label, p in dbs:
         c = _ro_connect(p)
         if c is not None:
             with closing(c):
                 db_ok[label] = c.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok"
+                if label == "personal-intel.db" and db_ok[label]:
+                    try:
+                        row = c.execute("SELECT enabled, last_tick FROM observer_state WHERE id=1").fetchone()
+                        if row and row["enabled"] and row["last_tick"]:
+                            age_h = _parse_iso_age_h(row["last_tick"], datetime.now(timezone.utc))
+                            if age_h is not None and age_h > 0.25:
+                                findings.append("Kişisel gözlemci (personal-intel.db) son 15 dakikada güncellenmedi")
+                    except sqlite3.Error:
+                        findings.append("personal-intel.db şema kontrolü başarısız")
         else:
             db_ok[label] = False
         if not db_ok[label]:

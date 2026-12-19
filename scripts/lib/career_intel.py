@@ -117,6 +117,8 @@ def cohort(db, today, *, days=30, group="platform"):
         metrics.update({k for k, _ in within})
         if any(not d or d < start for _, d in events):
             metrics["incomplete_dates"] += 1
+        if any(k in RESPONSES and not d for k, d in events):
+            metrics["undated_responses"] += 1
         replies = [lag for k, lag in within if k in RESPONSES]
         if replies:
             metrics["observed_responses"] += 1
@@ -162,10 +164,15 @@ def skills(db, today, *, known=None, reviewed=None, hours=None):
             freq.update(mentions(text))
     # A human/Spider-reviewed cross-platform id and all non-skill conditions are required for eligibility.
     postings = {}
+    seen_jobs = {}
     for item in reviewed or []:
         key = item["canonical_id"]
-        if not key or (item["platform"], str(item["job"])) not in active:
+        job_key = (item["platform"], str(item["job"]))
+        if not key or job_key not in active:
             raise ValueError("unverified posting")
+        if job_key in seen_jobs and seen_jobs[job_key] != key:
+            raise ValueError("same posting mapped to multiple canonical ids")
+        seen_jobs[job_key] = key
         requirement = (
             profile_skills(item["required"]),
             profile_skills(item.get("preferred", [])),
@@ -215,13 +222,14 @@ def documents(root, today, *, required, selected, max_bytes, package=None):
         raise ValueError("invalid size limit")
     if selected.keys() - required.keys():
         raise ValueError("unexpected attachment")
-    issues, versions, names = {}, {}, set()
+    issues, versions, names, kinds = {}, {}, set(), set()
     total = 0
     output = BytesIO()
     with ZipFile(output, "w") as archive:
         for kind, expected in required.items():
-            if not re.fullmatch(r"[\w-]{1,48}", kind):
-                raise ValueError("invalid document type")
+            if not re.fullmatch(r"[\w-]{1,48}", kind) or kind.casefold() in kinds:
+                raise ValueError("invalid or duplicate document type")
+            kinds.add(kind.casefold())
             if kind not in selected:
                 issues[kind] = "missing"
                 continue

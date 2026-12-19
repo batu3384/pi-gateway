@@ -47,6 +47,12 @@ rollback() {
     die "legacy rollback hook can overwrite operator-managed agents"
   fi
   log "rolling back to $(basename "$src")"
+  local attempt_marker
+  attempt_marker="$(mktemp "$STATE/.deploy-attempted.XXXXXX")"
+  printf '%s %s rollback\n' "$(basename "$src")" "$(date -u +%FT%TZ)" >"$attempt_marker"
+  chmod 644 "$attempt_marker"
+  mv -f -- "$attempt_marker" "$STATE/deploy-attempted"
+  printf 'deploy-attempted %s\n' "$(cat "$STATE/deploy-attempted")" >> "$STATE/release-history"
   # A legacy snapshot must not roll back the tool that enforces the secret boundary.
   rsync -a --delete --exclude=/scripts/pi/deploy-release.sh --exclude=/scripts/lib/deploy-rsync.filter \
     --filter="merge ${FILTER}" "$src" "${REMOTE_DIR}/"

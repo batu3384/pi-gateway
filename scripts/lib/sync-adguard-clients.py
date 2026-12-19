@@ -499,12 +499,55 @@ class AghClient:
     def __init__(self, base: str, user: str, password: str, timeout: float = 8.0) -> None:
         self.base = base.rstrip("/")
         self.timeout = timeout
-        jar = http.cookiejar.CookieJar()
+        self._cache_path = self._resolve_cache_path()
+        self.jar: http.cookiejar.CookieJar = (
+            http.cookiejar.MozillaCookieJar(str(self._cache_path))
+            if self._cache_path is not None
+            else http.cookiejar.CookieJar()
+        )
         self.opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}),
-            urllib.request.HTTPCookieProcessor(jar),
+            urllib.request.HTTPCookieProcessor(self.jar),
         )
-        self._login(user, password)
+        if not self._reuse_cached_session():
+            self._login(user, password)
+
+    def _resolve_cache_path(self) -> Path | None:
+        raw = os.environ.get("ADGUARD_SESSION_CACHE", "/run/pi-gateway/agh-session.cookie").strip()
+        if not raw or not (self.base.startswith("http://127.0.0.1:") or self.base.startswith("http://localhost:")):
+            return None
+        path = Path(raw)
+        if path.parent.is_dir() and os.access(path.parent, os.W_OK):
+            if not path.exists() or os.access(path, os.R_OK | os.W_OK):
+                return path
+        return None
+
+    def _reuse_cached_session(self) -> bool:
+        if self._cache_path is None or not isinstance(self.jar, http.cookiejar.MozillaCookieJar):
+            return False
+        if not self._cache_path.is_file() or self._cache_path.stat().st_size == 0:
+            return False
+        try:
+            self.jar.load(ignore_discard=True, ignore_expires=True)
+            self._request("GET", "/control/status", expect_json=False)
+            return True
+        except Exception:
+            self.jar.clear()
+            return False
+
+    def _save_cached_session(self) -> None:
+        if self._cache_path is None or not isinstance(self.jar, http.cookiejar.MozillaCookieJar):
+            return
+        tmp = self._cache_path.with_name(f".{self._cache_path.name}.{os.getpid()}.tmp")
+        try:
+            self.jar.save(str(tmp), ignore_discard=True, ignore_expires=True)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self._cache_path)
+        except OSError:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def _request(
         self, method: str, path: str, body: Any = None, *, expect_json: bool = True
@@ -525,6 +568,7 @@ class AghClient:
             {"name": user, "password": password},
             expect_json=False,
         )
+        self._save_cached_session()
 
     def get_clients(self) -> list[dict[str, Any]]:
         data = self._request("GET", "/control/clients", expect_json=True)

@@ -92,6 +92,28 @@ esac''',
         self.assertEqual((conflict["status"], conflict["unverified_devices"], conflict["verified_clients"]),
                          ("unknown", 1, {}))
 
+        # Recently departed device (in querylog, not in modem snapshot, ARP stale) -> not UNKNOWN_DEVICES
+        self.scan(self.device)
+        departed_ip = "192.0.2.55"
+        (self.root / "neighbors").write_text(
+            f"{ip} dev eth0 lladdr {mac} REACHABLE\n{departed_ip} dev eth0 lladdr 02:aa:bb:cc:dd:55 STALE\n"
+        )
+        (self.root / "queries").write_text(
+            json.dumps({"data": [{"time": now, "client": ip}] * 3 + [{"time": now, "client": departed_ip}] * 4})
+        )
+        subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env, check=True, timeout=8, capture_output=True)
+        dep_state = json.loads(self.coverage.read_text())
+        self.assertEqual(dep_state["status"], "ok")
+
+        # AdGuard login failure (e.g. HTTP 429) must overwrite stale state with unknown + api_login_failed
+        (self.root / "curl").write_text("#!/bin/sh\necho 429\nexit 0\n")
+        (self.root / "curl").chmod(0o700)
+        res_429 = subprocess.run(["bash", ROOT / "scripts/pi/audit-dns-coverage.sh"], env=env, timeout=8, capture_output=True)
+        self.assertNotEqual(res_429.returncode, 0)
+        failed_state = json.loads(self.coverage.read_text())
+        self.assertEqual(failed_state["status"], "unknown")
+        self.assertTrue(failed_state.get("api_login_failed"))
+
     def test_paired_scans_compare_mac_sets_not_merged_totals_or_repeated_samples(self):
         self.scan(dict(self.device, band="5 GHz", rssi=-52), seconds=-30)
         with closing(sqlite3.connect(self.nax)) as db:

@@ -111,6 +111,8 @@ def plan(tokens: list[str]) -> tuple[list[str], bool]:
         return as_user(["ops-report.sh", "--stdout"], args[0]), False
     if cmd == "report" and len(args) == 2 and args[0] == "blackbox" and re.fullmatch("[0-9]{10}", args[1]):
         return as_user_py("infra_intel.py", *args), False
+    if cmd == "report" and len(args) == 2 and args[0] == "performance" and re.fullmatch(r"[\w.-]{1,40}", args[1]):
+        return as_user_py("infra_intel.py", *args), False
     if cmd == "modem" and args:
         sub, rest = args[0], args[1:]
         if sub in ("status", "clients") and not rest:

@@ -16,6 +16,7 @@ from statistics import median
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Istanbul")
+PRIORITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 STATE = Path("/var/lib/pi-gateway/state.json")
 SCHEMA = """
 CREATE TABLE expectations(
@@ -49,6 +50,17 @@ def utc(value):
     if isinstance(value, str):
         value = dt(value)
     return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def is_date_only(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", value.strip()))
+
+
+def utc_end_of_day(value):
+    if is_date_only(value):
+        d = datetime.fromisoformat(value.strip()).replace(hour=23, minute=59, second=59, tzinfo=TZ)
+        return utc(d)
+    return utc(value)
 
 
 def ref(value):
@@ -101,12 +113,12 @@ def evidence(db, now, *, id, owner, version, source, proof, result, receipt, che
     if id.startswith("refund:") and result == "found":
         raise ValueError("confirm the cumulative amount on the purchase item")
     checked = utc(checked)
-    if checked > now or (row["checked"] and row["checked"] > checked):
+    if checked > now or (result not in ("found", "cancelled") and row["checked"] and row["checked"] > checked):
         raise ValueError("out of order")
     if row["status"] != "open":
         return {"status": row["status"]}
     # A generic successful sync cannot prove absence for this particular thread.
-    if result == "absent" and (not since or utc(since) > min(checked, row["deadline"])):
+    if result == "absent" and (not since or utc(since) > row["deadline"] or utc(since) >= checked):
         raise ValueError("incomplete check interval")
     status = result if result in ("found", "cancelled") else "open"
     db.execute(
@@ -172,28 +184,55 @@ def focus(db, now, *, mode, until=None):
     return {"mode": mode, "until": end}
 
 
-def notice(db, now, *, id, priority="medium", due=None, expires=None, status="open", receipt=None):
-    if priority not in ("critical", "high", "medium", "low") or status not in (
+def notice(
+    db,
+    now,
+    *,
+    id,
+    priority=None,
+    due=None,
+    expires=None,
+    status="open",
+    receipt=None,
+    allow_downgrade=False,
+):
+    if (priority is not None and priority not in PRIORITY_RANK) or status not in (
         "open",
         "closed",
         "uncertain",
         "delivered",
     ):
         raise ValueError("invalid notice")
-    if status in ("uncertain", "delivered") or receipt:
+    if receipt is not None:
         ref(receipt)
     old = db.execute("SELECT * FROM notices WHERE id=?", (ref(id),)).fetchone()
     if old and (
         old["status"] in ("closed", "delivered") or (old["status"] == "uncertain" and status == "open")
     ):
         return dict(old)
-    if old and old["receipt"] and old["receipt"] != receipt:
+    if old and old["receipt"] and receipt is not None and old["receipt"] != receipt:
         raise ValueError("receipt mismatch")
+    final_receipt = receipt if receipt is not None else (old["receipt"] if old else None)
+    if status in ("uncertain", "delivered"):
+        ref(final_receipt)
+    if old:
+        if priority is None:
+            final_priority = old["priority"]
+        elif not allow_downgrade and PRIORITY_RANK[priority] > PRIORITY_RANK[old["priority"]]:
+            final_priority = old["priority"]
+        else:
+            final_priority = priority
+        final_due = utc(due) if due is not None else old["due"]
+        final_expires = utc(expires) if expires is not None else old["expires"]
+    else:
+        final_priority = priority or "medium"
+        final_due = utc(due) if due is not None else None
+        final_expires = utc(expires) if expires is not None else None
     db.execute(
         """INSERT INTO notices VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                   priority=excluded.priority,due=excluded.due,expires=excluded.expires,
                   status=excluded.status,receipt=excluded.receipt""",
-        (id, priority, utc(due) if due else None, utc(expires) if expires else None, status, receipt),
+        (id, final_priority, final_due, final_expires, status, final_receipt),
     )
     return dict(db.execute("SELECT * FROM notices WHERE id=?", (id,)).fetchone())
 
@@ -241,31 +280,55 @@ def preflight(db, now):
                             WHERE status='confirmed' AND is_all_day=0 AND start_at>? AND start_at<=?""",
         (now, end),
     ):
-        cards[row["event_id"]] = (
+        cards["cal:" + row["event_id"]] = (
             row["start_at"],
             row["end_at"],
             "dijitaluni" if row["source"] == "dijitaluni" else "iron",
         )
+    task_cols = {r[1] for r in db.execute("PRAGMA ops.table_info(tasks)")}
+    date_only_sql = "AND COALESCE(due_is_date_only, 0) = 0" if "due_is_date_only" in task_cols else ""
     for row in db.execute(
-        """SELECT task_id,source_ref,due_at,category,source FROM ops.tasks
+        f"""SELECT task_id,source_ref,due_at,category,source FROM ops.tasks
                             WHERE category IN ('interview','exam','academic') AND status NOT IN ('done','cancelled')
-                            AND due_at>? AND due_at<=?""",
+                            {date_only_sql} AND due_at>? AND due_at<=?""",
         (now, end),
     ):
         if len(row["due_at"]) <= 10:
             continue
-        if row["source"] == "calendar" and row["source_ref"] not in cards:
-            continue
-        key = row["source_ref"] if row["source_ref"] in cards else row["task_id"]
-        if key in cards and cards[key][0] != row["due_at"]:
-            continue
         owner = "spider" if row["category"] == "interview" else "dijitaluni"
-        cards[key] = (row["due_at"], cards[key][1] if key in cards else None, owner)
+        if row["source"] == "calendar":
+            cal_key = "cal:" + (row["source_ref"] or "")
+            if cal_key not in cards or cards[cal_key][0] != row["due_at"]:
+                continue
+            cards[cal_key] = (row["due_at"], cards[cal_key][1], owner)
+            continue
+        cards["task:" + row["task_id"]] = (
+            row["due_at"],
+            utc(dt(row["due_at"]) + timedelta(minutes=60)),
+            owner,
+        )
+    # Query full overlap horizon (including ongoing events and events starting after now+30m).
+    max_end = max([finish for _, finish, _ in cards.values() if finish] + [end])
+    intervals = {}
+    for row in db.execute(
+        """SELECT event_id,start_at,end_at FROM ops.calendar_events
+           WHERE status!='cancelled' AND is_all_day=0 AND end_at>? AND start_at<?""",
+        (now, max_end),
+    ):
+        intervals["cal:" + row["event_id"]] = (row["start_at"], row["end_at"])
+    for key, (start, finish, _) in cards.items():
+        intervals.setdefault(key, (start, finish or utc(dt(start) + timedelta(minutes=60))))
     result = []
     net = network(now) if cards else "unknown"
     for key, (start, finish, owner) in cards.items():
         # Do not persist calendar titles, URLs or meeting credentials.
         ident = hashlib.sha256(json.dumps([key, start]).encode()).hexdigest()[:32]
+        card_end = finish or utc(dt(start) + timedelta(minutes=60))
+        conflict_count = sum(
+            1
+            for other_key, (other_s, other_e) in intervals.items()
+            if other_key != key and start < other_e and other_s < card_end
+        )
         result.append(
             {
                 "id": "prep:" + ident,
@@ -276,14 +339,7 @@ def preflight(db, now):
                 "equipment": "unchecked",
                 "documents": "unchecked",
                 "link": "unchecked",
-                "conflicts": sum(
-                    1
-                    for k, (s, e, _) in cards.items()
-                    if k != key
-                    and (
-                        start == s or (finish and s < finish and s > start) or (e and start < e and start > s)
-                    )
-                ),
+                "conflicts": conflict_count,
             }
         )
         for field, status in db.execute(
@@ -341,7 +397,9 @@ def overview(db, now, record=False):
     for card in cards:
         decisions[card["id"]] = (
             "preflight",
-            ":".join(card[k] for k in ("network", "documents", "equipment", "link")),
+            ":".join(
+                [*(card[k] for k in ("network", "documents", "equipment", "link")), f"c={card['conflicts']}"]
+            ),
         )
     changes = []
     if record:
@@ -392,16 +450,9 @@ def purchase(db, now, *, order, item, **fields):
     old = db.execute("SELECT data FROM items WHERE order_ref=? AND item_ref=?", key).fetchone()
     data = json.loads(old[0]) if old else {}
     immutable = {"vendor", "variant", "total", "currency"}
-    dates = {
-        "ordered",
-        "delivery_due",
-        "delivered",
-        "return_requested",
-        "return_shipped",
-        "return_received",
-        "refund_due",
-        "warranty_until",
-    }
+    event_dates = {"ordered", "delivered", "return_requested", "return_shipped", "return_received"}
+    deadline_dates = {"delivery_due", "refund_due", "warranty_until"}
+    dates = event_dates | deadline_dates
     if (
         fields.keys()
         - immutable
@@ -411,11 +462,34 @@ def purchase(db, now, *, order, item, **fields):
         raise ValueError("unsupported item field")
     if any(k in fields and fields[k] != data[k] for k in immutable if k in data):
         raise ValueError("item identity or total mismatch")
-    if "verified" in fields and (not fields.get("receipt") or fields["verified"] < data.get("verified", 0)):
-        raise ValueError("cumulative receipt required")
-    for field in dates & fields.keys():
+    old_verified = data.get("verified", 0)
+    ledger = list(data.get("refund_receipts", []))
+    if "receipt" in fields and "verified" not in fields:
+        raise ValueError("receipt requires a new verified refund amount")
+    if "verified" in fields:
+        receipt_id = fields.get("receipt")
+        if not receipt_id:
+            raise ValueError("cumulative receipt required")
+        ref(receipt_id)
+        new_verified = integer(fields["verified"], 0, 10**12)
+        if new_verified < old_verified:
+            raise ValueError("cumulative receipt required")
+        if new_verified == old_verified:
+            if not ledger or ledger[-1]["receipt"] != receipt_id:
+                raise ValueError("receipt mismatch for unchanged amount")
+        else:
+            if any(entry["receipt"] == receipt_id for entry in ledger):
+                raise ValueError("duplicate refund receipt")
+            ledger.append({"receipt": receipt_id, "cumulative": new_verified, "at": now})
+    for field in event_dates & fields.keys():
+        if field == "delivered":
+            data["delivered_date_only"] = is_date_only(fields[field])
         fields[field] = utc(fields[field])
+    for field in deadline_dates & fields.keys():
+        fields[field] = utc_end_of_day(fields[field])
     data.update(fields)
+    if ledger:
+        data["refund_receipts"] = ledger
     for field in ("vendor", "variant", "invoice", "receipt"):
         if field in data:
             ref(data[field])
@@ -448,9 +522,10 @@ def purchase(db, now, *, order, item, **fields):
                   DO UPDATE SET data=excluded.data""",
         (*key, json.dumps(data)),
     )
+    full_refund = verified == limit
     for proof, due, received in (
         ("delivery", "delivery_due", data.get("delivered")),
-        ("refund", "refund_due", verified == limit),
+        ("refund", "refund_due", full_refund),
     ):
         if due not in data:
             continue
@@ -458,6 +533,12 @@ def purchase(db, now, *, order, item, **fields):
         if received:
             db.execute(
                 """UPDATE expectations SET status='found',result='found',checked=?,receipt=?
+                          WHERE id=? AND status='open'""",
+                (now, data.get("receipt") or data["key"], eid),
+            )
+        elif proof == "delivery" and full_refund:
+            db.execute(
+                """UPDATE expectations SET status='cancelled',result='cancelled',checked=?,receipt=?
                           WHERE id=? AND status='open'""",
                 (now, data.get("receipt") or data["key"], eid),
             )
@@ -475,15 +556,16 @@ def item_status(data, now):
     if data.get("seller_notice", 0) > verified:
         flags.append("unconfirmed_notice")
     if data.get("delivered") and "return_days" in data:
-        data["return_until"] = utc(dt(data["delivered"]) + timedelta(days=data["return_days"]))
+        end_dt = dt(data["delivered"]) + timedelta(days=data["return_days"])
+        if data.get("delivered_date_only"):
+            end_dt = end_dt.astimezone(TZ).replace(hour=23, minute=59, second=59)
+        data["return_until"] = utc(end_dt)
+    now_date = dt(now).astimezone(TZ).date()
     for field, days in (("return_until", 3), ("warranty_until", 30)):
-        if (
-            not full
-            and not data.get("return_requested")
-            and field in data
-            and now <= data[field] <= utc(dt(now) + timedelta(days=days))
-        ):
-            flags.append(field)
+        if not full and not data.get("return_requested") and field in data and now <= data[field]:
+            days_left = (dt(data[field]).astimezone(TZ).date() - now_date).days
+            if 0 <= days_left <= days:
+                flags.append(field)
     quote = data.get("quote")
     if (
         not full
@@ -511,9 +593,29 @@ def work(db, now, *, id, category, actual, finished, estimated=None, deferred=0)
     if estimated is not None:
         integer(estimated, 1)
     row = (ref(id), ref(category), integer(actual, 1, 1440), estimated, integer(deferred), end)
-    db.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING", row)
-    if tuple(db.execute("SELECT * FROM sessions WHERE id=?", (id,)).fetchone()) != row:
-        raise ValueError("conflicting session id")
+    existing = db.execute("SELECT * FROM sessions WHERE id=?", (id,)).fetchone()
+    if existing:
+        if tuple(existing) != row:
+            raise ValueError("conflicting session id")
+        return {"recorded": id}
+    end_dt = dt(end)
+    start_dt = end_dt - timedelta(minutes=actual)
+    target_day = end_dt.astimezone(TZ).date()
+    day_total = 0
+    window_lo = utc(end_dt - timedelta(hours=36))
+    window_hi = utc(end_dt + timedelta(hours=36))
+    for other in db.execute(
+        "SELECT id,actual,finished FROM sessions WHERE finished BETWEEN ? AND ?", (window_lo, window_hi)
+    ):
+        other_end = dt(other["finished"])
+        other_start = other_end - timedelta(minutes=other["actual"])
+        if other_start < end_dt and start_dt < other_end:
+            raise ValueError("overlapping work session")
+        if other_end.astimezone(TZ).date() == target_day:
+            day_total += other["actual"]
+    if day_total + actual > 1440:
+        raise ValueError("daily work exceeds 24 hours")
+    db.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?)", row)
     return {"recorded": id}
 
 
@@ -540,7 +642,7 @@ def capacity(db, now):
         deferred[cat] += row["deferred"]
         days[dt(row["finished"]).astimezone(TZ).date()] += actual
     span = (max(days) - min(days)).days if days else 0
-    ready = len(rows) >= 10 and span >= 14
+    ready = len(rows) >= 10 and span >= 14 and len(days) >= 7
     by_type = ready and sum(candidate) < sum(baseline)
     return {
         "samples": len(rows),
@@ -627,23 +729,27 @@ def simulate(
             raise ValueError("provide explicit movable minutes instead")
         movable += math.ceil(prediction)
     start = dt(now).astimezone(TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    window_end = start + timedelta(days=7)
     events = [
         (dt(s), dt(e))
         for s, e in db.execute(
             """SELECT start_at,end_at FROM ops.calendar_events
               WHERE status='confirmed' AND is_all_day=0 AND end_at>? AND start_at<?""",
-            (now, utc(start + timedelta(days=7))),
+            (now, utc(window_end)),
         )
     ]
-    extra = [(dt(event["start"]), dt(event["end"])) for event in fixed or []]
-    if any(end <= begin for begin, end in extra):
+    raw_extra = [(dt(event["start"]), dt(event["end"])) for event in fixed or []]
+    if any(end <= begin for begin, end in raw_extra):
         raise ValueError("invalid fixed interval")
+    now_dt = dt(now)
+    extra = [(b, e) for b, e in raw_extra if e > now_dt and b < window_end]
+    out_of_window = len(raw_extra) - len(extra)
 
     def schedule(busy):
         total = blocks = 0
         for index in range(7):
             day = start + timedelta(days=index)
-            cursor = max(day + timedelta(hours=8), dt(now))
+            cursor = max(day + timedelta(hours=8), now_dt)
             end = day + timedelta(days=1)
             gaps = []
             for left, right in sorted(busy):
@@ -655,9 +761,10 @@ def simulate(
             available = max(0, sum(gaps) - rest)
             total += available
             blocks += min(available // block, sum(g // block for g in gaps))
+        net_free = total - movable
         return {
-            "free_minutes": max(0, total - movable),
-            "blocks": min(blocks, max(0, total - movable) // block),
+            "free_minutes": net_free,
+            "blocks": 0 if net_free <= 0 else min(blocks, net_free // block),
         }
 
     current, projected = schedule(events), schedule(events + extra)
@@ -667,7 +774,7 @@ def simulate(
         "conflict"
         if conflicts
         else "deficit"
-        if projected["free_minutes"] < added_minutes
+        if projected["free_minutes"] < added_minutes or projected["free_minutes"] < 0
         else "fragmented"
         if projected["blocks"] < need
         else "fits_recorded_calendar"
@@ -680,6 +787,7 @@ def simulate(
         "assumptions": {"rest_per_day": rest, "block": block, "movable": movable, "added": added_minutes},
         "blocks_required": need,
         "fixed_conflicts": conflicts,
+        "out_of_window_fixed": out_of_window,
         "verdict": verdict,
         "remaining_minutes": projected["free_minutes"] - need * block,
         "budget": budget(db, monthly_changes or {}, rates or {}),
