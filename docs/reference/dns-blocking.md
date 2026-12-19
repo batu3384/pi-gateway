@@ -121,15 +121,28 @@ ratio, top clients and blocked domains, per-list `rules_count` and `last_updated
 filter apply / rollback failures and the last verified apply. A silent 403 on one list
 shows as that series going stale.
 
-`audit-dns-coverage.sh` writes `/var/lib/pi-gateway/dns-coverage-state.json`; the
-dashboard shows `pi_gateway_dns_coverage_percent`, `pi_gateway_dns_coverage_status`
+`audit-dns-coverage.sh` writes `/var/lib/pi-gateway/dns-coverage-state.json` and keeps
+bounded correlation state in `/var/lib/pi-gateway/dns-coverage-cache.json` (mode `0600`).
+The dashboard shows `pi_gateway_dns_coverage_percent`, `pi_gateway_dns_coverage_status`
 (1 = OK, 2 = WARN, 3 = FAIL, 4 = UNKNOWN), `pi_gateway_dns_coverage_protocol_unknown`
 and `pi_gateway_ipv6_rdnss_configured`. Evidence older than
-`ADGUARD_DNS_COVERAGE_STATE_MAX_AGE_SEC` (default 1200 s) turns the status
-UNKNOWN. Queries must have a timezone-aware timestamp within the audit window.
-Conflicting modem and neighbor MACs on an active IP make the audit UNKNOWN
-until identity is clear. DNS availability itself is measured by Gatus DNS probes
-([SLO reference](slo.md)).
+`ADGUARD_DNS_COVERAGE_STATE_MAX_AGE_SEC` (default 1200 s) turns the status UNKNOWN.
+Queries must have a timezone-aware timestamp within the audit window and must not
+predate the device's current `online_duration_sec` or `ip_mac_since` ownership window.
+Online direct-LAN Tailscale peers (`tailscale status --json`, `100.x` / `fd7a::`) map
+back to their LAN IPv4; offline or DERP-relayed peers are excluded. Fresh/active IPv6
+neighbors populate the 24 h `IPv6 -> MAC` cache without `STALE` NDP entries inflating
+TTL, and AdGuard `/control/clients` IPv6 mappings with conflicting MACs are ignored.
+Modem-connected devices with positive byte deltas stay in `active_ips` even when ARP
+is `STALE`, and `traffic_bypass_suspect_count` tracks unverified devices exceeding
+`ADGUARD_AUDIT_TRAFFIC_BYPASS_MB` (idempotent per modem `fetched_at`; cache saved only
+after `/control/querylog` succeeds). Conflicting modem and neighbor MACs, incomplete
+modem snapshots (`all_clients_complete=false`), malformed API/runtime responses, or
+AdGuard login failures (e.g. `HTTP 429`) fail closed to `status="unknown"`; local
+AdGuard API calls share `/run/pi-gateway/agh-session.cookie` (`0600`, curl + Python
+`#HttpOnly_` reader) to avoid repeated login throttling. State JSON also records
+`modem_connected_devices` and `modem_inventory_complete`. DNS availability itself is
+measured by Gatus DNS probes ([SLO reference](slo.md)).
 
 ## DNSSEC
 
@@ -158,10 +171,19 @@ to **300 s**, apply, power-cycle the modem; devices renew within 5–15 minutes.
 with `make rollout-dns-wait`. Afterwards set the lease back to 3600 s or 86400 s.
 
 **ZTE H3600P secondary DNS:** even when DNS2 is empty, `0.0.0.0` or the Pi, the modem
-adds its own address (`.1`) to the DHCP offer. The modem's resolver does not block ads
-(`dig @192.168.1.1 doubleclick.net` returns the real address). DHCP relay on this
-model swallows LAN DISCOVER packets, so `adguard-dhcp` mode cuts the home network off;
-the working setup is modem DHCP on + DNS1 = Pi + `make mac-dns` on Macs.
+adds its own address (`.1`) to the DHCP offer. Setting the modem's `LocalDNS` upstream
+(`dns_localdns_lua.lua`) to AdGuard Public DNS (`94.140.14.14` / `94.140.15.15`) via
+`scripts/pi/modem-ctl.sh local-dns` blocks common ad domains on `192.168.1.1` and
+`fe80::1` (`doubleclick.net` -> `0.0.0.0` / `::`) without changing PPPoE. Private LAN
+IPs are rejected there (pointing `LocalDNS` at the Pi stalls ZTE `NXDOMAIN` replies),
+and the CLI exits non-zero if read-back verification is not `verified`. Measured limit:
+the modem's secondary resolver still does **not** enforce Pi custom rules,
+`mask.icloud.com`, `use-application-dns.net`, or empty `_dns.resolver.arpa SVCB` (it
+advertises `dns.adguard-dns.com` DoH/DoT/DoQ via DDR), and bypassed queries do not
+appear in Pi AdGuard logs (`diagnose-dns-bypass.sh` warns on each gap). DHCP relay on
+this model swallows LAN DISCOVER packets, so `adguard-dhcp` mode cuts the home network
+off; the working setup is modem DHCP on + DNS1 = Pi + `LocalDNS` ad-filtering fallback
++ `make mac-dns` on Macs.
 
 **IPv6 DNS:** the Pi has a fixed ULA (`PI_IPV6_ULA`); the ZTE has no LAN IPv6 DNS
 setting. `setup-rdnss-ra.sh` announces the ULA /64 on-link (SLAAC off) with RDNSS and
@@ -171,8 +193,11 @@ sets the modem's link-local router lifetime to 0 (RA every 3–4 s; the modem se
 resolver timeouts).
 
 **Encrypted DNS:** the HaGeZi bypass list blocks known DoH/DoT hosts; unknown private
-DoH hosts can still escape. The browser canary `use-application-dns.net` is blocked so
-Firefox/Chrome do not switch DoH on automatically (`make diagnose-dns` checks it).
+DoH hosts can still escape. `config/adguard/user-rules.txt` blocks browser/OS bypass
+canaries (`use-application-dns.net`, `mask.icloud.com`, `mask-h2.icloud.com`,
+`mask-canary.icloud.com`) and pins `||_dns.resolver.arpa^$dnsrewrite=NXDOMAIN,important`
+alongside AdGuard's built-in empty `NOERROR` DDR response so clients do not silently
+upgrade to external DoH/DoT (`make diagnose-dns` checks the canary and modem DDR gap).
 
 **DoT on port 853:** LAN clients could bypass the Pi with `1.1.1.1:853`. Unbound itself
 needs WAN `:853`, so **never drop 853 for the whole LAN**. On the ZTE H3600P use

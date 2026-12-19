@@ -18,7 +18,7 @@ AdGuard + Unbound DNS, Caddy reverse proxy, monitoring — deployed from a Mac w
 | Backup | Restic (encrypted on SSD + Mac offsite pull) |
 | Network inventory | NetAlertX (`devices.home`) + Network Intelligence (modem, NetAlertX and LAN neighbours) |
 | Security & remote | UFW + CrowdSec (SSH/kernel journald + `DOCKER-USER`) + Tailscale |
-| Assistant & alerts | OpenBot native 6-agent fleet (Jarvis + 5 Gemini) + low-noise state-transition `notify.sh` |
+| Assistant & alerts | OpenBot native specialist fleet (Jarvis + 6 specialist templates) + low-noise state-transition `notify.sh` |
 
 ## Requirements
 
@@ -40,7 +40,7 @@ make backup-cron   # offsite SLA (3-2-1)
 make status
 ```
 
-After install (router-dns): set router **DHCP DNS1** to the Pi static IP. ZTE H3600P still injects DNS2=`192.168.1.1` (modem **INPUT** `:53`, ads leak). IP filter is FORWARD — dest `.1:53` drop does **not** stop the resolver. Mac: `make mac-dns` only on the home LAN (Pi + ULA; never on a hotspot). LAN-wide IPv4 lock: `NETWORK_MODE=adguard-dhcp` — this ZTE relay swallows DISCOVER; see [docs/how-to/adguard-dhcp.md](docs/how-to/adguard-dhcp.md).
+After install (router-dns): set router **DHCP DNS1** to the Pi static IP. ZTE H3600P still injects DNS2=`192.168.1.1` (modem **INPUT** `:53`). IP filter is FORWARD — dest `.1:53` drop does **not** stop the resolver; configuring modem `LocalDNS` (`scripts/pi/modem-ctl.sh local-dns`) to `94.140.14.14` / `94.140.15.15` filters common ads on `.1` and `fe80::1`, but Pi custom policies, `mask.icloud.com`, `use-application-dns.net` and empty DDR are still not enforced on `.1`. Mac: `make mac-dns` only on the home LAN (Pi + ULA; never on a hotspot). LAN-wide IPv4 lock: `NETWORK_MODE=adguard-dhcp` — this ZTE relay swallows DISCOVER; see [docs/how-to/adguard-dhcp.md](docs/how-to/adguard-dhcp.md).
 
 Full walkthrough: **[docs/tutorials/install.md](docs/tutorials/install.md)**
 

@@ -39,8 +39,8 @@ Client (DHCP from the modem .1)
        |                      |
        v                      v
  AdGuard :53              Modem resolver :53  <- same L2 segment, the Pi never sees it
-   | block lists              (ads get through)
-   v
+   | block lists              (LocalDNS 94.140.14.14/15: basic ads blocked;
+   v                           Pi custom policies/DDR/canaries not enforced)
  Unbound :5335  -- DoT :853 -->  Cloudflare malware-blocking (1.1.1.2 / 1.0.0.2)
                  (WAN dest :53 dropped at the modem)
 
@@ -61,7 +61,7 @@ is the ceiling.
 | Decision | Reason |
 |----------|--------|
 | `NETWORK_MODE=router-dns` | `adguard-dhcp` was measured on this ZTE: its relay swallows DISCOVER and the home loses IP addresses. |
-| Modem DHCP + DNS1 = Pi | The only automatic distribution; DNS2 = `.1` is firmware behaviour. |
+| Modem DHCP + DNS1 = Pi | The only automatic distribution; DNS2 = `.1` is firmware behaviour (`LocalDNS` filters basic ads, not Pi custom rules or DDR). |
 | WAN dest `:53` drop + Unbound DoT | Public resolvers on `:53` are closed; the Pi leaves via `:853`. |
 | No IP forwarding on the Pi | A single point of failure that would still leave on-link `.1:53` open. |
 | `make mac-dns` on the Mac | Per-client lock (LAN addresses only); phones/TVs/IoT follow DHCP. |
@@ -77,10 +77,14 @@ every device.
   The last success is kept in `last_success_at`; API or network failures leave the
   working lists in place, and partial membership or user-rule changes are rolled back
   with the result written to state and metrics.
-- **Coverage:** DHCP offer, a fresh modem inventory, ARP and the AdGuard query log are
-  separate evidence. A disabled inventory is not an error; an enabled or required but
-  stale one is `UNKNOWN`. The modem's `.1` secondary and positive IPv6 RDNSS lifetimes
-  stay `WARN`.
+- **Coverage:** DHCP offer, a fresh modem inventory, ARP, Tailscale direct-LAN peers,
+  idempotent traffic-byte deltas and the AdGuard query log are separate evidence.
+  Modem-connected devices with traffic deltas stay in `active_ips` even when ARP is
+  `STALE`; pre-join IP reuse and conflicting IPv6 MAC records are excluded. A disabled
+  inventory is not an error; an enabled/required stale or incomplete snapshot
+  (`all_clients_complete=false`), or a failed/malformed API response, fails closed to
+  `UNKNOWN`. The modem's `.1` secondary (including canary/DDR policy gaps) and positive
+  IPv6 RDNSS lifetimes stay `WARN`.
 - **Availability:** Gatus sends real DNS queries to AdGuard (local rewrite and recursive)
   and Unbound every minute; optional Grafana charts the 24 h / 30 d SLI against the 99.9 % SLO.
 - **Observability:** `netalert_db_readable` separates an unreadable NetAlertX database
@@ -100,7 +104,7 @@ every device.
 | Status and metrics | Gatus, VictoriaMetrics, node-exporter, health timer | Uptime, SLO heartbeats, DNS SLI, time series, optional Grafana charts |
 | Inventory | NetAlertX + Network Intelligence | Merge modem, NetAlertX and LAN neighbour observations; discovery does not grant control of clients |
 | Alerts | `notify.sh` → SD outbox → OpenBot Jarvis | State-transition alerts, delivered at least once |
-| Assistant | OpenBot fleet (Jarvis + five Gemini agents) | Sandboxed; privileged actions only through `pi-gateway-ops` |
+| Assistant | OpenBot fleet (Jarvis + 6 specialist templates) | Sandboxed; privileged actions only through `pi-gateway-ops` |
 | Recovery | `recover-stack.sh`, SSD hotplug handler, `recover-readonly-root.sh` | Stack, SSD and read-only-root recovery |
 | Security | UFW + CrowdSec | LAN-scoped ports, gap-free rule reconcile, IPv6 DNS only from the LAN /64, immediate `REJECT` for `:853` and `:22000`, CrowdSec journald acquisition with `DOCKER-USER` + UFW bans |
 | Host | journald cap, sysctl BBR + `fq`, JMicron `read_ahead_kb=0`, NetworkManager failover, unattended security updates, Docker live-restore | SD longevity, USB SSD integrity, network performance, patching |
@@ -112,7 +116,7 @@ every device.
 ### router-dns (default)
 
 - The Pi has a static address (router reservation + dhcpcd drop-in).
-- Router DHCP DNS1 = Pi; the ZTE still adds DNS2 = gateway (unfiltered).
+- Router DHCP DNS1 = Pi; the ZTE still adds DNS2 = gateway (`LocalDNS` fallback blocks basic ads but not Pi custom policies/DDR).
 - Mac: `make mac-dns` (Pi + ULA, home LAN addresses only); other clients renew DHCP and
   may still use DNS2. See [DNS blocking](../reference/dns-blocking.md).
 

@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased — engineering baseline (2026-11-25)
+## Unreleased — DNS audit hardening & OpenBot intelligence (2026-12-19)
+
+### DNS & Modem
+- Added ZTE H3600P `LocalDNS` read/write control (`zte-h3600p.py`, `modem-ctl.sh local-dns`), rejecting private LAN IPs to avoid NXDOMAIN stalls and failing closed when read-back verification is not `verified`.
+- Added `||_dns.resolver.arpa^$dnsrewrite=NXDOMAIN,important` to `config/adguard/user-rules.txt` alongside existing iCloud Private Relay and browser DoH canary rewrites.
+- Updated `diagnose-dns-bypass.sh` to warn explicitly when the modem secondary DNS does not block `mask.icloud.com`, `use-application-dns.net`, or advertises external DDR (`_dns.resolver.arpa SVCB`).
+- Hardened `audit-dns-coverage.sh`: direct-LAN Tailscale peer mapping, active-only 24 h `IPv6 -> MAC` cache, traffic-first `active_ips` inclusion with idempotent per-`fetched_at` byte deltas (`traffic_bypass_suspect_count`), cache writes gated on successful `/control/querylog`, pre-join IP reuse guard (`online_duration_sec` + `ip_mac_since`), AdGuard `/control/clients` IPv6 MAC consistency check, and fail-closed `status="unknown"` on incomplete snapshots (`all_clients_complete=false`), malformed API/runtime responses, or AdGuard login failures.
+- Shared loopback AdGuard session cookie (`/run/pi-gateway/agh-session.cookie`, mode `0600`) across `adguard-api.sh`, `sync-adguard-clients.py` (Netscape `#HttpOnly_` reader), and `smoke-test.sh` to prevent repeated `/control/login` HTTP `429` lockouts.
+- Surfaced `modem_connected_devices` and `traffic_bypass_suspect_count` in `dns-coverage-state.json` and `ops-report.sh dns`.
+
+### Network Intelligence & OpenBot Fleet
+- Added native Network Intelligence (`network_intel.py`) and full ZTE H3600P telemetry/control (`modem-inventory.json`, `lan_dhcp`, `wifi`, `security`, `local_dns`).
+- Added isolated `personal-intel.db` planning observer (`personal_intel.py`, `career_intel.py`, `infra_intel.py`), additive specialist skills (`install-intel-skills.py`), and fixed P1/P2 handoff versioning, retry bounds, date-only due handling, refund receipts, forecast classification (`step_shift` / `critical_plateau`), and backup/audit integration.
+
+### Earlier baseline (2026-11-25)
 
 ### Security
 - OpenBot agents are sandboxed (no sudo, no Docker socket, repo and `.env` hidden); privileged work goes through the allowlisted `pi-gateway-ops` broker (ADR 007).

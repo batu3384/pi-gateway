@@ -131,7 +131,12 @@ No comparison result switches profiles automatically.
 
 On one Layer-2 network the ZTE H3600P cannot redirect `.1:53` to the Pi, so only devices
 that use the Pi as resolver are provably protected; forcing every wired device onto the
-Pi is not possible with this modem.
+Pi is not possible with this modem. `scripts/pi/modem-ctl.sh local-dns` sets the modem's
+`LocalDNS` upstream to an ad-filtering public resolver (`94.140.14.14` / `94.140.15.15`,
+rejecting private LAN IPs and exiting non-zero unless verified) as a safer fallback, though
+it still does not enforce Pi custom rules, `mask.icloud.com`, `use-application-dns.net`,
+or empty DDR (`_dns.resolver.arpa SVCB`). `ops-report.sh dns` shows `modem_connected_devices`
+and `traffic_bypass_suspect_count` alongside verified coverage.
 
 ## Daily commands (Mac)
 

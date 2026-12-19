@@ -44,7 +44,12 @@ about keys that `.env.example` does not know. Values below are the defaults.
 | `ADGUARD_FILTER_SOURCE_CACHE_PATH` | `/var/lib/pi-gateway/adguard-filter-source-cache.json` | ETag / If-Modified-Since cache |
 | `filter-lists.json` → `budgets` | | Total rule ceiling per profile; a pinned list growing past it fails the apply and keeps the previous lists |
 | `ADGUARD_COVERAGE_AUDIT_ENABLED` | `false` | `true` runs the 2,000-line audit on every health tick; `make audit-dns` is enough |
-| `ADGUARD_DNS_COVERAGE_STATE_PATH` | `/var/lib/pi-gateway/dns-coverage-state.json` | |
+| `ADGUARD_DNS_COVERAGE_STATE_PATH` | `/var/lib/pi-gateway/dns-coverage-state.json` | Also records `modem_connected_devices`, `modem_inventory_complete` and `traffic_bypass_suspect_count` |
+| `ADGUARD_DNS_COVERAGE_CACHE_PATH` | `<state_dir>/dns-coverage-cache.json` | Mode `0600`; stores 24 h `IPv6 -> MAC`, `ip_mac_since` ownership and idempotent `mac_bytes` baselines |
+| `ADGUARD_IPV6_CACHE_TTL_SEC` | `86400` | TTL for cached `IPv6 -> MAC` mappings (`STALE` entries do not extend TTL) |
+| `ADGUARD_TRAFFIC_WINDOW_SEC` | `21600` | Max elapsed window for modem byte-delta correlation (6 h) |
+| `ADGUARD_AUDIT_TRAFFIC_BYPASS_MB` | `10` | Byte-delta threshold flagging unverified devices as `TRAFFIC_BYPASS_SUSPECT` |
+| `ADGUARD_SESSION_CACHE` | `/run/pi-gateway/agh-session.cookie` | Shared loopback session cookie (mode `0600`) reused by curl and Python to avoid HTTP 429 |
 | `ADGUARD_DNS_COVERAGE_STATE_MAX_AGE_SEC` | `1200` | Older evidence becomes UNKNOWN; must exceed the 15-minute audit cycle |
 | `ADGUARD_AUDIT_QUERY_RECENCY_SEC` | `NETALERTX_RECENCY_SEC` | Older query-log entries do not prove a device is active |
 | `ADGUARD_METRICS_TOP_N` | `12` (max 25) | Grafana top clients / blocked / queried domains |

@@ -40,7 +40,7 @@ unknown (`-1` for numeric values), not successful checks.
 |----------|----------|----------------|
 | OpenBot watchdog | 6 minutes | Service state, agent memory and delivery counters |
 | Inventory and log summaries | 12 minutes | Inventory also needs a fresh source. Log counts are bounded samples, not a complete 24-hour total. |
-| DNS coverage | `ADGUARD_DNS_COVERAGE_STATE_MAX_AGE_SEC` (default 1200) | The device view requires the same IP and MAC. A missing match is not evidence of bypass. |
+| DNS coverage | `ADGUARD_DNS_COVERAGE_STATE_MAX_AGE_SEC` (default 1200) | Matches IP+MAC (plus direct-LAN Tailscale peers, 24 h active IPv6 cache and idempotent modem byte deltas); fails closed to `UNKNOWN` on stale/incomplete snapshots or API errors. A missing match is not proof of bypass. |
 
 Only explicit MAC aliases count as trusted. Names and previous IP assignments
 are not authorization. The modem timer writes observations; the gateway exporter

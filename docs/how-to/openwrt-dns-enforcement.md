@@ -55,10 +55,12 @@ make audit-dns
 ```
 
 After the leases are renewed, check the real DHCP offer and the modem snapshot again
-with `make rollout-dns-wait`. `STALE` entries in `audit-dns` leave the coverage
-denominator; a missing or stale modem snapshot or an unmatched device makes the strict
-mode return `UNKNOWN`. Do not extend the redirect/reject rules to the whole LAN until
-these results are clean.
+with `make rollout-dns-wait`. Devices with positive modem traffic deltas remain in the
+coverage denominator even when ARP is `STALE`; only idle devices with no traffic or
+activity evidence are labeled `STALE`. A missing, stale or incomplete modem snapshot
+(`all_clients_complete=false`), an unmatched device, or a malformed API response makes
+the audit fail closed to `UNKNOWN`. Do not extend the redirect/reject rules to the whole
+LAN until these results are clean.
 
 ## Verification gate
 

@@ -9,7 +9,7 @@ Not every script under `scripts/` is an entry point. Prefer the `make` targets (
 | Mac pipeline | `install.sh`, `doctor.sh`, `discover-remote.sh`, `render-config.sh`, `validate.sh`, `ensure-secrets.sh`, `deploy.sh` (`DEPLOY_MODE=full|code`), `pre-deploy-check.sh`, `restore-check.sh`, `backup-restore-drill.sh`, `config-drift-check.sh`, `test-smoke-contract.sh` |
 | Pi post-deploy | `post-deploy.sh` (full), `post-deploy-code.sh` (code), `deploy-release.sh` (snapshots, rollback), `install-privileged-scripts.sh` |
 | Pi lifecycle | `bootstrap.sh`, `post-deploy.sh`, `smoke-test.sh`, `health-check.sh` → `recover-stack.sh`, `export-gateway-state.sh`, `export-adguard-metrics.sh`, `ssd-health.sh`, `ssd-hotplug-handler.sh`, `check-ssd-smart.sh` |
-| Lib | `common.sh`, `stack-health.sh`, `ssd-alive.sh`, `notify.sh`, `adguard-api.sh`, `password-policy.sh`, `compose-profiles.sh`, `systemd-units.sh`, `apt-repo.sh`, `panel-links.py`, `zte-h3600p.py` + the other `scripts/lib/*.py` (bash CLIs; no relative Python imports) |
+| Lib | `common.sh`, `stack-health.sh`, `ssd-alive.sh`, `notify.sh`, `adguard-api.sh`, `password-policy.sh`, `compose-profiles.sh`, `systemd-units.sh`, `apt-repo.sh`, `panel-links.py`, `zte-h3600p.py`, `personal-ops.py`, `personal_intel.py`, `career_intel.py`, `infra_intel.py`, `network_intel.py` + the other `scripts/lib/*.py` (bash CLIs; no relative Python imports) |
 | Security | `setup-firewall.sh` + `lib/ufw-reconcile.py`, `sync-ipv6-dns-firewall.sh`, `harden-host.sh`, `setup-unattended-upgrades.sh` |
 | Alerts and agents | `lib/notify.sh`, `lib/notify-outbox.py` (+ `notify-outbox-flush.sh`), `lib/ops-broker.py` + `pi-gateway-ops` client, `jarvis-send.sh`, `pi-fleet-watchdog.sh`, `verify-openbot-fleet.sh`, `heal-openbot-fleet.sh` |
 | DNS fallback | `dns-host-fallback.sh`, `lib/dns-dot-proxy.py` |
@@ -28,7 +28,7 @@ Staging only: [Caddy TLS activation and recovery](caddy-tls-staging.md) and the
 [Prometheus read-only observer](prometheus-observer-v1.md). Neither is installed
 by the current deployment.
 
-DNS: `apply-adguard-*.sh`, `configure-adguard.sh`, `wait-adguard-dns.sh`, `diagnose-dns-bypass.sh`, `audit-dns-coverage.sh`, `remediate-dns-coverage.sh`, `sync-modem-inventory.sh`, `observe-rdnss-ra.sh`, `diagnose-video-path.sh`, `diagnose-remote-access.sh`, `adguard-tune.sh`, `lib/modem_inventory.py`, `lib/unbound-dnssec.sh`.
+DNS: `apply-adguard-*.sh`, `configure-adguard.sh`, `wait-adguard-dns.sh`, `diagnose-dns-bypass.sh`, `audit-dns-coverage.sh`, `remediate-dns-coverage.sh`, `sync-modem-inventory.sh`, `modem-ctl.sh`, `audit-modem-performance.sh`, `observe-rdnss-ra.sh`, `diagnose-video-path.sh`, `diagnose-remote-access.sh`, `adguard-tune.sh`, `lib/modem_inventory.py`, `lib/unbound-dnssec.sh`.
 
 Make: `diagnose-remote`, `diagnose-dns`, `audit-dns`, `remediate-dns`, `modem-inventory`, `diagnose-video`, `recover-stack`, `restore-check`.
 
