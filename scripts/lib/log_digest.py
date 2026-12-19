@@ -48,7 +48,20 @@ SIGNATURE_LABELS = (
     (r"connection refused|connection reset|network is unreachable", "Ağ bağlantısı kurulamadı veya kesildi"),
     (r"timeout|timed out|deadline exceeded", "Zaman aşımı"),
     (r"certificate|tls handshake", "TLS bağlantısı veya sertifika hatası"),
+    (r"adguard-rewrites-low", "AdGuard rewrite sayısı eksik"),
+    (r"session expired|SessionTimeout", "Modem oturum zaman aşımı"),
+    (r"Unknown key .* in section", "Systemd birim anahtarı uyarısı"),
+    (r"marked world-inaccessible", "Systemd dosya izni uyarısı"),
+    (r"HTTP/[23] skipped because it requires TLS", "Caddy TLS/HTTP protokol uyarısı"),
+    (r"resetting rollup result cache", "VictoriaMetrics önbellek sıfırlama"),
+    (r"not a global IP|Blocked address:", "Vaultwarden yerel IP ikon engeli"),
 )
+JOURNAL_TAG_RE = re.compile(r"^\S+\s+\S+\s+([A-Za-z0-9._@-]+)(?:\[\d+\])?:")
+
+
+def _journal_source(line: str) -> str:
+    m = JOURNAL_TAG_RE.match(line)
+    return f"journald:{m.group(1)}" if m else "journald"
 
 
 def category(line: str) -> str:
@@ -140,7 +153,7 @@ def collect(
             unavailable.append("journald")
         for line in journal or []:
             if any(k in line.lower() for k in ("pi-gateway", "pi-fleet", "openbot", "oom", "ext4", "usb")):
-                ingest("journald", line, forced_level="warn")
+                ingest(_journal_source(line), line, forced_level="warn")
         containers = _run_lines(["docker", "ps", "--format", "{{.Names}}"], timeout=5)
         if containers is None:
             unavailable.append("docker")
@@ -233,9 +246,20 @@ def format_report(digest_path: Path) -> str:
     failed = data.get("failed_units") or []
     if failed:
         lines.append("Başarısız birimler: <code>" + html.escape(", ".join(failed)) + "</code>")
-    for item in (data.get("top_signatures") or [])[:5]:
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    for item in data.get("top_signatures") or []:
         label = item.get("category") or category(str(item.get("sample", "")))
-        lines.append("• " + html.escape(f"[{item['source']} ×{item['count']}] {label}"))
+        key = (str(item.get("source", "")), label)
+        row = merged.get(key)
+        if row is None:
+            merged[key] = {"source": key[0], "category": label, "level": item.get("level", "warn"), "count": int(item.get("count", 0))}
+        else:
+            row["count"] += int(item.get("count", 0))
+            if item.get("level") == "error":
+                row["level"] = "error"
+    ordered = sorted(merged.values(), key=lambda x: (0 if x["level"] == "error" else 1, -x["count"]))
+    for item in ordered[:5]:
+        lines.append("• " + html.escape(f"[{item['source']} ×{item['count']}] {item['category']}"))
     return "\n".join(lines)
 
 

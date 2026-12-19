@@ -44,6 +44,9 @@ pi-gateway-ops modem guest-wifi on|off  # misafir Wi-Fi aç/kapat (emirle)
 pi-gateway-ops modem dhcp-reserve <mac> <ip> <ad>  # statik DHCP rezervasyonu ekle (emirle)
 pi-gateway-ops modem dhcp-unreserve <mac>          # DHCP rezervasyonu sil; Pi korumalı (emirle)
 pi-gateway-ops modem reboot [confirm]              # 2 aşamalı 60 sn onaylı modem reboot (emirle)
+pi-gateway-ops network aliases                     # kayıtlı güvenilir MAC etiketlerini listele
+pi-gateway-ops network trust <mac> <ad>            # cihazı güvenilir etiketle (emirle)
+pi-gateway-ops network untrust <mac>               # cihaz etiketini kaldır (emirle)
 pi-gateway-ops ps                    # konteyner durumları
 pi-gateway-ops logs adguard 100      # konteyner logu (en fazla 300 satır)
 pi-gateway-ops journal pi-gateway-health.service 50

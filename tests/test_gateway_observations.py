@@ -379,3 +379,32 @@ class DashboardTests(unittest.TestCase):
             inv = modem_inventory.load_modem_inventory(str(modem_path))
             self.assertIn("H3600P V9.0", modem_inventory.modem_report(inv, "192.0.2.2"))
             self.assertIn("-64 dBm", modem_inventory.modem_clients_report(inv))
+
+    def test_network_trust_and_log_digest_dedup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            aliases = root / "aliases.json"
+            intel.set_alias(aliases, "AA-BB-CC-DD-EE-01", "Batuhan-Mini")
+            self.assertEqual(json.loads(aliases.read_text()), {"aa:bb:cc:dd:ee:01": "Batuhan-Mini"})
+            intel.set_alias(aliases, "aa:bb:cc:dd:ee:01", None)
+            self.assertEqual(json.loads(aliases.read_text()), {})
+            with self.assertRaises(ValueError):
+                intel.set_alias(aliases, "not-a-mac", "Bad")
+
+            out, prom = root / "digest.json", root / "digest.prom"
+            log_digest.collect(
+                out_path=out,
+                prom_path=prom,
+                include_system=False,
+                sample_lines=[
+                    ("journald:systemd", "WARN /etc/systemd/system/x: Unknown key 'Foo' in section [Service]"),
+                    ("journald:systemd", "WARN /etc/systemd/system/y: Unknown key 'Bar' in section [Service]"),
+                    ("journald:pi-gateway-health", "ERROR FAIL adguard-rewrites-low(4)"),
+                ],
+            )
+            rep = log_digest.format_report(out)
+            self.assertIn("journald:systemd ×2", rep)
+            self.assertIn("Systemd birim anahtarı uyarısı", rep)
+            self.assertIn("AdGuard rewrite sayısı eksik", rep)
+            self.assertEqual(rep.count("Systemd birim anahtarı uyarısı"), 1)
+            self.assertEqual(log_digest._journal_source("2026-12-19T16:00:00+03:00 batu pi-gateway-health[12]: msg"), "journald:pi-gateway-health")

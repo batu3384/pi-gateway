@@ -1,9 +1,9 @@
 [Unit]
 Description=Pi Gateway ops broker request
+CollectMode=inactive-or-failed
 
 [Service]
 Type=simple
-CollectMode=inactive-or-failed
 ExecStart=/usr/bin/python3 /usr/local/lib/pi-gateway/scripts/lib/ops-broker.py
 StandardInput=socket
 StandardOutput=socket

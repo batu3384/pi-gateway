@@ -866,15 +866,44 @@ def _self_check() -> None:
     print("[network-intel] self-check OK")
 
 
+def set_alias(aliases_path: Path, mac: str, name: str | None) -> dict[str, str]:
+    """Add/update or remove a trusted MAC alias atomically."""
+    norm_mac = _norm_mac(mac)
+    if not norm_mac:
+        raise ValueError("Geçerli bir MAC adresi gerekli (ör. aa:bb:cc:dd:ee:ff)")
+    current: dict[str, str] = {}
+    if aliases_path.is_file():
+        try:
+            raw = json.loads(aliases_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                current = {str(k).strip().lower(): str(v).strip() for k, v in raw.items() if k and isinstance(v, str) and v.strip()}
+        except (OSError, json.JSONDecodeError):
+            current = {}
+    if name is None:
+        if norm_mac not in current:
+            raise ValueError(f"Kayıtlı etiket bulunamadı: {norm_mac}")
+        current.pop(norm_mac, None)
+    else:
+        clean = _clean_name(name)
+        if not clean:
+            raise ValueError("Geçerli bir cihaz etiketi gerekli")
+        current[norm_mac] = clean
+    _atomic_write_json(aliases_path, dict(sorted(current.items())), mode=0o644)
+    return current
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Network Intelligence sync & reporting")
-    ap.add_argument("action", nargs="?", default="sync", choices=("sync", "report", "pending", "ack"))
+    ap.add_argument("action", nargs="?", default="sync",
+                    choices=("sync", "report", "pending", "ack", "trust", "untrust", "aliases"))
     ap.add_argument("--self-check", action="store_true")
     ap.add_argument("--notify", action="store_true")
     ap.add_argument("--remote-dir", default=os.environ.get("REMOTE_DIR", os.path.expanduser("~/pi-gateway")))
     ap.add_argument("--db", default="/var/lib/pi-gateway/network-intel.db")
     ap.add_argument("--summary", default="/var/lib/pi-gateway/network-intel-summary.json")
     ap.add_argument("--prom", default="/var/lib/pi-gateway/metrics/pi_gateway_net_intel.prom")
+    ap.add_argument("--mac", default="")
+    ap.add_argument("--name", default="")
     args = ap.parse_args(argv)
 
     if args.self_check:
@@ -883,6 +912,26 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "report":
         print(format_report(Path(args.summary), Path(args.db)))
         return 0
+
+    aliases_path = Path(os.environ.get("ADGUARD_CLIENT_ALIASES_PATH", "/var/lib/pi-gateway/client-aliases.json"))
+    if args.action == "aliases":
+        aliases = _load_aliases(aliases_path)
+        if not aliases:
+            print("Kayıtlı güvenilir cihaz etiketi yok.")
+        else:
+            print(f"Güvenilir cihaz etiketleri ({len(aliases)}):")
+            for k, v in sorted(aliases.items()):
+                print(f"• {k} -> {v}")
+        return 0
+
+    if args.action in {"trust", "untrust"}:
+        try:
+            updated = set_alias(aliases_path, args.mac, args.name if args.action == "trust" else None)
+        except ValueError as exc:
+            print(f"[network-intel] HATA: {exc}", file=sys.stderr)
+            return 2
+        verb = f"güvenilir olarak etiketlendi: {_norm_mac(args.mac)} -> {updated[_norm_mac(args.mac)]}" if args.action == "trust" else f"etiketi kaldırıldı: {_norm_mac(args.mac)}"
+        print(f"[network-intel] Cihaz {verb}")
 
     min_seen = int(os.environ.get("NET_INTEL_MIN_SEEN") or 2)
     cooldown = int(os.environ.get("NET_INTEL_ALERT_COOLDOWN_SEC") or 43200)
@@ -904,6 +953,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     remote = Path(args.remote_dir)
+    _env_keys = ("MODEM_INVENTORY_ENABLED", "ENABLE_NETALERTX", "LAN_GATEWAY", "PI_STATIC_IP", "LAN_SUBNET_CIDR")
+    env_file = remote / ".env"
+    if any(k not in os.environ for k in _env_keys) and env_file.is_file():
+        try:
+            for raw in env_file.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                if k in _env_keys and k not in os.environ:
+                    os.environ[k] = v.strip().strip('"').strip("'")
+        except OSError:
+            pass
+    netalert_enabled = (os.getenv("ENABLE_NETALERTX") or "false") == "true"
     summary, alerts = sync(
         db_path=Path(args.db),
         summary_path=Path(args.summary),
@@ -912,7 +976,7 @@ def main(argv: list[str] | None = None) -> int:
         netalert_db=Path(os.environ.get("NETALERTX_DB") or remote / "data/netalertx/db/app.db"),
         modem_enabled=os.getenv("MODEM_INVENTORY_ENABLED", "false") == "true",
         netalert_enabled=netalert_enabled,
-        aliases_path=Path(os.environ.get("ADGUARD_CLIENT_ALIASES_PATH", "/var/lib/pi-gateway/client-aliases.json")),
+        aliases_path=aliases_path,
         coverage_path=Path(os.environ.get("ADGUARD_DNS_COVERAGE_STATE_PATH", "/var/lib/pi-gateway/dns-coverage-state.json")),
         gateway_ip=os.environ.get("LAN_GATEWAY", "192.168.1.1"),
         pi_ip=os.environ.get("PI_STATIC_IP", ""),

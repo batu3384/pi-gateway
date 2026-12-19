@@ -40,6 +40,7 @@ HELP = """pi-gateway-ops commands:
   modem status | clients | ping <host>
   modem dhcp-reserve <mac> <ip> <name> | dhcp-unreserve <mac>
   modem guest-wifi on|off | reboot [confirm]
+  network aliases | trust <mac> <name> | untrust <mac>
   ps                                 container states
   logs <container> [lines<=300]      container logs
   journal <unit> [lines<=300]        pi-gateway/openbot unit journal
@@ -84,6 +85,11 @@ def as_root(script: str, *args: str) -> list[str]:
             "bash", str(LIB / "scripts/pi" / script), *args]
 
 
+def as_user_py(script: str, *args: str) -> list[str]:
+    return ["runuser", "-u", pi_user(), "--", "env", f"REMOTE_DIR={REMOTE_DIR}", "LC_ALL=C.UTF-8",
+            "python3", "-B", str(LIB / "scripts/lib" / script), *args]
+
+
 def plan(tokens: list[str]) -> tuple[list[str], bool]:
     """Map a request to (argv, is_action). Raises ValueError for anything not allowlisted."""
     cmd, args = tokens[0], tokens[1:]
@@ -106,6 +112,15 @@ def plan(tokens: list[str]) -> tuple[list[str], bool]:
         if sub == "reboot" and rest in ([], ["confirm"]):
             return as_root("modem-ctl.sh", "reboot", *rest), True
         raise ValueError("modem subcommand not allowed")
+    if cmd == "network" and args:
+        sub, rest = args[0], args[1:]
+        if sub == "aliases" and not rest:
+            return as_user_py("network_intel.py", "aliases", "--remote-dir", REMOTE_DIR), False
+        if sub == "trust" and len(rest) == 2:
+            return as_user_py("network_intel.py", "trust", "--remote-dir", REMOTE_DIR, "--mac", rest[0], "--name", rest[1]), True
+        if sub == "untrust" and len(rest) == 1:
+            return as_user_py("network_intel.py", "untrust", "--remote-dir", REMOTE_DIR, "--mac", rest[0]), True
+        raise ValueError("network subcommand not allowed")
     if cmd == "ps" and not args:
         return ["docker", "ps", "-a", *docker_project_filter(), "--format", "table {{.Names}}\t{{.Status}}"], False
     if cmd == "logs" and 1 <= len(args) <= 2:
@@ -180,9 +195,13 @@ def self_check() -> None:
     assert plan(["modem", "guest-wifi", "off"])[1] is True
     assert plan(["modem", "dhcp-reserve", "aa:bb:cc:dd:ee:01", "192.168.1.55", "mac"])[1] is True
     assert plan(["modem", "reboot", "confirm"])[1] is True
+    assert plan(["network", "aliases"])[1] is False
+    assert plan(["network", "trust", "aa:bb:cc:dd:ee:01", "MacBook"])[1] is True
+    assert plan(["network", "untrust", "aa:bb:cc:dd:ee:01"])[1] is True
     for bad in (["journal", "ssh.service"], ["report", "x"], ["status", "extra"], ["rm"],
                 ["journal", "openbot.service", "999"], ["modem"], ["modem", "reset"],
-                ["modem", "guest-wifi", "maybe"], ["modem", "reboot", "now"]):
+                ["modem", "guest-wifi", "maybe"], ["modem", "reboot", "now"],
+                ["network"], ["network", "wipe"], ["network", "trust", "aa:bb"]):
         try:
             plan(bad)
         except ValueError:

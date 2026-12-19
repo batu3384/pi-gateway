@@ -852,6 +852,8 @@ class ZteH3600P:
     def fetch_devices(
         self,
         wifi_info: dict[str, Any] | None = None,
+        *,
+        lan_token: str = "",
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Collect active Wi-Fi + LAN devices (with RSSI, band, rate, traffic) and DHCP leases."""
         ssid_band: dict[str, str] = {}
@@ -868,6 +870,8 @@ class ZteH3600P:
 
         raw: list[dict[str, Any]] = []
         expired = False
+        wifi_ok = False
+        lan_ok = False
 
         # 1. Active Wi-Fi clients with RSSI, link rate (Mbps), online duration & RX/TX counters
         try:
@@ -882,6 +886,7 @@ class ZteH3600P:
                         if port in ssid_band and not item.get("band"):
                             item["band"] = ssid_band[port]
                         raw.append(item)
+                    wifi_ok = True
                 except AdapterError as exc:
                     if str(exc) == "router session expired":
                         expired = True
@@ -897,30 +902,32 @@ class ZteH3600P:
                 item["network"] = "LAN"
                 item["active"] = True
                 raw.append(item)
+            lan_ok = True
         except AdapterError as exc:
             if str(exc) == "router session expired":
                 expired = True
 
-        # 3. Fallback hiddenData endpoints (captures anything missed by SSIDDevBar/LANDevsBar)
-        for tag, extra_params, network in (
-            ("accessdev_data", {"DeveiceType": "ALL"}, "ALL"),
-            ("accessdev_data", {"DeveiceType": "WLAN"}, "WLAN"),
-        ):
-            try:
-                payload = self.request("/", params={"_type": "hiddenData", "_tag": tag, **extra_params})
-                for item in parse_response(payload, f"{tag}:{network}"):
-                    if network == "WLAN":
-                        item["network"] = "WLAN"
-                    raw.append(item)
-            except AdapterError as exc:
-                if str(exc) == "router session expired":
-                    expired = True
+        # 3. Fallback hiddenData endpoints only if SSIDDevBar or LANDevsBar failed
+        if not (wifi_ok and lan_ok) or not raw:
+            for tag, extra_params, network in (
+                ("accessdev_data", {"DeveiceType": "ALL"}, "ALL"),
+                ("accessdev_data", {"DeveiceType": "WLAN"}, "WLAN"),
+            ):
+                try:
+                    payload = self.request("/", params={"_type": "hiddenData", "_tag": tag, **extra_params})
+                    for item in parse_response(payload, f"{tag}:{network}"):
+                        if network == "WLAN":
+                            item["network"] = "WLAN"
+                        raw.append(item)
+                except AdapterError as exc:
+                    if str(exc) == "router session expired":
+                        expired = True
 
-        # 4. DHCP active leases (enriches hostnames & lease_remaining_sec without marking offline leases online)
+        # 4. DHCP active leases (reuses lanMgrIpv4 token when supplied; never marks offline leases online)
         dhcp_leases: list[dict[str, Any]] = []
         lease_by_mac: dict[str, dict[str, Any]] = {}
         try:
-            _, tok = self.open_view("lanMgrIpv4")
+            tok = lan_token or self.open_view("lanMgrIpv4")[1]
             for row in _para_rows(self.menu_data("Localnet_Lan_Clinet_lua.lua", tok)):
                 mac = normalize_mac(row.get("macaddr") or row.get("mac") or "")
                 ip = normalize_ip(row.get("ipaddr") or row.get("ip") or "")
@@ -957,8 +964,8 @@ class ZteH3600P:
             raise AdapterError("no valid device records in router responses")
         return devices, dhcp_leases
 
-    def fetch_lan_dhcp(self) -> dict[str, Any]:
-        _, token = self.open_view("lanMgrIpv4")
+    def fetch_lan_dhcp(self, *, lan_token: str = "") -> dict[str, Any]:
+        token = lan_token or self.open_view("lanMgrIpv4")[1]
         if not token:
             raise AdapterError("lan dhcp session token empty")
         group_xml = self.menu_data("Localnet_Lan_group_lua.lua", token)
@@ -1261,10 +1268,15 @@ def self_check() -> None:
 
 def _refresh_snapshot(client: ZteH3600P, url: str, output: str) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     telemetry = client.fetch_telemetry()
-    devices, dhcp_leases = client.fetch_devices(wifi_info=telemetry.get("wifi"))
+    lan_tok = ""
+    try:
+        _, lan_tok = client.open_view("lanMgrIpv4")
+    except AdapterError:
+        lan_tok = ""
+    devices, dhcp_leases = client.fetch_devices(wifi_info=telemetry.get("wifi"), lan_token=lan_tok)
     lan_dhcp: dict[str, Any] = {}
     try:
-        lan_dhcp = client.fetch_lan_dhcp()
+        lan_dhcp = client.fetch_lan_dhcp(lan_token=lan_tok)
     except AdapterError as exc:
         print(f"[zte-h3600p] WARN lan dhcp: {exc}", file=sys.stderr)
     write_snapshot(
