@@ -522,13 +522,58 @@ class AghClient:
                 return path
         return None
 
+    def _load_netscape_cookies(self, path: Path) -> int:
+        loaded = 0
+        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith("#HttpOnly_"):
+                line = line[len("#HttpOnly_") :]
+            elif line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 7:
+                continue
+            domain, flag, cpath, secure, expires, name, value = parts[:7]
+            if not domain or not name:
+                continue
+            try:
+                exp = int(expires) if expires and expires != "0" else None
+            except ValueError:
+                exp = None
+            self.jar.set_cookie(
+                http.cookiejar.Cookie(
+                    version=0,
+                    name=name,
+                    value=value,
+                    port=None,
+                    port_specified=False,
+                    domain=domain,
+                    domain_specified=flag.upper() == "TRUE",
+                    domain_initial_dot=domain.startswith("."),
+                    path=cpath or "/",
+                    path_specified=True,
+                    secure=secure.upper() == "TRUE",
+                    expires=exp,
+                    discard=exp is None,
+                    comment=None,
+                    comment_url=None,
+                    rest={"HttpOnly": None},
+                    rfc2109=False,
+                )
+            )
+            loaded += 1
+        return loaded
+
     def _reuse_cached_session(self) -> bool:
-        if self._cache_path is None or not isinstance(self.jar, http.cookiejar.MozillaCookieJar):
+        if self._cache_path is None:
             return False
         if not self._cache_path.is_file() or self._cache_path.stat().st_size == 0:
             return False
         try:
-            self.jar.load(ignore_discard=True, ignore_expires=True)
+            if self._load_netscape_cookies(self._cache_path) == 0:
+                return False
             self._request("GET", "/control/status", expect_json=False)
             return True
         except Exception:

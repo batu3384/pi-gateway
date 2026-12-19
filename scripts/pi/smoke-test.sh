@@ -29,14 +29,13 @@ run_check() {
   fi
 }
 agh_no_popup_stack() {
-  local cookie rc=1
+  local cookie rc=1 base="http://127.0.0.1:${ADGUARD_WEB_PORT}"
   cookie="$(mktemp)"
-  if AGH_U="${AGH_ADMIN_USER:-admin}" AGH_P="${AGH_ADMIN_PASSWORD:-}" python3 -c '
-import json, os, sys
-print(json.dumps({"name": os.environ["AGH_U"], "password": os.environ["AGH_P"]}))
-' | curl -fsS --max-time 8 -c "$cookie" -X POST "http://127.0.0.1:${ADGUARD_WEB_PORT}/control/login" \
-      -H 'Content-Type: application/json' --data-binary @- >/dev/null \
-    && curl -fsS --max-time 8 -b "$cookie" "http://127.0.0.1:${ADGUARD_WEB_PORT}/control/filtering/status" | python3 -c '
+  chmod 600 "$cookie"
+  # shellcheck disable=SC1091
+  source "${REMOTE_DIR}/scripts/lib/adguard-api.sh"
+  if agh_login "$base" "$cookie" "${AGH_ADMIN_USER:-admin}" "${AGH_ADMIN_PASSWORD:-}" 3 \
+    && curl -fsS --max-time 8 -b "$cookie" "${base}/control/filtering/status" | python3 -c '
 import json,sys
 d=json.load(sys.stdin)
 urls=[(f.get("url") or "") for f in d.get("filters",[])]

@@ -10,7 +10,13 @@ agh_login() {
   if [[ -n "$cache" && ( "$base" == http://127.0.0.1:* || "$base" == http://localhost:* ) ]]; then
     local cache_dir
     cache_dir="$(dirname "$cache")"
-    if [[ -d "$cache_dir" && -w "$cache_dir" ]] && { [[ ! -e "$cache" ]] || [[ -w "$cache" ]]; }; then
+    if [[ ! -d "$cache_dir" || ! -w "$cache_dir" || ( -e "$cache" && ! -w "$cache" ) ]]; then
+      if [[ -z "${ADGUARD_SESSION_CACHE:-}" ]]; then
+        cache="/tmp/agh-session-$(id -u).cookie"
+        cache_dir="/tmp"
+      fi
+    fi
+    if [[ -d "$cache_dir" && -w "$cache_dir" ]] && { [[ ! -e "$cache" ]] || { [[ -O "$cache" || "$(id -u)" -eq 0 ]] && [[ -w "$cache" ]]; }; }; then
       use_cache=1
     fi
   fi
