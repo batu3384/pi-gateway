@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from contextlib import closing
 from datetime import datetime, timezone
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -28,7 +29,7 @@ from modem_inventory import load_modem_inventory  # noqa: E402
 
 MAC_RE = re.compile(r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$", re.I)
 NOISE_PREFIXES = ("01:", "33:", "ff:")
-BAD_NAMES = frozenset({"", "?", "(name not found)", "unknown", "unknown device", "n/a", "-"})
+BAD_NAMES = frozenset({"", "?", "(name not found)", "(unknown)", "unknown", "unknown device", "unnamed", "n/a", "-"})
 
 SCHEMA_SQL = """
 PRAGMA journal_mode = WAL;
@@ -111,7 +112,25 @@ def _load_aliases(path: Path) -> dict[str, str]:
     return out
 
 
-def _collect_kernel_arp(gateway_ip: str = "", pi_ip: str = "") -> tuple[list[dict[str, Any]], bool]:
+def _in_lan_subnet(ip: str, lan_net: ipaddress.IPv4Network | None) -> bool:
+    if not ip:
+        return True
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if addr.is_loopback or addr.is_multicast or addr.is_link_local:
+        return False
+    if lan_net is not None:
+        return addr in lan_net
+    return True
+
+
+def _collect_kernel_arp(
+    gateway_ip: str = "",
+    pi_ip: str = "",
+    lan_net: ipaddress.IPv4Network | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
     try:
         proc = subprocess.run(
             ["ip", "-4", "-j", "neigh", "show"],
@@ -124,12 +143,15 @@ def _collect_kernel_arp(gateway_ip: str = "", pi_ip: str = "") -> tuple[list[dic
             rows = json.loads(proc.stdout)
             out: list[dict[str, Any]] = []
             for row in rows:
+                dev = str(row.get("dev") or "")
+                if dev.startswith(("docker", "br-", "veth", "tailscale", "lo")):
+                    continue
                 ip = str(row.get("dst") or "").strip()
                 mac = _norm_mac(row.get("lladdr"))
                 states = [str(s).upper() for s in (row.get("state") or [])]
                 if not ip or not mac or _is_noise_mac(mac):
                     continue
-                if ip in {gateway_ip, pi_ip}:
+                if ip in {gateway_ip, pi_ip} or not _in_lan_subnet(ip, lan_net):
                     continue
                 if any(s in {"FAILED", "INCOMPLETE"} for s in states):
                     continue
@@ -229,6 +251,7 @@ def sync(
     coverage_path: Path,
     gateway_ip: str = "192.168.1.1",
     pi_ip: str = "",
+    lan_subnet: str = "",
     min_seen_alert: int = 2,
     alert_cooldown_sec: int = 43200,
     collect_arp: bool = True,
@@ -237,11 +260,20 @@ def sync(
     now_iso = now_dt.isoformat(timespec="seconds")
     now_ts = now_dt.timestamp()
 
+    lan_net: ipaddress.IPv4Network | None = None
+    if lan_subnet:
+        try:
+            net = ipaddress.ip_network(lan_subnet, strict=False)
+            if isinstance(net, ipaddress.IPv4Network):
+                lan_net = net
+        except ValueError:
+            lan_net = None
+
     aliases = _load_aliases(aliases_path)
     modem = load_modem_inventory(str(modem_path))
     modem_fresh = bool(modem.get("fresh"))
     nax_rows, nax_ok = _collect_netalert(netalert_db, gateway_ip, pi_ip)
-    arp_rows, arp_ok = _collect_kernel_arp(gateway_ip, pi_ip) if collect_arp else ([], False)
+    arp_rows, arp_ok = _collect_kernel_arp(gateway_ip, pi_ip, lan_net=lan_net) if collect_arp else ([], False)
     dns_ips = _load_dns_coverage_ips(coverage_path)
 
     merged: dict[str, dict[str, Any]] = {}
@@ -249,7 +281,7 @@ def sync(
     def ingest(mac: str, ip: str, name: str, vendor: str, source: str, privacy: bool | None = None) -> None:
         if not mac or _is_noise_mac(mac):
             return
-        if ip and ip in {gateway_ip, pi_ip}:
+        if ip and (ip in {gateway_ip, pi_ip} or not _in_lan_subnet(ip, lan_net)):
             return
         rec = merged.setdefault(
             mac,
@@ -320,6 +352,11 @@ def sync(
         if not source_fresh:
             con.execute("UPDATE devices SET state='stale_source' WHERE online=1")
         else:
+            if lan_net is not None:
+                non_lan = [k for k, v in existing.items() if v["ip"] and not _in_lan_subnet(v["ip"], lan_net)]
+                for k in non_lan:
+                    con.execute("DELETE FROM devices WHERE device_key=?", (k,))
+                    existing.pop(k, None)
             seen_keys: set[str] = set()
             for mac, item in merged.items():
                 key = mac
@@ -327,7 +364,8 @@ def sync(
                 ip = item["ip"]
                 alias = aliases.get(mac) or (aliases.get(ip) if ip else "") or ""
                 prev = existing.get(key)
-                display_name = alias or item["name"] or (prev["display_name"] if prev and prev["display_name"] != "Tanımlanmadı" else "Tanımlanmadı")
+                prev_name = prev["display_name"] if prev and _clean_name(prev["display_name"]) and prev["display_name"] != "Tanımlanmadı" else ""
+                display_name = alias or item["name"] or prev_name or "Tanımlanmadı"
                 trust = prev["trust"] if prev and prev["trust"] in {"trusted", "guest"} else ("trusted" if display_name != "Tanımlanmadı" else "unknown")
                 seen_count = (prev["seen_count"] + 1) if prev else 1
                 dns_ver = 1 if (ip and ip in dns_ips) else (prev["dns_verified"] if prev and not dns_ips else 0)
@@ -499,6 +537,7 @@ def _self_check() -> None:
                 "devices": [
                     {"mac": "aa:bb:cc:dd:ee:01", "ip": "192.0.2.10", "name": "MacBook", "privacy_mac": False},
                     {"mac": "02:aa:bb:cc:dd:02", "ip": "192.0.2.20", "privacy_mac": True},
+                    {"mac": "02:42:ac:13:00:02", "ip": "172.19.0.2", "name": "(unknown)", "privacy_mac": True},
                 ],
             }),
             encoding="utf-8",
@@ -506,11 +545,12 @@ def _self_check() -> None:
         db = root / "net.db"
         summary = root / "summary.json"
         prom = root / "net.prom"
-        # Scan 1: unknown privacy MAC seen once -> tracked, no immediate spam alert
+        # Scan 1: unknown privacy MAC seen once -> tracked, no immediate spam alert; docker bridge 172.19.x filtered
         s1, a1 = sync(
             db_path=db, summary_path=summary, prom_path=prom,
             modem_path=modem_path, netalert_db=root / "missing.db",
             aliases_path=root / "aliases.json", coverage_path=root / "cov.json",
+            lan_subnet="192.0.2.0/24",
             collect_arp=False,
         )
         assert s1["online_total"] == 2, s1
@@ -522,6 +562,7 @@ def _self_check() -> None:
             db_path=db, summary_path=summary, prom_path=prom,
             modem_path=modem_path, netalert_db=root / "missing.db",
             aliases_path=root / "aliases.json", coverage_path=root / "cov.json",
+            lan_subnet="192.0.2.0/24",
             collect_arp=False,
         )
         assert len(a2) == 1 and a2[0]["privacy_mac"] is True, a2
@@ -530,6 +571,7 @@ def _self_check() -> None:
             db_path=db, summary_path=summary, prom_path=prom,
             modem_path=modem_path, netalert_db=root / "missing.db",
             aliases_path=root / "aliases.json", coverage_path=root / "cov.json",
+            lan_subnet="192.0.2.0/24",
             collect_arp=False,
         )
         assert len(a3) == 0, a3
@@ -547,6 +589,7 @@ def _self_check() -> None:
             db_path=db, summary_path=summary, prom_path=prom,
             modem_path=modem_path, netalert_db=root / "missing.db",
             aliases_path=root / "aliases.json", coverage_path=root / "cov.json",
+            lan_subnet="192.0.2.0/24",
             collect_arp=False,
         )
         assert s4["source_fresh"] is False and s4["online_total"] == 2, s4
@@ -583,6 +626,7 @@ def main(argv: list[str] | None = None) -> int:
         coverage_path=Path(os.environ.get("ADGUARD_DNS_COVERAGE_STATE_PATH", "/var/lib/pi-gateway/dns-coverage-state.json")),
         gateway_ip=os.environ.get("LAN_GATEWAY", "192.168.1.1"),
         pi_ip=os.environ.get("PI_STATIC_IP", ""),
+        lan_subnet=os.environ.get("LAN_SUBNET_CIDR", ""),
         min_seen_alert=int(os.environ.get("NET_INTEL_MIN_SEEN", "2")),
         alert_cooldown_sec=int(os.environ.get("NET_INTEL_ALERT_COOLDOWN_SEC", "43200")),
     )

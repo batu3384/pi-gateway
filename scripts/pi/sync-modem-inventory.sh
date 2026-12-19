@@ -67,6 +67,7 @@ fi
 
 if [[ "${LAN_WATCH_ENABLED:-true}" == "true" && -f "${SCRIPT_DIR}/../lib/network_intel.py" ]]; then
   _ni_out="$(REMOTE_DIR="$REMOTE_DIR" MODEM_INVENTORY_PATH="$MODEM_INVENTORY_PATH" \
+    LAN_GATEWAY="${LAN_GATEWAY:-192.168.1.1}" PI_STATIC_IP="${PI_STATIC_IP:-}" LAN_SUBNET_CIDR="${LAN_SUBNET_CIDR:-}" \
     python3 "${SCRIPT_DIR}/../lib/network_intel.py" sync --notify 2>/dev/null || true)"
   if [[ -n "$_ni_out" && -f "${SCRIPT_DIR}/../lib/notify.sh" ]]; then
     # shellcheck source=../lib/notify.sh

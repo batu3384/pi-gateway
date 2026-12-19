@@ -252,7 +252,9 @@ fi
 _net_intel_py="${SCRIPT_DIR}/../lib/network_intel.py"
 [[ -f "$_net_intel_py" ]] || _net_intel_py="${REMOTE_DIR}/scripts/lib/network_intel.py"
 if [[ "${LAN_WATCH_ENABLED:-true}" == "true" && -f "$_net_intel_py" ]]; then
-  REMOTE_DIR="$REMOTE_DIR" python3 "$_net_intel_py" sync >/dev/null 2>&1 || true
+  REMOTE_DIR="$REMOTE_DIR" LAN_GATEWAY="${LAN_GATEWAY:-192.168.1.1}" \
+    PI_STATIC_IP="${PI_STATIC_IP:-}" LAN_SUBNET_CIDR="${LAN_SUBNET_CIDR:-}" \
+    python3 "$_net_intel_py" sync >/dev/null 2>&1 || true
 fi
 
 json_tmp="$(mktemp)"
