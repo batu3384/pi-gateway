@@ -415,7 +415,15 @@ print(len(json.load(sys.stdin)))
           || note_fail "adguard-filter-rules-low(${rules:-0})"
       fi
     fi
-    [[ "${rewrites:-0}" -ge "${ADGUARD_MIN_REWRITES:-7}" ]] || note_fail "adguard-rewrites-low(${rewrites:-0})"
+    expected_rewrites="${ADGUARD_MIN_REWRITES:-}"
+    if [[ -z "$expected_rewrites" ]]; then
+      expected_rewrites=3
+      [[ "${ENABLE_GATUS:-true}" == "true" ]] && expected_rewrites=$((expected_rewrites + 1))
+      [[ "${ENABLE_DOZZLE:-false}" == "true" ]] && expected_rewrites=$((expected_rewrites + 1))
+      [[ "${ENABLE_NETALERTX:-false}" == "true" ]] && expected_rewrites=$((expected_rewrites + 1))
+      [[ "${ENABLE_GRAFANA:-false}" == "true" ]] && expected_rewrites=$((expected_rewrites + 1))
+    fi
+    [[ "${rewrites:-0}" -ge "$expected_rewrites" ]] || note_fail "adguard-rewrites-low(${rewrites:-0})"
     [[ "$dns_ok" == "1" ]] || {
       if [[ "${ADGUARD_DNS_AUTO_HEAL:-true}" == "true" ]]; then
         logger -t "$LOG_TAG" "adguard-dns-config-drift — auto-heal (dns)"
