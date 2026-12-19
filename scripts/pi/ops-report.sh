@@ -24,7 +24,7 @@ log() { echo "[ops-report] $*"; }
 if [[ "$STDOUT_MODE" -eq 0 ]]; then
   notify_enabled || { log "OpenBot bildirimi kapalı"; exit 1; }
 fi
-[[ -n "$CMD" ]] || { log "Kullanim: $0 [--stdout] dns|ssd|backup|adguard|turns|network|modem|logs|recover [onay]"; exit 1; }
+[[ -n "$CMD" ]] || { log "Kullanim: $0 [--stdout] dns|ssd|backup|adguard|turns|network|modem|logs|internet|recover [onay]"; exit 1; }
 
 _send() {
   local text="$1"
@@ -145,8 +145,30 @@ def age_days(path: str) -> int:
 
 offsite = age_days("/var/lib/pi-gateway/last-offsite-backup")
 cloud = age_days("/var/lib/pi-gateway/last-restic-offsite-copy")
-lines = ["<b>Yedek</b>"]
-lines.append(f"Mac offsite: <code>{offsite if offsite >= 0 else 'yok'} gün</code>")
+def _read_passport(path: str) -> dict:
+    p = Path(path)
+    if not p.is_file():
+        return {}
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+pi_snap = _read_passport("/var/lib/pi-gateway/last-local-snapshot.json")
+mac_snap = _read_passport("/var/lib/pi-gateway/last-offsite-snapshot.json")
+drill_snap = _read_passport("/var/lib/pi-gateway/last-restore-drill.json")
+lines = ["<b>Yedek Pasaportu</b>"]
+if pi_snap.get("snapshot_id"):
+    lines.append(f"Pi son yedek: <code>{html.escape(str(pi_snap['snapshot_id'])[:8])}</code> ({html.escape(str(pi_snap.get('snapshot_time', ''))[:19].replace('T', ' '))})")
+if mac_snap.get("snapshot_id"):
+    sync_note = "güncel" if pi_snap.get("snapshot_id") == mac_snap.get("snapshot_id") else ("aktarım bekleniyor" if pi_snap.get("snapshot_id") else "kopyalandı")
+    lines.append(f"Mac kopyası: <code>{html.escape(str(mac_snap['snapshot_id'])[:8])}</code> ({sync_note} · {offsite if offsite >= 0 else '?'} gün)")
+else:
+    lines.append(f"Mac offsite: <code>{offsite if offsite >= 0 else 'yok'} gün</code>")
+if drill_snap.get("snapshot_id"):
+    d_ok = "OK" if drill_snap.get("passed", True) else "HATA"
+    lines.append(f"Geri yükleme tatbikatı: <code>{html.escape(str(drill_snap['snapshot_id'])[:8])}</code> ({d_ok})")
 if os.environ.get("RESTIC_OFFSITE_ENABLED", "false").lower() == "true":
     lines.append(f"B2/R2: <code>{cloud if cloud >= 0 else 'yok'} gün</code>")
 else:
@@ -322,8 +344,70 @@ _cmd_logs() {
   python3 "$py" report --out "$(dirname "${PI_GATEWAY_STATE_JSON:-/var/lib/pi-gateway/state.json}")/log-digest.json"
 }
 
+_cmd_internet() {
+  local state="${PI_GATEWAY_STATE_JSON:-/var/lib/pi-gateway/state.json}"
+  local net_summary
+  net_summary="$(dirname "$state")/network-intel-summary.json"
+  python3 - "$state" "$net_summary" <<'PY'
+import html, json, sys
+from pathlib import Path
+
+def _load(p: str) -> dict:
+    try:
+        raw = json.loads(Path(p).read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+def _fmt_bytes(num: int) -> str:
+    if num < 0:
+        return "?"
+    val = float(num)
+    for u in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if val < 1024 or u == "TiB":
+            return f"{val:.1f} {u}" if u != "B" else f"{int(val)} B"
+        val /= 1024
+    return "?"
+
+st = _load(sys.argv[1])
+ni = _load(sys.argv[2])
+if not st:
+    print("İnternet kalite durumu okunamadı.")
+    raise SystemExit(0)
+
+labels = {
+    "ok": "Sağlıklı",
+    "dns_issue": "DNS sorunu (WAN erişilebilir)",
+    "lan_issue": "Yerel ağ / modem erişilemiyor",
+    "wan_down": "İnternet çıkışı kapalı (modem erişilebilir)",
+    "isp_degraded": "ISS / dış erişim yavaş veya kısmi",
+}
+iq = str(st.get("internet_quality_status") or "unknown")
+lines = [
+    "<b>İnternet Kalite Merkezi</b>",
+    f"Durum: <b>{html.escape(labels.get(iq, iq))}</b> (ölçüm: {html.escape(str(st.get('ts', '?'))[:19])})",
+    f"Yerel DNS: <code>{st.get('dns_latency_ms', -1)} ms</code> · Modem: <code>{st.get('gateway_latency_ms', -1)} ms</code> · Dış hedefler: <code>{st.get('wan_probe_targets_ok', 0)}/{st.get('wan_probe_targets_total', 0)} ({st.get('wan_probe_latency_ms', -1)} ms)</code>",
+]
+if st.get("isp_download_mbps"):
+    lines.append(f"Son hız testi: <code>{st['isp_download_mbps']} Mbps</code> · Ping: <code>{st.get('isp_ping_ms', '?')} ms</code>")
+sli24 = st.get("dns_sli_24h_pct", -1)
+sli30 = st.get("dns_sli_30d_pct", -1)
+cov30 = st.get("dns_sli_30d_coverage_pct", -1)
+if sli24 >= 0 or cov30 >= 0:
+    s30_txt = f"%{sli30:.3f}" if sli30 >= 0 else f"veri birikiyor (%{cov30:.1f} kapsam)"
+    lines.append(f"DNS SLI: 24s <code>%{sli24:.2f}</code> · 30g <code>{s30_txt}</code>" if sli24 >= 0 else f"DNS SLI (30g): <code>{s30_txt}</code>")
+wt = ni.get("wan_traffic") if isinstance(ni.get("wan_traffic"), dict) else {}
+if wt:
+    lines.append(
+        f"WAN Trafiği: Bugün ↓{_fmt_bytes(int(wt.get('today_rx_bytes', 0)))} / ↑{_fmt_bytes(int(wt.get('today_tx_bytes', 0)))} · "
+        f"Bu ay ↓{_fmt_bytes(int(wt.get('month_rx_bytes', 0)))} / ↑{_fmt_bytes(int(wt.get('month_tx_bytes', 0)))}"
+    )
+print("\n".join(lines))
+PY
+}
+
 case "$CMD" in
-  adguard|turns|network|modem|logs)
+  adguard|turns|network|modem|logs|internet)
     report="$("_cmd_$CMD")" || { log "Rapor alınamadı: $CMD"; exit 1; }
     _send "$report" ;;
   dns) _send "$(_cmd_dns)" ;;

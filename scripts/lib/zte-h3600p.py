@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import ipaddress
 import json
@@ -26,7 +28,7 @@ import urllib.request
 from datetime import datetime, timezone
 from http.cookiejar import CookieJar
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 from xml.etree import ElementTree as ET
 
 SCHEMA_VERSION = 1
@@ -869,7 +871,11 @@ class ZteH3600P:
         raw: list[dict[str, Any]] = []
         expired = False
         wifi_ok = False
+        wifi_complete = False
+        wifi_reason = ""
         lan_ok = False
+        lan_complete = False
+        lan_reason = ""
 
         # 1. Active Wi-Fi clients with RSSI, link rate (Mbps), online duration & RX/TX counters
         try:
@@ -879,16 +885,21 @@ class ZteH3600P:
                     payload = self.menu_data(tag, tok)
                     for item in parse_response(payload, f"{tag}:WLAN"):
                         item["network"] = "WLAN"
-                        item["active"] = True
+                        item.setdefault("active", True)
                         port = str(item.get("port") or "")
                         if port in ssid_band and not item.get("band"):
                             item["band"] = ssid_band[port]
                         raw.append(item)
                     wifi_ok = True
+                    if tag == "accessdev_ssiddev_lua.lua":
+                        wifi_complete = True
                 except AdapterError as exc:
+                    if tag == "accessdev_ssiddev_lua.lua":
+                        wifi_reason = str(exc)
                     if str(exc) == "router session expired":
                         expired = True
         except AdapterError as exc:
+            wifi_reason = str(exc)
             if str(exc) == "router session expired":
                 expired = True
 
@@ -898,25 +909,37 @@ class ZteH3600P:
             payload = self.menu_data("accessdev_landevs_lua.lua", tok)
             for item in parse_response(payload, "accessdev_landevs_lua.lua:LAN"):
                 item["network"] = "LAN"
-                item["active"] = True
+                item.setdefault("active", True)
                 raw.append(item)
             lan_ok = True
+            lan_complete = True
         except AdapterError as exc:
+            lan_reason = str(exc)
             if str(exc) == "router session expired":
                 expired = True
 
         # 3. Fallback hiddenData endpoints only if SSIDDevBar or LANDevsBar failed
-        if not (wifi_ok and lan_ok) or not raw:
+        if not (wifi_complete and lan_complete):
             for tag, extra_params, network in (
                 ("accessdev_data", {"DeveiceType": "ALL"}, "ALL"),
                 ("accessdev_data", {"DeveiceType": "WLAN"}, "WLAN"),
             ):
                 try:
                     payload = self.request("/", params={"_type": "hiddenData", "_tag": tag, **extra_params})
-                    for item in parse_response(payload, f"{tag}:{network}"):
+                    parsed_fb = parse_response(payload, f"{tag}:{network}")
+                    for item in parsed_fb:
                         if network == "WLAN":
                             item["network"] = "WLAN"
+                        item.setdefault("active", True)
                         raw.append(item)
+                    if network == "WLAN" and parsed_fb:
+                        wifi_ok = True
+                        wifi_complete = True
+                        wifi_reason = ""
+                    elif network == "ALL" and parsed_fb:
+                        lan_ok = True
+                        lan_complete = True
+                        lan_reason = ""
                 except AdapterError as exc:
                     if str(exc) == "router session expired":
                         expired = True
@@ -925,6 +948,8 @@ class ZteH3600P:
         dhcp_leases: list[dict[str, Any]] = []
         lease_by_mac: dict[str, dict[str, Any]] = {}
         lan_token = ""
+        leases_ok = False
+        leases_reason = ""
         try:
             _, lan_token = self.open_view("lanMgrIpv4")
             for row in _para_rows(self.menu_data("Localnet_Lan_Clinet_lua.lua", lan_token)):
@@ -941,8 +966,17 @@ class ZteH3600P:
                 }
                 dhcp_leases.append(lease)
                 lease_by_mac[mac] = lease
-        except AdapterError:
+            leases_ok = True
+        except AdapterError as exc:
             lan_token = ""
+            leases_reason = str(exc)
+
+        self.last_collection = {
+            "wifi": {"ok": wifi_ok, "complete": wifi_complete, "reason": wifi_reason},
+            "lan": {"ok": lan_ok, "complete": lan_complete, "reason": lan_reason},
+            "dhcp_leases": {"ok": leases_ok, "complete": leases_ok, "reason": leases_reason},
+            "all_clients_complete": bool(wifi_complete and lan_complete),
+        }
 
         devices = merge_devices(raw)
         for dev in devices:
@@ -957,7 +991,7 @@ class ZteH3600P:
                     dev["port"] = lease["port"]
                     if lease["port"] in ssid_band and not dev.get("band"):
                         dev["band"] = ssid_band[lease["port"]]
-        if not devices:
+        if not devices and not (wifi_complete and lan_complete):
             if expired:
                 raise AdapterError("router session expired")
             raise AdapterError("no valid device records in router responses")
@@ -1008,7 +1042,16 @@ class ZteH3600P:
             "result": last.get("pingack") or last.get("pingresult") or "",
         }
 
-    def add_dhcp_reservation(self, mac: str, ip: str, name: str) -> dict[str, str]:
+    def add_dhcp_reservation(
+        self,
+        mac: str,
+        ip: str,
+        name: str,
+        *,
+        lan_subnet: str = "",
+        gateway_ip: str = "",
+        pi_ip: str = "",
+    ) -> dict[str, str]:
         norm_mac = normalize_mac(mac)
         norm_ip = normalize_ip(ip)
         clean_name = re.sub(r"[^A-Za-z0-9._-]", "", name.strip())[:32]
@@ -1017,6 +1060,31 @@ class ZteH3600P:
         addr = ipaddress.IPv4Address(norm_ip)
         if not addr.is_private:
             raise AdapterError("reservation IP must be a private LAN IPv4 address")
+        subnet_raw = lan_subnet or os.environ.get("LAN_SUBNET_CIDR", "")
+        if subnet_raw:
+            try:
+                net = ipaddress.IPv4Network(subnet_raw, strict=False)
+            except ValueError as exc:
+                raise AdapterError(f"invalid LAN_SUBNET_CIDR: {subnet_raw}") from exc
+            if addr not in net or addr in {net.network_address, net.broadcast_address}:
+                raise AdapterError(f"reservation IP {norm_ip} is outside LAN subnet {net}")
+        gw = normalize_ip(gateway_ip or os.environ.get("LAN_GATEWAY", ""))
+        pi = normalize_ip(pi_ip or os.environ.get("PI_STATIC_IP", ""))
+        if norm_ip in {x for x in (gw, pi) if x}:
+            raise AdapterError(f"refusing to reserve infrastructure IP {norm_ip}")
+
+        _, tok = self.open_view("lanMgrIpv4")
+        existing_rows = _para_rows(self.menu_data("Localnet_LanMgrIpv4_DHCPStaticRule_lua.lua", tok))
+        for r in existing_rows:
+            r_mac = normalize_mac(r.get("macaddr") or r.get("mac") or "")
+            r_ip = normalize_ip(r.get("ipaddr") or r.get("ip") or "")
+            if r_mac == norm_mac and r_ip == norm_ip:
+                return {"mac": norm_mac, "ip": norm_ip, "name": clean_name, "verification": "already_exists"}
+            if r_ip == norm_ip and r_mac != norm_mac:
+                raise AdapterError(f"IP {norm_ip} is already reserved for {r_mac}")
+            if r_mac == norm_mac and r_ip != norm_ip:
+                raise AdapterError(f"MAC {norm_mac} already has reservation {r_ip}; delete it first")
+
         self.signed_post(
             "Localnet_LanMgrIpv4_DHCPStaticRule_lua.lua",
             [
@@ -1029,7 +1097,19 @@ class ZteH3600P:
             ],
             view_tag="lanMgrIpv4",
         )
-        return {"mac": norm_mac, "ip": norm_ip, "name": clean_name}
+        verification = "uncertain"
+        try:
+            _, vtok = self.open_view("lanMgrIpv4")
+            verify_rows = _para_rows(self.menu_data("Localnet_LanMgrIpv4_DHCPStaticRule_lua.lua", vtok))
+            if any(
+                normalize_mac(r.get("macaddr") or r.get("mac") or "") == norm_mac
+                and normalize_ip(r.get("ipaddr") or r.get("ip") or "") == norm_ip
+                for r in verify_rows
+            ):
+                verification = "verified"
+        except AdapterError:
+            verification = "uncertain"
+        return {"mac": norm_mac, "ip": norm_ip, "name": clean_name, "verification": verification}
 
     def delete_dhcp_reservation(self, mac: str, *, protect_ip: str = "") -> dict[str, str]:
         norm_mac = normalize_mac(mac)
@@ -1054,15 +1134,32 @@ class ZteH3600P:
             ],
             view_tag="lanMgrIpv4",
         )
-        return {"mac": norm_mac, "ip": target.get("ipaddr", ""), "instid": target["instid"]}
+        verification = "uncertain"
+        try:
+            _, vtok = self.open_view("lanMgrIpv4")
+            after_rows = _para_rows(self.menu_data("Localnet_LanMgrIpv4_DHCPStaticRule_lua.lua", vtok))
+            if not any(normalize_mac(r.get("macaddr") or r.get("mac") or "") == norm_mac for r in after_rows):
+                verification = "verified"
+        except AdapterError:
+            verification = "uncertain"
+        return {
+            "mac": norm_mac,
+            "ip": target.get("ipaddr", ""),
+            "instid": target["instid"],
+            "verification": verification,
+        }
 
     def set_guest_wifi(self, enable: bool) -> list[dict[str, Any]]:
         _, tok = self.open_view("wlanBasic")
         rows = _para_rows(self.menu_data("wlan_sssidconf_encryoption_lua.lua", tok))
+        primary_ids = {"DEV.WIFI.AP1", "DEV.WIFI.AP5"}
         targets = [
             r for r in rows
-            if r.get("instid") in {"DEV.WIFI.AP4", "DEV.WIFI.AP8"}
-            or str(r.get("essid") or "").lower().startswith("misafir")
+            if r.get("instid") not in primary_ids
+            and (
+                r.get("instid") in {"DEV.WIFI.AP4", "DEV.WIFI.AP8"}
+                or str(r.get("essid") or "").lower().startswith(("misafir", "guest"))
+            )
         ]
         if not targets:
             raise AdapterError("no guest Wi-Fi SSID instances found")
@@ -1070,18 +1167,37 @@ class ZteH3600P:
         flag = "1" if enable else "0"
         for r in targets:
             iid = r["instid"]
-            self.signed_post(
-                "wlan_sssidconf_encryoption_lua.lua",
-                [
-                    ("IF_ACTION", "Apply"),
-                    ("_InstID", iid),
-                    ("Enable", flag),
-                    ("ESSID", r.get("essid") or r.get("alias") or iid),
-                    ("ESSIDHideEnable", r.get("essidhideenable", "0")),
-                ],
-                view_tag="wlanBasic",
-            )
-            updated.append({"instid": iid, "ssid": r.get("essid", ""), "enabled": enable})
+            try:
+                self.signed_post(
+                    "wlan_sssidconf_encryoption_lua.lua",
+                    [
+                        ("IF_ACTION", "Apply"),
+                        ("_InstID", iid),
+                        ("Enable", flag),
+                        ("ESSID", r.get("essid") or r.get("alias") or iid),
+                        ("ESSIDHideEnable", r.get("essidhideenable", "0")),
+                    ],
+                    view_tag="wlanBasic",
+                )
+                updated.append({"instid": iid, "ssid": r.get("essid", ""), "enabled": enable, "applied": True, "verification": "uncertain"})
+            except AdapterError as exc:
+                updated.append({"instid": iid, "ssid": r.get("essid", ""), "enabled": enable, "applied": False, "verification": "failed", "error": str(exc)})
+        if not any(item["applied"] for item in updated):
+            raise AdapterError("guest Wi-Fi apply failed on all guest SSIDs")
+        try:
+            _, vtok = self.open_view("wlanBasic")
+            verify_map = {
+                r.get("instid", ""): r.get("enable", "")
+                for r in _para_rows(self.menu_data("wlan_sssidconf_encryoption_lua.lua", vtok))
+            }
+            for item in updated:
+                if not item["applied"]:
+                    continue
+                actual = verify_map.get(item["instid"])
+                if actual in {"0", "1"}:
+                    item["verification"] = "verified" if actual == flag else "mismatch"
+        except AdapterError:
+            pass
         return updated
 
     def reboot(self) -> None:
@@ -1099,6 +1215,7 @@ def write_snapshot(
     lan_dhcp: dict[str, Any] | None = None,
     telemetry: dict[str, Any] | None = None,
     dhcp_leases: list[dict[str, Any]] | None = None,
+    collection: dict[str, Any] | None = None,
 ) -> None:
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -1117,6 +1234,8 @@ def write_snapshot(
                 snapshot[key] = telemetry[key]
     if dhcp_leases:
         snapshot["dhcp_leases"] = dhcp_leases
+    if collection:
+        snapshot["collection"] = collection
     fd, temp_path = tempfile.mkstemp(
         prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
     )
@@ -1265,14 +1384,50 @@ def self_check() -> None:
     print("[zte-h3600p] self-check OK")
 
 
+@contextmanager
+def _modem_session_lock() -> Iterator[None]:
+    """Serialize ZTE router sessions across timer polls and interactive ops calls."""
+    candidates = [
+        Path(os.environ["MODEM_LOCK_PATH"]) if os.environ.get("MODEM_LOCK_PATH") else None,
+        Path("/var/lib/pi-gateway/modem-session.lock"),
+        Path(tempfile.gettempdir()) / "pi-gateway-modem.lock",
+    ]
+    fh = None
+    for cand in candidates:
+        if cand is None:
+            continue
+        try:
+            cand.parent.mkdir(parents=True, exist_ok=True)
+            fh = open(cand, "a+", encoding="utf-8")
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            break
+        except OSError:
+            if fh is not None:
+                fh.close()
+                fh = None
+    try:
+        yield
+    finally:
+        if fh is not None:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            finally:
+                fh.close()
+
+
 def _refresh_snapshot(client: ZteH3600P, url: str, output: str) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     telemetry = client.fetch_telemetry()
     devices, dhcp_leases, lan_tok = client.fetch_devices(wifi_info=telemetry.get("wifi"))
     lan_dhcp: dict[str, Any] = {}
+    dhcp_reason = ""
     try:
         lan_dhcp = client.fetch_lan_dhcp(lan_token=lan_tok)
     except AdapterError as exc:
+        dhcp_reason = str(exc)
         print(f"[zte-h3600p] WARN lan dhcp: {exc}", file=sys.stderr)
+    collection = dict(getattr(client, "last_collection", {}) or {})
+    collection["dhcp"] = {"ok": bool(lan_dhcp), "complete": bool(lan_dhcp), "reason": dhcp_reason}
+    collection["wan"] = {"ok": bool(telemetry.get("wan")), "complete": bool(telemetry.get("wan")), "reason": "" if telemetry.get("wan") else "unavailable"}
     write_snapshot(
         output,
         url,
@@ -1280,6 +1435,7 @@ def _refresh_snapshot(client: ZteH3600P, url: str, output: str) -> tuple[list[di
         lan_dhcp=lan_dhcp or None,
         telemetry=telemetry or None,
         dhcp_leases=dhcp_leases or None,
+        collection=collection,
     )
     return devices, lan_dhcp, telemetry
 
@@ -1325,42 +1481,57 @@ def main() -> int:
     lan_dhcp: dict[str, Any] = {}
     devices: list[dict[str, Any]] = []
     telemetry: dict[str, Any] = {}
-    for attempt in range(2):
-        client = ZteH3600P(args.url, args.username, args.password, args.timeout)
-        try:
-            client.login()
-            if args.action == "snapshot":
-                devices, lan_dhcp, telemetry = _refresh_snapshot(client, args.url, args.output)
-            elif args.action == "ping":
-                res = client.ping_diagnostic(args.host)
-                print(json.dumps(res, ensure_ascii=False))
-            elif args.action == "dhcp-reserve":
-                res = client.add_dhcp_reservation(args.mac, args.ip, args.name)
-                if args.output:
-                    _refresh_snapshot(client, args.url, args.output)
-                print(f"[zte-h3600p] DHCP reservation added: {res['name']} {res['mac']} -> {res['ip']}")
-            elif args.action == "dhcp-unreserve":
-                res = client.delete_dhcp_reservation(args.mac, protect_ip=os.environ.get("PI_STATIC_IP", ""))
-                if args.output:
-                    _refresh_snapshot(client, args.url, args.output)
-                print(f"[zte-h3600p] DHCP reservation deleted: {res['mac']} ({res['ip']})")
-            elif args.action == "guest-wifi":
-                updated = client.set_guest_wifi(args.state == "on")
-                if args.output:
-                    _refresh_snapshot(client, args.url, args.output)
-                print(f"[zte-h3600p] Guest Wi-Fi {'enabled' if args.state == 'on' else 'disabled'}: {len(updated)} SSID(s)")
-            elif args.action == "reboot":
-                client.reboot()
-                print("[zte-h3600p] Modem reboot triggered")
-            break
-        except AdapterError as exc:
-            if attempt == 0 and str(exc) == "router session expired":
-                print("[zte-h3600p] session expired; renewing once", file=sys.stderr)
-            else:
-                print(f"[zte-h3600p] {args.action} failed: {exc}", file=sys.stderr)
-                return 1
-        finally:
-            client.logout()
+    read_only_action = args.action in {"snapshot", "ping"}
+    max_attempts = 2 if read_only_action else 1
+    with _modem_session_lock():
+        for attempt in range(max_attempts):
+            client = ZteH3600P(args.url, args.username, args.password, args.timeout)
+            try:
+                client.login()
+                if args.action == "snapshot":
+                    devices, lan_dhcp, telemetry = _refresh_snapshot(client, args.url, args.output)
+                elif args.action == "ping":
+                    res = client.ping_diagnostic(args.host)
+                    print(json.dumps(res, ensure_ascii=False))
+                elif args.action == "dhcp-reserve":
+                    res = client.add_dhcp_reservation(args.mac, args.ip, args.name)
+                    if args.output:
+                        try:
+                            _refresh_snapshot(client, args.url, args.output)
+                        except AdapterError as exc:
+                            print(f"[zte-h3600p] WARN post-write snapshot refresh failed: {exc}", file=sys.stderr)
+                    print(f"[zte-h3600p] DHCP reservation ({res.get('verification', 'unknown')}): {res['name']} {res['mac']} -> {res['ip']}")
+                elif args.action == "dhcp-unreserve":
+                    res = client.delete_dhcp_reservation(args.mac, protect_ip=os.environ.get("PI_STATIC_IP", ""))
+                    if args.output:
+                        try:
+                            _refresh_snapshot(client, args.url, args.output)
+                        except AdapterError as exc:
+                            print(f"[zte-h3600p] WARN post-write snapshot refresh failed: {exc}", file=sys.stderr)
+                    print(f"[zte-h3600p] DHCP reservation deleted ({res.get('verification', 'unknown')}): {res['mac']} ({res['ip']})")
+                elif args.action == "guest-wifi":
+                    updated = client.set_guest_wifi(args.state == "on")
+                    if args.output:
+                        try:
+                            _refresh_snapshot(client, args.url, args.output)
+                        except AdapterError as exc:
+                            print(f"[zte-h3600p] WARN post-write snapshot refresh failed: {exc}", file=sys.stderr)
+                    verified = sum(1 for item in updated if item.get("verification") == "verified")
+                    applied = sum(1 for item in updated if item.get("applied"))
+                    status_lbl = "verified" if verified == len(updated) else ("partial" if applied < len(updated) else "uncertain")
+                    print(f"[zte-h3600p] Guest Wi-Fi {'enabled' if args.state == 'on' else 'disabled'} ({status_lbl}): {verified}/{len(updated)} verified")
+                elif args.action == "reboot":
+                    client.reboot()
+                    print("[zte-h3600p] Modem reboot triggered")
+                break
+            except AdapterError as exc:
+                if read_only_action and attempt == 0 and str(exc) == "router session expired":
+                    print("[zte-h3600p] session expired; renewing once", file=sys.stderr)
+                else:
+                    print(f"[zte-h3600p] {args.action} failed: {exc}", file=sys.stderr)
+                    return 1
+            finally:
+                client.logout()
     if args.action != "snapshot":
         return 0
     pi_ip = os.environ.get("PI_STATIC_IP", "").strip()

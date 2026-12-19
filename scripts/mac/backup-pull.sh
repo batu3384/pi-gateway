@@ -77,7 +77,10 @@ if any(t.tzinfo is None for t in times):
     sys.exit("Snapshot has no UTC offset")
 if max(times) > datetime.now(timezone.utc):
     sys.exit("Snapshot timestamp is in the future")
-print(len(d), max(times).astimezone(timezone.utc).isoformat(timespec="microseconds"), cfg_id)
+latest_idx = max(range(len(times)), key=lambda i: times[i])
+latest_snap = d[latest_idx]
+latest_snap_id = str(latest_snap.get("short_id") or latest_snap.get("id") or "")[:12]
+print(len(d), times[latest_idx].astimezone(timezone.utc).isoformat(timespec="microseconds"), cfg_id, latest_snap_id)
 PY
 }
 
@@ -134,8 +137,8 @@ if ! rsync -az --timeout=300 -e "$RSYNC_SSH" \
 fi
 remote_meta="$(repo_snapshot_meta "$stage_restic")" || die "Pi repository metadata unreadable"
 local_meta="$(repo_snapshot_meta "$LOCAL_DEST/restic")" || die "Existing backup unreadable; refusing replacement"
-read -r remote_n remote_latest remote_id <<<"$remote_meta"
-read -r local_n local_latest local_id <<<"$local_meta"
+read -r remote_n remote_latest remote_id remote_snap_id <<<"$remote_meta"
+read -r local_n local_latest local_id _local_snap_id <<<"$local_meta"
 log "snapshot remote=${remote_n:-0} (${remote_latest:-none}) local=${local_n:-0} (${local_latest:-none})"
 if [[ "${remote_n:-0}" -eq 0 ]]; then
   die "Pi restic repo bos veya okunamadi — offsite ezilmez"
@@ -188,15 +191,18 @@ date -Iseconds >"$LOCAL_DEST/.last-success"
 log "Stamp: $LOCAL_DEST/.last-success (latest snapshot: ${remote_latest:-unknown})"
 
 # Record real snapshot age (not just pull time) on Pi so re-pulling a stale snapshot never resets SLA.
-if ! ssh "${SSH_OPTS[@]}" "$PI_USER@$PI_HOST" "python3 - '$remote_latest'" <<'PY'
+if ! ssh "${SSH_OPTS[@]}" "$PI_USER@$PI_HOST" "python3 - '${remote_latest}|${remote_snap_id:-}'" <<'PY'
 from datetime import datetime, timezone
+import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 
 root = Path("/var/lib/pi-gateway")
-snapshot = datetime.fromisoformat(sys.argv[1])
+parts = sys.argv[1].split("|", 1)
+snapshot = datetime.fromisoformat(parts[0])
+snap_id = parts[1][:12] if len(parts) > 1 else ""
 pulled = datetime.now(timezone.utc)
 if snapshot > pulled:
     sys.exit("Snapshot timestamp is ahead of Pi time")
@@ -208,6 +214,19 @@ for name, stamp in (("last-offsite-pull", pulled), ("last-offsite-backup", snaps
         os.utime(tmp.name, (stamp.timestamp(), stamp.timestamp()))
         os.fsync(tmp.fileno())
     os.replace(tmp.name, root / name)
+if snap_id:
+    passport = {
+        "snapshot_id": snap_id,
+        "snapshot_time": snapshot.isoformat(),
+        "pulled_at": pulled.isoformat(timespec="seconds"),
+    }
+    with tempfile.NamedTemporaryFile(dir=root, mode="w", delete=False) as tmp:
+        json.dump(passport, tmp)
+        tmp.write("\n")
+        tmp.flush()
+        os.fchmod(tmp.fileno(), 0o644)
+        os.fsync(tmp.fileno())
+    os.replace(tmp.name, root / "last-offsite-snapshot.json")
 PY
 then
   die "Mac repository copied; Pi freshness markers failed. Previous generations retained."

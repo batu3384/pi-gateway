@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+import fcntl
 import html
 import ipaddress
 import json
@@ -75,7 +76,31 @@ CREATE TABLE IF NOT EXISTS coverage_scans (
     netalert_only INTEGER NOT NULL,
     arp_only INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS wan_traffic (
+    ts INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,
+    month TEXT NOT NULL,
+    rx_total INTEGER NOT NULL,
+    tx_total INTEGER NOT NULL,
+    rx_delta INTEGER NOT NULL,
+    tx_delta INTEGER NOT NULL,
+    uptime_sec INTEGER NOT NULL DEFAULT -1,
+    reset_detected INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS device_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    device_key TEXT NOT NULL,
+    state TEXT NOT NULL,
+    band TEXT NOT NULL DEFAULT '',
+    rssi INTEGER,
+    link_rate_mbps REAL,
+    dns_verified INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS events_kind_ts ON events(kind, ts, device_key);
+CREATE INDEX IF NOT EXISTS wan_traffic_day ON wan_traffic(day);
+CREATE INDEX IF NOT EXISTS wan_traffic_month ON wan_traffic(month);
+CREATE INDEX IF NOT EXISTS device_history_dev_ts ON device_history(device_key, ts);
 """
 
 
@@ -378,6 +403,7 @@ def sync(
                 "rssi": None,
                 "link_rate_mbps": None,
                 "connection": "",
+                "net_kind": "",
                 "rx_bytes": None,
                 "tx_bytes": None,
                 "online_duration_sec": None,
@@ -390,7 +416,7 @@ def sync(
         if vendor and vendor != "?" and rec["vendor"] == "?":
             rec["vendor"] = vendor
         if extra:
-            for field in ("band", "rssi", "link_rate_mbps", "connection", "rx_bytes", "tx_bytes", "online_duration_sec"):
+            for field in ("band", "rssi", "link_rate_mbps", "connection", "net_kind", "rx_bytes", "tx_bytes", "online_duration_sec"):
                 val = extra.get(field)
                 if val not in (None, "") and rec.get(field) in (None, ""):
                     rec[field] = val
@@ -404,8 +430,10 @@ def sync(
             name = _clean_name(d.get("name") or d.get("label"))
             band = str(d.get("band") or "").strip()
             port = str(d.get("port") or "").strip()
-            net_kind = str(d.get("network") or "").strip()
-            conn = port or band or (net_kind if net_kind not in {"", "unknown"} else "")
+            net_kind = str(d.get("network") or "").strip().upper()
+            if net_kind not in {"WLAN", "LAN"}:
+                net_kind = "WLAN" if (band or type(d.get("rssi")) is int or port.upper().startswith("SSID")) else ("LAN" if port.upper().startswith("LAN") else "")
+            conn = port or band or (net_kind if net_kind not in {"", "UNKNOWN"} else "")
             ingest(
                 mac,
                 ip,
@@ -418,6 +446,7 @@ def sync(
                     "rssi": d.get("rssi") if type(d.get("rssi")) is int else None,
                     "link_rate_mbps": float(d["link_rate_mbps"]) if d.get("link_rate_mbps") is not None else None,
                     "connection": conn,
+                    "net_kind": net_kind,
                     "rx_bytes": int(d["rx_bytes"]) if d.get("rx_bytes") is not None else None,
                     "tx_bytes": int(d["tx_bytes"]) if d.get("tx_bytes") is not None else None,
                     "online_duration_sec": int(d["online_duration_sec"]) if d.get("online_duration_sec") is not None else None,
@@ -430,6 +459,11 @@ def sync(
     for d in arp_rows:
         if d.get("active", True):
             ingest(d["mac"], d["ip"], d["name"], d["vendor"], "kernel_arp")
+
+    collection = modem.get("collection") if isinstance(modem.get("collection"), dict) else {}
+    wifi_complete = bool((collection.get("wifi") or {}).get("complete", True)) if modem_fresh else False
+    lan_complete = bool((collection.get("lan") or {}).get("complete", True)) if modem_fresh else False
+    modem_clients_complete = modem_fresh and wifi_complete and lan_complete
 
     modem_macs = {mac for mac, row in merged.items() if "zte_modem" in row["sources"]}
     arp_macs = {mac for mac, row in merged.items() if "kernel_arp" in row["sources"]}
@@ -448,9 +482,11 @@ def sync(
             ("rssi", "INTEGER"),
             ("link_rate_mbps", "REAL"),
             ("connection", "TEXT NOT NULL DEFAULT ''"),
+            ("net_kind", "TEXT NOT NULL DEFAULT ''"),
             ("rx_bytes", "INTEGER"),
             ("tx_bytes", "INTEGER"),
             ("online_duration_sec", "INTEGER"),
+            ("last_dns_verified_at", "TEXT NOT NULL DEFAULT ''"),
         ):
             if col not in cols:
                 con.execute(f"ALTER TABLE devices ADD COLUMN {col} {col_def}")
@@ -481,13 +517,41 @@ def sync(
                 "disconnects_24h": int(row[13]),
                 "last_alerted_at": row[14],
                 "dns_verified": int(row[15]),
+                "band": row[16] or "",
+                "rssi": row[17],
+                "net_kind": row[18] or "",
+                "last_dns_verified_at": row[19] or "",
             }
             for row in con.execute(
                 "SELECT device_key, mac, ip, display_name, trust, vendor, privacy_mac, "
                 "first_seen, last_seen, last_source, seen_count, online, state, "
-                "disconnects_24h, last_alerted_at, dns_verified FROM devices"
+                "disconnects_24h, last_alerted_at, dns_verified, band, rssi, net_kind, last_dns_verified_at "
+                "FROM devices"
             )
         }
+
+        def _record_history(dev_key: str, state: str, band: str, rssi: int | None, rate: float | None, dns_v: int) -> None:
+            last_row = con.execute(
+                "SELECT ts, state, band, rssi, dns_verified FROM device_history WHERE device_key=? ORDER BY id DESC LIMIT 1",
+                (dev_key,),
+            ).fetchone()
+            rssi_bucket = (rssi // 5) if isinstance(rssi, int) else None
+            should_write = last_row is None
+            if last_row is not None:
+                prev_ts, prev_st, prev_band, prev_rssi, prev_dns = last_row
+                prev_bucket = (prev_rssi // 5) if isinstance(prev_rssi, int) else None
+                try:
+                    age_sec = now_ts - datetime.fromisoformat(prev_ts).timestamp()
+                except ValueError:
+                    age_sec = 9999
+                if (prev_st, prev_band, prev_bucket, prev_dns) != (state, band, rssi_bucket, dns_v) or age_sec >= 3600:
+                    should_write = True
+            if should_write:
+                con.execute(
+                    "INSERT INTO device_history (ts, device_key, state, band, rssi, link_rate_mbps, dns_verified) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (now_iso, dev_key, state, band, rssi, rate, dns_v),
+                )
 
         if not source_fresh:
             con.execute("UPDATE devices SET state='stale_source', dns_verified=0 WHERE online=1")
@@ -514,19 +578,21 @@ def sync(
                 last_seen = now_iso if observed or not prev else prev["last_seen"]
                 seen_count = prev["seen_count"] + int(observed) if prev and prev["online"] else 1
                 dns_ver = int((ip, mac) in dns_clients)
+                last_dns_at = now_iso if dns_ver else (prev["last_dns_verified_at"] if prev else "")
+                net_kind = item["net_kind"] or (prev["net_kind"] if prev else "")
                 src_str = ",".join(item["sources"])
 
                 if prev is None:
                     con.execute(
                         "INSERT INTO devices (device_key, mac, ip, display_name, trust, vendor, privacy_mac, "
                         "first_seen, last_seen, last_source, seen_count, online, state, disconnects_24h, "
-                        "last_alerted_at, dns_verified, band, rssi, link_rate_mbps, connection, "
-                        "rx_bytes, tx_bytes, online_duration_sec) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'online', 0, '', ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "last_alerted_at, dns_verified, band, rssi, link_rate_mbps, connection, net_kind, "
+                        "rx_bytes, tx_bytes, online_duration_sec, last_dns_verified_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'online', 0, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (key, mac, ip, display_name, trust, item["vendor"], int(item["privacy_mac"]),
                          now_iso, now_iso, src_str, seen_count, dns_ver,
-                         item["band"], item["rssi"], item["link_rate_mbps"], item["connection"],
-                         item["rx_bytes"], item["tx_bytes"], item["online_duration_sec"]),
+                         item["band"], item["rssi"], item["link_rate_mbps"], item["connection"], net_kind,
+                         item["rx_bytes"], item["tx_bytes"], item["online_duration_sec"], last_dns_at),
                     )
                     con.execute(
                         "INSERT INTO events (ts, device_key, kind, detail) VALUES (?, ?, 'seen_new', ?)",
@@ -538,23 +604,44 @@ def sync(
                             "INSERT INTO events (ts, device_key, kind, detail) VALUES (?, ?, 'connected', ?)",
                             (now_iso, key, src_str),
                         )
+                    elif item["band"] and prev["band"] and item["band"] != prev["band"]:
+                        con.execute(
+                            "INSERT INTO events (ts, device_key, kind, detail) VALUES (?, ?, 'band_change', ?)",
+                            (now_iso, key, f"{prev['band']}->{item['band']}"),
+                        )
                     con.execute(
                         "UPDATE devices SET mac=?, ip=?, display_name=?, trust=?, vendor=?, privacy_mac=?, "
                         "last_seen=?, last_source=?, seen_count=?, online=1, state='online', dns_verified=?, "
-                        "band=?, rssi=?, link_rate_mbps=?, connection=?, rx_bytes=?, tx_bytes=?, online_duration_sec=? "
+                        "band=?, rssi=?, link_rate_mbps=?, connection=?, net_kind=?, rx_bytes=?, tx_bytes=?, "
+                        "online_duration_sec=?, last_dns_verified_at=? "
                         "WHERE device_key=?",
                         (mac, ip or prev["ip"], display_name, trust,
                          item["vendor"] if item["vendor"] != "?" else prev["vendor"],
                          int(item["privacy_mac"]), last_seen, src_str, seen_count, dns_ver,
-                         item["band"], item["rssi"], item["link_rate_mbps"], item["connection"],
-                         item["rx_bytes"], item["tx_bytes"], item["online_duration_sec"], key),
+                         item["band"], item["rssi"], item["link_rate_mbps"], item["connection"], net_kind,
+                         item["rx_bytes"], item["tx_bytes"], item["online_duration_sec"], last_dns_at, key),
                     )
+                _record_history(key, "online", item["band"], item["rssi"], item["link_rate_mbps"], dns_ver)
 
             for key, prev in existing.items():
                 if key not in seen_keys and prev["online"] == 1:
                     sources = prev["last_source"].split(",")
+                    # Guard against partial modem collection: an incomplete Wi-Fi/LAN pass must never forge disconnects.
+                    prev_kind = prev.get("net_kind") or ""
+                    modem_section_incomplete = (
+                        "zte_modem" in sources
+                        and modem_fresh
+                        and (
+                            (prev_kind == "WLAN" and not wifi_complete)
+                            or (prev_kind == "LAN" and not lan_complete)
+                            or (prev_kind == "" and not modem_clients_complete)
+                        )
+                    )
+                    if modem_section_incomplete:
+                        con.execute("UPDATE devices SET state='stale_source', dns_verified=0 WHERE device_key=?", (key,))
+                        continue
                     if not any(source in new_sources for source in sources) and not (
-                        sources == ["kernel_arp"] and arp_ok and (modem_fresh or nax_ok)
+                        sources == ["kernel_arp"] and arp_ok and (modem_clients_complete or nax_ok)
                     ):
                         con.execute("UPDATE devices SET state='stale_source', dns_verified=0 WHERE device_key=?", (key,))
                         continue
@@ -566,6 +653,55 @@ def sync(
                         "INSERT INTO events (ts, device_key, kind, detail) VALUES (?, ?, 'disconnected', ?)",
                         (now_iso, key, prev["last_source"]),
                     )
+                    _record_history(key, "offline", prev.get("band", ""), None, None, 0)
+
+        # WAN daily/monthly traffic accounting with counter-reset & modem-reboot protection
+        modem_wan_raw = modem.get("wan") or {}
+        if modem_fresh and "zte_modem" in new_sources and modem_wan_raw:
+            try:
+                cur_rx = int(modem_wan_raw.get("eth_rx_bytes"))
+                cur_tx = int(modem_wan_raw.get("eth_tx_bytes"))
+            except (TypeError, ValueError):
+                cur_rx, cur_tx = -1, -1
+            if cur_rx >= 0 and cur_tx >= 0:
+                wan_up_sec = int(modem_wan_raw.get("uptime_sec") or -1)
+                prev_wan = con.execute(
+                    "SELECT rx_total, tx_total, uptime_sec FROM wan_traffic ORDER BY ts DESC LIMIT 1"
+                ).fetchone()
+                reset_det = 0
+                if prev_wan is None:
+                    rx_d, tx_d = 0, 0
+                else:
+                    p_rx, p_tx, p_up = int(prev_wan[0]), int(prev_wan[1]), int(prev_wan[2])
+                    if cur_rx < p_rx or cur_tx < p_tx or (wan_up_sec >= 0 and p_up >= 0 and wan_up_sec < p_up):
+                        reset_det = 1
+                        rx_d = cur_rx if (wan_up_sec >= 0 and p_up >= 0 and wan_up_sec < p_up and cur_rx < p_rx) else 0
+                        tx_d = cur_tx if (wan_up_sec >= 0 and p_up >= 0 and wan_up_sec < p_up and cur_tx < p_tx) else 0
+                    else:
+                        rx_d = cur_rx - p_rx
+                        tx_d = cur_tx - p_tx
+                day_str = now_dt.strftime("%Y-%m-%d")
+                month_str = now_dt.strftime("%Y-%m")
+                con.execute(
+                    "INSERT OR REPLACE INTO wan_traffic (ts, day, month, rx_total, tx_total, rx_delta, tx_delta, uptime_sec, reset_detected) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (int(now_ts), day_str, month_str, cur_rx, cur_tx, rx_d, tx_d, wan_up_sec, reset_det),
+                )
+        # Prune bounded history tables (30d device_history, 45d wan_traffic, 30d events)
+        con.execute("DELETE FROM device_history WHERE ts < ?", ((now_dt - timedelta(days=30)).isoformat(timespec="seconds"),))
+        con.execute("DELETE FROM wan_traffic WHERE ts < ?", (int(now_ts) - 45 * 86400,))
+        con.execute("DELETE FROM events WHERE ts < ?", ((now_dt - timedelta(days=30)).isoformat(timespec="seconds"),))
+
+        day_key = now_dt.strftime("%Y-%m-%d")
+        month_key = now_dt.strftime("%Y-%m")
+        today_rx, today_tx = con.execute(
+            "SELECT COALESCE(SUM(rx_delta), 0), COALESCE(SUM(tx_delta), 0) FROM wan_traffic WHERE day=?", (day_key,)
+        ).fetchone()
+        month_rx, month_tx, resets_30d = con.execute(
+            "SELECT COALESCE(SUM(rx_delta), 0), COALESCE(SUM(tx_delta), 0), COALESCE(SUM(reset_detected), 0) "
+            "FROM wan_traffic WHERE month=?", (month_key,)
+        ).fetchone()
+        wan_samples_count = int(con.execute("SELECT count(*) FROM wan_traffic").fetchone()[0])
 
         con.execute(
             "WITH recent AS (SELECT device_key, count(*) AS n FROM events WHERE kind='disconnected' "
@@ -575,7 +711,8 @@ def sync(
             ((now_dt - timedelta(days=1)).isoformat(timespec="seconds"), now_iso),
         )
         rows_now = con.execute(
-            "SELECT device_key, mac, ip, display_name, trust, privacy_mac, last_seen, last_source, state, seen_count "
+            "SELECT device_key, mac, ip, display_name, trust, privacy_mac, last_seen, last_source, state, seen_count, "
+            "dns_verified, last_dns_verified_at "
             "FROM devices ORDER BY online DESC, last_seen DESC"
         ).fetchall()
         con.execute("INSERT OR REPLACE INTO meta VALUES ('last_sync', ?)", (now_iso,))
@@ -587,6 +724,9 @@ def sync(
     active_rows = online_rows
     unknown_online = [r for r in active_rows if r[4] == "unknown"]
     privacy_unknown_online = [r for r in unknown_online if int(r[5]) == 1]
+    cutoff_24h = (now_dt - timedelta(hours=24)).isoformat(timespec="seconds")
+    dns_verified_15m = sum(1 for r in active_rows if int(r[10]) == 1)
+    dns_verified_24h = sum(1 for r in active_rows if int(r[10]) == 1 or (r[11] and r[11] >= cutoff_24h))
     modem_devices = [d for d in modem.get("devices", []) if _norm_mac(d.get("mac")) in modem_macs]
 
     modem_sys = modem.get("system") or {}
@@ -611,11 +751,23 @@ def sync(
             "upnp_mappings": int(modem_sec["upnp_mappings"]) if type(modem_sec.get("upnp_mappings")) is int else -1,
         }
 
+    wan_traffic = {
+        "samples": wan_samples_count,
+        "today_rx_bytes": int(today_rx),
+        "today_tx_bytes": int(today_tx),
+        "month_rx_bytes": int(month_rx),
+        "month_tx_bytes": int(month_tx),
+        "resets_month": int(resets_30d),
+    } if wan_samples_count > 0 else {}
+
     summary = {
         "ts": now_iso,
         "source_fresh": source_fresh,
         "sources": {
             "modem": modem_fresh,
+            "modem_complete": modem_clients_complete,
+            "modem_wifi_complete": wifi_complete,
+            "modem_lan_complete": lan_complete,
             "netalertx": nax_ok,
             "kernel_arp": arp_ok,
         },
@@ -627,6 +779,9 @@ def sync(
         "netalert_db_readable": nax_readable,
         "modem_enabled": modem_enabled,
         "modem_telemetry": modem_telemetry,
+        "wan_traffic": wan_traffic,
+        "dns_verified_15m": dns_verified_15m,
+        "dns_verified_24h": dns_verified_24h,
         "modem_evidence": {
             "clients": len(modem_macs),
             "named": len({_norm_mac(d["mac"]) for d in modem_devices if _clean_name(d.get("name"))}),
@@ -669,10 +824,24 @@ def sync(
         "# HELP pi_gateway_net_intel_source_fresh 1 when at least one LAN discovery source was fresh\n"
         "# TYPE pi_gateway_net_intel_source_fresh gauge\n"
         f"pi_gateway_net_intel_source_fresh {int(source_fresh)}\n"
+        "# HELP pi_gateway_net_intel_collection_complete 1 when all active modem client sections (Wi-Fi + LAN) completed\n"
+        "# TYPE pi_gateway_net_intel_collection_complete gauge\n"
+        f"pi_gateway_net_intel_collection_complete {int(modem_clients_complete)}\n"
+        "# HELP pi_gateway_net_intel_dns_verified_24h Online devices with Pi DNS evidence in last 24h\n"
+        "# TYPE pi_gateway_net_intel_dns_verified_24h gauge\n"
+        f"pi_gateway_net_intel_dns_verified_24h {dns_verified_24h}\n"
         "# HELP pi_gateway_net_intel_known_devices_total Total trusted/known devices in Network Intelligence\n"
         "# TYPE pi_gateway_net_intel_known_devices_total gauge\n"
         f"pi_gateway_net_intel_known_devices_total {summary['known_devices_total']}\n"
     )
+    if wan_traffic:
+        for src_k, prom_k in (
+            ("today_rx_bytes", "pi_gateway_modem_wan_rx_today_bytes"),
+            ("today_tx_bytes", "pi_gateway_modem_wan_tx_today_bytes"),
+            ("month_rx_bytes", "pi_gateway_modem_wan_rx_month_bytes"),
+            ("month_tx_bytes", "pi_gateway_modem_wan_tx_month_bytes"),
+        ):
+            prom_text += f"# TYPE {prom_k} gauge\n{prom_k} {wan_traffic[src_k]}\n"
     for field in ("native_online", "netalert_only_now"):
         prom_text += f"# TYPE pi_gateway_net_intel_{field} gauge\npi_gateway_net_intel_{field} {summary[field]}\n"
     for field, value in comparison.items():
@@ -701,6 +870,17 @@ def sync(
     return summary, alerts_due
 
 
+def _fmt_bytes(num: int) -> str:
+    if num < 0:
+        return "?"
+    val: float = float(num)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if val < 1024 or unit == "TiB":
+            return f"{val:.1f} {unit}" if unit != "B" else f"{int(val)} B"
+        val /= 1024
+    return "?"
+
+
 def format_report(summary_path: Path, db_path: Path) -> str:
     if not summary_path.is_file():
         return "Ağ Zekâsı henüz senkronize edilmedi."
@@ -720,9 +900,20 @@ def format_report(summary_path: Path, db_path: Path) -> str:
     src_line = ", ".join(k for k, v in (("Modem", src.get("modem")), ("NetAlertX", src.get("netalertx")), ("ARP", src.get("kernel_arp"))) if v) or "veri yok"
     lines = [
         "<b>Ev Ağı Özeti (Network Intelligence)</b>",
-        f"Çevrimiçi: <b>{s.get('online_total', 0)}</b> (Tanınan: {s.get('known_online', 0)}, Tanınmayan: {s.get('unknown_online', 0)})",
-        f"Kaynaklar: <code>{src_line}</code> (taze={bool(s.get('source_fresh'))})",
+        f"Çevrimiçi: <b>{s.get('online_total', 0)}</b> (Tanınan: {s.get('known_online', 0)}, Etiketsiz: {s.get('unknown_online', 0)}, Belirsiz/Stale: {s.get('stale_total', 0)})",
+        f"Kaynaklar: <code>{src_line}</code> (taze={bool(s.get('source_fresh'))}, tam={bool(src.get('modem_complete', True))})",
     ]
+    if src.get("modem") and src.get("modem_complete") is False:
+        missing_sec = [k for k, ok in (("Wi-Fi", src.get("modem_wifi_complete")), ("LAN", src.get("modem_lan_complete"))) if ok is False]
+        lines.append(f"⚠️ Kısmi modem gözlemi ({', '.join(missing_sec) or 'eksik'}): görünmeyen cihazlar çevrimdışı sayılmadı.")
+    if "dns_verified_24h" in s:
+        lines.append(f"DNS doğrulama: son 15dk {s.get('dns_verified_15m', 0)}/{s.get('online_total', 0)} · son 24s {s.get('dns_verified_24h', 0)}/{s.get('online_total', 0)}")
+    wt = s.get("wan_traffic") or {}
+    if wt:
+        lines.append(
+            f"WAN Trafiği: Bugün ↓{_fmt_bytes(wt.get('today_rx_bytes', 0))} / ↑{_fmt_bytes(wt.get('today_tx_bytes', 0))} · "
+            f"Bu ay ↓{_fmt_bytes(wt.get('month_rx_bytes', 0))} / ↑{_fmt_bytes(wt.get('month_tx_bytes', 0))}"
+        )
     evidence = s.get("modem_evidence")
     if evidence:
         lines.append(f"Modem: {evidence['clients']} istemci · ad {evidence['named']} · "
@@ -867,29 +1058,45 @@ def _self_check() -> None:
 
 
 def set_alias(aliases_path: Path, mac: str, name: str | None) -> dict[str, str]:
-    """Add/update or remove a trusted MAC alias atomically."""
+    """Add/update or remove a trusted MAC alias atomically with file locking and corruption protection."""
     norm_mac = _norm_mac(mac)
     if not norm_mac:
         raise ValueError("Geçerli bir MAC adresi gerekli (ör. aa:bb:cc:dd:ee:ff)")
-    current: dict[str, str] = {}
-    if aliases_path.is_file():
+    aliases_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = aliases_path.parent / f".{aliases_path.name}.lock"
+    with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
         try:
-            raw = json.loads(aliases_path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                current = {str(k).strip().lower(): str(v).strip() for k, v in raw.items() if k and isinstance(v, str) and v.strip()}
-        except (OSError, json.JSONDecodeError):
-            current = {}
-    if name is None:
-        if norm_mac not in current:
-            raise ValueError(f"Kayıtlı etiket bulunamadı: {norm_mac}")
-        current.pop(norm_mac, None)
-    else:
-        clean = _clean_name(name)
-        if not clean:
-            raise ValueError("Geçerli bir cihaz etiketi gerekli")
-        current[norm_mac] = clean
-    _atomic_write_json(aliases_path, dict(sorted(current.items())), mode=0o644)
-    return current
+            current: dict[str, str] = {}
+            file_mode = 0o644
+            if aliases_path.exists():
+                try:
+                    file_mode = aliases_path.stat().st_mode & 0o777
+                    raw = json.loads(aliases_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    raise ValueError(f"Mevcut etiket dosyası okunamadı/bozuk; üzerine yazılmadı: {exc}") from exc
+                if not isinstance(raw, dict):
+                    raise ValueError("Mevcut etiket dosyası JSON nesnesi değil; üzerine yazılmadı")
+                for k, v in raw.items():
+                    if not isinstance(k, str) or not isinstance(v, str):
+                        continue
+                    key_clean = _norm_mac(k) or k.strip().lower()
+                    val_clean = v.strip()
+                    if key_clean and val_clean:
+                        current[key_clean] = val_clean
+            if name is None:
+                if norm_mac not in current:
+                    raise ValueError(f"Kayıtlı etiket bulunamadı: {norm_mac}")
+                current.pop(norm_mac, None)
+            else:
+                clean = _clean_name(name)
+                if not clean:
+                    raise ValueError("Geçerli bir cihaz etiketi gerekli")
+                current[norm_mac] = clean
+            _atomic_write_json(aliases_path, dict(sorted(current.items())), mode=file_mode)
+            return current
+        finally:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -916,12 +1123,21 @@ def main(argv: list[str] | None = None) -> int:
     aliases_path = Path(os.environ.get("ADGUARD_CLIENT_ALIASES_PATH", "/var/lib/pi-gateway/client-aliases.json"))
     if args.action == "aliases":
         aliases = _load_aliases(aliases_path)
-        if not aliases:
-            print("Kayıtlı güvenilir cihaz etiketi yok.")
+        mac_items = sorted((k, v) for k, v in aliases.items() if _norm_mac(k))
+        ip_items = sorted((k, v) for k, v in aliases.items() if not _norm_mac(k))
+        if not mac_items and not ip_items:
+            print("Kayıtlı cihaz etiketi yok.")
         else:
-            print(f"Güvenilir cihaz etiketleri ({len(aliases)}):")
-            for k, v in sorted(aliases.items()):
-                print(f"• {k} -> {v}")
+            if mac_items:
+                print(f"Güvenilir MAC etiketleri ({len(mac_items)} — trust=trusted):")
+                for k, v in mac_items:
+                    print(f"• {k} -> {v}")
+            else:
+                print("Güvenilir MAC etiketi yok (0).")
+            if ip_items:
+                print(f"IP görünen adları ({len(ip_items)} — yalnızca adlandırma, güven etiketi değil):")
+                for k, v in ip_items:
+                    print(f"• {k} -> {v}")
         return 0
 
     if args.action in {"trust", "untrust"}:
@@ -935,7 +1151,7 @@ def main(argv: list[str] | None = None) -> int:
 
     min_seen = int(os.environ.get("NET_INTEL_MIN_SEEN") or 2)
     cooldown = int(os.environ.get("NET_INTEL_ALERT_COOLDOWN_SEC") or 43200)
-    netalert_enabled = (os.getenv("ENABLE_NETALERTX") or "true") == "true"
+    netalert_enabled = (os.getenv("ENABLE_NETALERTX") or "false") == "true"
     if args.action in {"pending", "ack"}:
         mode = "ro" if args.action == "pending" else "rw"
         with closing(sqlite3.connect(Path(args.db).resolve().as_uri() + f"?mode={mode}", uri=True)) as con:

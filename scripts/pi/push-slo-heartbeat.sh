@@ -71,6 +71,22 @@ if drill_failed == 1 or (drill_max > 0 and (dage < 0 or dage > drill_max)):
 else:
     push("GATUS_PUSH_TOKEN_DRILL", True, f"drill age {dage}d")
 
+# Optional independent dead-man's-switch heartbeat (e.g., Healthchecks.io / Uptime Kuma)
+# Sends zero payload/PII only when core DNS + storage are healthy so Pi power-off alerts externally.
+ext_url = os.environ.get("EXTERNAL_HEARTBEAT_URL", "").strip()
+if ext_url.startswith("https://"):
+    core_ok = (
+        state.get("storage_degraded") == 0
+        and state.get("ssd_mount_healthy") == 1
+        and int(state.get("dns_latency_ms", -1)) >= 0
+    )
+    if core_ok:
+        req = urllib.request.Request(ext_url, method="GET", headers={"User-Agent": "pi-gateway-heartbeat"})
+        try:
+            urllib.request.urlopen(req, timeout=5).read(64)
+        except Exception as exc:
+            print(f"[slo-heartbeat] WARN external heartbeat failed: {type(exc).__name__}", file=sys.stderr)
+
 if failures:
     raise SystemExit(f"heartbeat push failed: {', '.join(sorted(set(failures)))}")
 PY

@@ -44,7 +44,7 @@ sudo systemctl enable --now \
   pi-gateway-dns-weekly.timer \
   pi-gateway-container-watchdog.timer \
   pi-gateway-crowdsec-diary.timer
-if [[ "${ENABLE_NETALERTX:-true}" == true || "${LAN_WATCH_ENABLED:-true}" == true ]]; then
+if [[ "${ENABLE_NETALERTX:-false}" == true || "${LAN_WATCH_ENABLED:-true}" == true ]]; then
   sudo systemctl enable --now pi-gateway-netalert-new-device.timer
 else
   sudo systemctl disable --now pi-gateway-netalert-new-device.timer

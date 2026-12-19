@@ -191,7 +191,7 @@ else
     grep -qx 'netalertx' <<<"$_na_names" && return 0
     note_fail "optional-netalertx-down"
   }
-  [[ "${ENABLE_NETALERTX:-true}" == "true" ]] && optional_netalertx_ok
+  [[ "${ENABLE_NETALERTX:-false}" == "true" ]] && optional_netalertx_ok
   [[ "${ENABLE_DOZZLE:-false}" == "true" ]] && optional_down dozzle
   [[ "${ENABLE_CROWDSEC:-true}" == "true" ]] && optional_down crowdsec
   [[ "${ENABLE_MONITORING:-true}" == "true" ]] && optional_victoriametrics_ok

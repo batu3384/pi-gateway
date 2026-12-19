@@ -128,7 +128,7 @@ PORT_MAP=(
 [[ "${ENABLE_GATUS:-true}" == "true" ]] && PORT_MAP+=("status:${GATUS_PORT:-3001}:127.0.0.1:${GATUS_PORT:-3001}")
 [[ "${ENABLE_DOZZLE:-false}" == "true" ]] && PORT_MAP+=("logs:${DOZZLE_PORT:-9999}:127.0.0.1:${DOZZLE_PORT:-9999}")
 [[ "${ENABLE_GRAFANA:-false}" == "true" ]] && PORT_MAP+=("grafana:${GRAFANA_PORT:-3030}:127.0.0.1:${GRAFANA_PORT:-3030}")
-[[ "${ENABLE_NETALERTX:-true}" == "true" ]] && PORT_MAP+=("devices:${NETALERTX_PORT:-20211}:${NETALERTX_LISTEN_ADDR:-172.17.0.1}:${NETALERTX_PORT:-20211}")
+[[ "${ENABLE_NETALERTX:-false}" == "true" ]] && PORT_MAP+=("devices:${NETALERTX_PORT:-20211}:${NETALERTX_LISTEN_ADDR:-172.17.0.1}:${NETALERTX_PORT:-20211}")
 
 tmp="$(mktemp)"
 ports_ufw=()

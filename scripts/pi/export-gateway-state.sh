@@ -243,11 +243,12 @@ fi
 json_tmp="$(mktemp)"
 public_tmp="$(mktemp)"
 trap 'rm -f "$json_tmp" "$public_tmp"' EXIT
+VM_QUERY_URL="${VM_QUERY_URL:-http://127.0.0.1:${VM_PORT:-9090}}" \
 python3 - "$json_tmp" "$STATE_JSON" "$ts" "$degraded" "$ssd_ok" "$docker_ssd" "${root_pct:-}" "${ssd_pct:-}" \
   "$offsite_age" "$drill_age" "$offsite_copy_age" "$probe_json" "$COVERAGE_STATE_PATH" "${OFFSITE_BACKUP_MAX_AGE_DAYS:-7}" \
   "$rdnss_configured" "$drill_failed" "$containerd_ssd" "$METRICS_DIR" "$ssd_fs_errors" \
   "$SCRIPT_DIR/../lib" "$public_tmp" "${LAN_WATCH_ENABLED:-true}" <<'PY'
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 sys.path.insert(0, sys.argv[20])
 from gateway_observations import dns_coverage, observations, public_state
@@ -271,6 +272,7 @@ coverage_status = coverage.get("status", "unknown")
 coverage_age = coverage.get("age_seconds", -1)
 data = {
     "ts": sys.argv[3],
+    "ts_epoch": int(time.time()),
     "storage_degraded": int(sys.argv[4]),
     "ssd_mount_healthy": int(sys.argv[5]),
     "ssd_fs_errors": int(sys.argv[19]) if len(sys.argv) > 19 else 0,
@@ -283,6 +285,7 @@ data = {
     "restic_offsite_copy_age_days": int(sys.argv[11]),
     "dns_coverage_status": coverage_status,
     "dns_coverage_state_age_seconds": coverage_age,
+    "dns_coverage_ts": str(coverage.get("ts") or "")[:19],
     "ipv6_rdnss_configured": int(sys.argv[15]),
     "backup_restore_drill_failed": int(sys.argv[16]),
     "ibb_hki": -1,
@@ -293,9 +296,25 @@ if coverage_status in ("ok", "warn", "fail"):
     data["dns_coverage_percent"] = int(coverage.get("coverage_percent", -1))
     data["dns_coverage_active_devices"] = int(coverage.get("active_devices", -1))
     data["dns_coverage_using_pi_dns"] = int(coverage.get("using_pi_dns", -1))
+    data["dns_coverage_low_activity"] = int(coverage.get("low_activity_count", -1))
+    data["dns_coverage_silent"] = int(coverage.get("silent_count", -1))
+    data["dns_coverage_conflicts"] = int(coverage.get("conflict_count", -1))
+    data["dns_coverage_truncated"] = int(bool(coverage.get("querylog_truncated")))
     data["dns_coverage_protocol_unknown"] = int(coverage.get("protocol_unknown") is not False)
 if isinstance(extra, dict):
-    for k in ("dns_latency_ms", "panel_latency_ms", "hosts_online", "who_home"):
+    for k in (
+        "dns_latency_ms",
+        "panel_latency_ms",
+        "gateway_latency_ms",
+        "gateway_up",
+        "wan_probe_latency_ms",
+        "wan_probe_targets_ok",
+        "wan_probe_targets_total",
+        "internet_quality_status",
+        "internet_quality_code",
+        "hosts_online",
+        "who_home",
+    ):
         if k in extra:
             data[k] = extra[k]
 
@@ -367,44 +386,71 @@ except (OSError, ValueError):
 watch = sys.argv[22] == "true"
 data.update(observations(Path(path).parent, Path(metrics_dir), watch))
 
-attention = []
-if watch and not data["net_intel_source_fresh"]:
-    attention.append("Ağ envanteri güncel değil")
-elif data["net_intel_modem_missing"]:
-    attention.append("Modem envanteri güncel değil")
-if data["net_intel_netalert_missing"]:
-    attention.append("NetAlertX taraması güncel değil veya okunamadı")
-if data["log_incomplete"]:
-    attention.append("Günlük kaynakları eksik")
-if data["openbot_active"] < 0:
-    attention.append("OpenBot ölçümü güncel değil")
-if data["po_gmail_ok"] == 0:
-    attention.append("Gmail eşitlemesi güncel değil veya hata verdi")
+faults = []
+missing = []
+infos = []
+
 if data.get("storage_degraded") == 1 or data.get("ssd_mount_healthy") == 0:
-    attention.append("SSD depolama sağlıklı değil")
+    faults.append("SSD depolama sağlıklı değil")
 if data.get("failed_units_count", 0) > 0:
-    attention.append(f"{data['failed_units_count']} başarısız systemd birimi var")
+    faults.append(f"{data['failed_units_count']} başarısız systemd birimi var")
 if data.get("openbot_active") == 0:
-    attention.append("OpenBot servisi aktif değil")
+    faults.append("OpenBot servisi aktif değil")
 if data.get("openbot_agents_oom_kills", 0) > 0:
-    attention.append(f"OpenBot agents OOM kill: {data['openbot_agents_oom_kills']}")
-if data.get("net_intel_unknown", 0) > 0:
-    attention.append(f"Ağda {data['net_intel_unknown']} açık MAC etiketi olmayan cihaz var")
+    faults.append(f"OpenBot agents OOM kill: {data['openbot_agents_oom_kills']}")
+if data.get("internet_quality_status") in ("dns_issue", "lan_issue", "wan_down"):
+    iq_map = {"dns_issue": "Yerel DNS yanıt vermiyor", "lan_issue": "Modem/LAN erişilemiyor", "wan_down": "İnternet çıkışı kapalı"}
+    faults.append(iq_map[data["internet_quality_status"]])
 if data.get("po_dead_letters", 0) > 0:
-    attention.append(f"Personal Ops dead-letter: {data['po_dead_letters']}")
+    faults.append(f"Personal Ops dead-letter: {data['po_dead_letters']}")
+if data.get("outbox_unreadable", 0) > 0:
+    faults.append(f"Bildirim kuyruğunda {data['outbox_unreadable']} okunamayan kayıt")
+
+if watch and not data["net_intel_source_fresh"]:
+    missing.append("Ağ envanteri güncel değil")
+elif data["net_intel_modem_missing"]:
+    missing.append("Modem envanteri güncel değil")
+elif data.get("net_intel_collection_complete") == 0:
+    missing.append("Modem istemci taraması kısmi (eksik bölüm)")
+if data["net_intel_netalert_missing"]:
+    missing.append("NetAlertX taraması güncel değil veya okunamadı")
+if data["log_incomplete"]:
+    missing.append("Günlük kaynakları eksik")
+if data["openbot_active"] < 0:
+    missing.append("OpenBot ölçümü güncel değil")
+if data["po_gmail_ok"] == 0:
+    missing.append("Gmail eşitlemesi güncel değil veya hata verdi")
+if data.get("quake_status") == 3:
+    missing.append("Deprem kaynaklarına ulaşılamıyor")
+if coverage_status == "unknown":
+    missing.append("DNS kapsamı doğrulanamadı")
+
 if (os.getenv("ENABLE_RESTIC") or "true") == "true":
     offsite_limit = int(sys.argv[14])
     drill_limit = int(os.getenv("BACKUP_DRILL_MAX_AGE_DAYS") or 30)
     if data["backup_restore_drill_failed"] == 1:
-        attention.append("Son yedek geri yükleme tatbikatı başarısız")
+        faults.append("Son yedek geri yükleme tatbikatı başarısız")
     elif drill_limit and not 0 <= data["backup_restore_drill_age_days"] <= drill_limit:
-        attention.append("Güncel geri yükleme tatbikatı yok")
+        missing.append("Güncel geri yükleme tatbikatı yok")
     if offsite_limit and not 0 <= data["offsite_backup_age_days"] <= offsite_limit:
-        attention.append("Mac yedeği güncel değil")
-if coverage_status == "unknown":
-    attention.append("DNS kapsamı doğrulanamadı")
+        missing.append("Mac yedeği güncel değil")
+    elif data.get("backup_sync_pending") == 1:
+        infos.append(f"Yeni Pi yedeği ({data['backup_pi_snapshot_id']}) Mac aktarımı bekliyor")
+
+if data.get("internet_quality_status") == "isp_degraded":
+    infos.append("Dış erişim kısmi/yavaş")
+if data.get("net_intel_unknown", 0) > 0:
+    infos.append(f"Ağda {data['net_intel_unknown']} açık MAC etiketi olmayan cihaz var")
 if data.get("dns_coverage_status") in ("warn", "fail"):
-    attention.append(f"DNS kapsamı %{data.get('dns_coverage_percent', '?')}")
+    infos.append(f"DNS kapsamı %{data.get('dns_coverage_percent', '?')}")
+
+attention = faults + missing + infos
+data["fault_items"] = faults
+data["fault_count"] = len(faults)
+data["missing_evidence_items"] = missing
+data["missing_evidence_count"] = len(missing)
+data["info_items"] = infos
+data["info_count"] = len(infos)
 data["attention_items"] = attention
 data["attention_count"] = len(attention)
 data["attention_summary"] = " | ".join(attention[:5]) if attention else "Sorun tespit edilmedi"

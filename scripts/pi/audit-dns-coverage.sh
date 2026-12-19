@@ -305,25 +305,38 @@ def seen_label(ip):
     return f"last_seen={max(0, int(now_ts - seen))}s"
 
 ql = json.loads(curl_api(f"/control/querylog?older_than=&limit={query_limit}"))
+ql_rows = ql.get("data", []) if isinstance(ql, dict) else []
 clients, blocked = Counter(), Counter()
 protocols = defaultdict(Counter)
 ipv6_query_clients = Counter()
 now_ts = datetime.now(timezone.utc).timestamp()
+oldest_query_age_sec = -1
 
-def query_is_recent(row):
+def _row_age_sec(row):
     raw_time = row.get("time") or row.get("timestamp")
     if not raw_time:
-        return False
+        return None
     try:
         stamp = datetime.fromisoformat(str(raw_time).replace("Z", "+00:00"))
         if stamp.tzinfo is None:
-            return False
-        age = now_ts - stamp.timestamp()
+            return None
+        return now_ts - stamp.timestamp()
     except (TypeError, ValueError, OverflowError, OSError):
-        return False
-    return 0 <= age <= query_recency_sec
+        return None
 
-for row in ql.get("data", []):
+def query_is_recent(row):
+    age = _row_age_sec(row)
+    return age is not None and 0 <= age <= query_recency_sec
+
+if ql_rows:
+    last_age = _row_age_sec(ql_rows[-1])
+    if last_age is not None and last_age >= 0:
+        oldest_query_age_sec = int(last_age)
+querylog_truncated = bool(
+    len(ql_rows) >= query_limit and 0 <= oldest_query_age_sec < query_recency_sec
+)
+
+for row in ql_rows:
     if not query_is_recent(row):
         continue
     ip = str(row.get("client_ip") or row.get("client") or "")
@@ -431,7 +444,7 @@ else:
 protocol_unknown = any("api-unknown" in values for values in protocols.values())
 if protocol_unknown:
     print("  [UNKNOWN] AdGuard query log protokol alanı vermiyor; DoH/DoT/DoQ sonucu bu API'den çıkarılamaz")
-if (os.getenv("ENABLE_NETALERTX") or "true") == "true" and not netalert_db_readable:
+if (os.getenv("ENABLE_NETALERTX") or "false") == "true" and not netalert_db_readable:
     print("  [UNKNOWN] NetAlertX app.db okunamadi; online cihaz/isim kaniti eksik")
 
 print("")
@@ -475,6 +488,11 @@ def write_state(status, exit_code):
         "verified_clients": {ip: mac_for(ip) for ip in sorted(using_ips) if mac_for(ip) != "?"},
         "reported_devices": total,
         "unverified_devices": len(unverified),
+        "low_activity_count": len(low),
+        "silent_count": len(possible_bypass),
+        "conflict_count": len(conflicts & active_ips),
+        "querylog_truncated": bool(querylog_truncated),
+        "oldest_query_age_sec": oldest_query_age_sec,
         "inventory_fresh": bool(modem["fresh"]),
         "netalert_db_readable": bool(netalert_db_readable),
         "ipv6_query_clients": len(ipv6_query_clients),

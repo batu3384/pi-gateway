@@ -36,9 +36,9 @@ fi
                        ROOT / "scripts/lib/compose-profiles.sh"]
             actions = root / "actions"
             for flags, expected in [
-                ({}, ["stop 1", "rm 1", "stop 2", "rm 2", "stop 3", "rm 3"]),
+                ({}, ["stop 1", "rm 1", "stop 2", "rm 2", "stop 3", "rm 3", "stop 4"]),
                 (dict(ENABLE_GRAFANA="true", ENABLE_DOZZLE="true", ENABLE_NETALERTX="false"), ["stop 4"]),
-                (dict(ENABLE_GRAFANA="true", ENABLE_DOZZLE="true"), []),
+                (dict(ENABLE_GRAFANA="true", ENABLE_DOZZLE="true", ENABLE_NETALERTX="true"), []),
             ]:
                 actions.write_text("")
                 subprocess.run(command, env={**env, **flags}, check=True, capture_output=True, timeout=5)

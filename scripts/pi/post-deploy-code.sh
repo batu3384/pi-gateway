@@ -50,7 +50,7 @@ sudo systemctl reset-failed pi-gateway-adguard-filters.service 2>/dev/null || \
   log "WARN: AdGuard filter failed state reset"
 soft "IPv6 ULA DNS" "$SCRIPT_DIR/ensure-ipv6-ula.sh"
 soft "IPv6 RDNSS RA" "$SCRIPT_DIR/setup-rdnss-ra.sh"
-if [[ "${ENABLE_NETALERTX:-true}" == "true" ]] \
+if [[ "${ENABLE_NETALERTX:-false}" == "true" ]] \
   && grep -qx netalertx < <(docker ps -a --format '{{.Names}}' 2>/dev/null); then
   log ">> NetAlertX compose (cpu/mem limit + db)"
   (cd "$REMOTE_DIR/compose" && docker compose --env-file ../.env \

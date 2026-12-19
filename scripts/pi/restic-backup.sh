@@ -146,19 +146,26 @@ stage_aux_db() {
   [[ "$required_flag" == "true" ]] && { aux_failed=1; aux_failed_list+=("$rel"); }
   return 0
 }
-stage_aux_db "data/netalertx/db/app.db" "$([[ "${ENABLE_NETALERTX:-true}" == "true" ]] && echo true || echo false)"
+stage_aux_db "data/netalertx/db/app.db" "$([[ "${ENABLE_NETALERTX:-false}" == "true" ]] && echo true || echo false)"
 stage_aux_db "data/gatus/gatus.db" "$([[ "${ENABLE_GATUS:-true}" == "true" ]] && echo true || echo false)"
 stage_aux_db "data/grafana/grafana.db" "$([[ "${ENABLE_GRAFANA:-false}" == "true" ]] && echo true || echo false)"
 # Only the verified database is mounted; the state directory also contains private runtime files.
 state_dir="$(dirname "${PI_GATEWAY_STATE_JSON:-/var/lib/pi-gateway/state.json}")"
 inventory="gateway/network-intel.db"
+inventory_marker="$state_dir/.network-intel-ever-staged"
 if [[ -e "$state_dir/network-intel.db" || -L "$state_dir/network-intel.db" ]]; then
-  if ! timeout "${SQLITE_BACKUP_TIMEOUT_SEC:-180}" python3 "$SCRIPT_DIR/../lib/recovery-sqlite.py" stage "$REMOTE_DIR" \
+  if timeout "${SQLITE_BACKUP_TIMEOUT_SEC:-180}" python3 "$SCRIPT_DIR/../lib/recovery-sqlite.py" stage "$REMOTE_DIR" \
     --stage "$RECOVERY_STAGE" --gateway-state "$state_dir" --only "$inventory" --require "$inventory" --append-manifest; then
+    touch "$inventory_marker" 2>/dev/null || true
+  else
     log "WARN: inventory history could not be staged; critical backup continues"
     aux_failed=1
     aux_failed_list+=("$inventory")
   fi
+elif [[ "${LAN_WATCH_ENABLED:-true}" == "true" && -f "$inventory_marker" ]]; then
+  log "WARN: expected inventory history DB missing after prior backup: $inventory"
+  aux_failed=1
+  aux_failed_list+=("$inventory")
 fi
 if (( aux_failed )); then
   printf '%s\n' "${aux_failed_list[@]}" >"$RECOVERY_STAGE/sqlite-missing-required.txt"
@@ -330,6 +337,35 @@ elif [[ "${1:-}" != --no-retention ]] && ! run_restic forget --keep-daily 7 --ke
   log "WARN: retention failed; the new snapshot was written; no automatic repair"
 fi
 run_restic snapshots --group-by "" --latest 1
+latest_json="$(run_restic snapshots --group-by "" --latest 1 --json 2>/dev/null || true)"
+if [[ -n "$latest_json" ]]; then
+  python3 - "$state_dir/last-local-snapshot.json" "$latest_json" "$aux_failed" <<'PY' 2>/dev/null || true
+import json, os, sys, tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+dst, raw, aux = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+rows = json.loads(raw)
+if isinstance(rows, list) and rows:
+    snap = rows[-1]
+    sid = str(snap.get("short_id") or snap.get("id") or "")[:12]
+    stime = str(snap.get("time") or "")
+    if sid:
+        payload = {
+            "snapshot_id": sid,
+            "snapshot_time": stime,
+            "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "aux_failed": aux,
+        }
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(dst.parent), prefix=".snap-")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh)
+            fh.write("\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, dst)
+PY
+fi
 fix_repo_ownership
 # shellcheck source=../lib/notify.sh
 source "$SCRIPT_DIR/../lib/notify.sh"

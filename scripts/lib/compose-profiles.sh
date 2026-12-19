@@ -7,7 +7,7 @@ compose_profiles() {
   [[ "${ENABLE_CADDY:-true}" == "true" ]] && profiles+=(--profile caddy)
   [[ "${ENABLE_GATUS:-true}" == "true" ]] && profiles+=(--profile gatus)
   [[ "${ENABLE_DOZZLE:-false}" == "true" ]] && profiles+=(--profile dozzle)
-  [[ "${ENABLE_NETALERTX:-true}" == "true" ]] && profiles+=(--profile netalert)
+  [[ "${ENABLE_NETALERTX:-false}" == "true" ]] && profiles+=(--profile netalert)
   [[ "${ENABLE_CROWDSEC:-true}" == "true" ]] && profiles+=(--profile crowdsec)
   [[ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]] && profiles+=(--profile cloudflare)
   [[ "${ENABLE_MONITORING:-true}" == "true" ]] && profiles+=(--profile monitoring)
@@ -34,7 +34,7 @@ reconcile_disabled_panels() {
     case "$service" in
       grafana) [[ "${ENABLE_GRAFANA:-false}" == false ]] || continue ;;
       dozzle|docker-socket-proxy) [[ "${ENABLE_DOZZLE:-false}" == false ]] || continue ;;
-      netalertx) [[ "${ENABLE_NETALERTX:-true}" == false ]] || continue ;;
+      netalertx) [[ "${ENABLE_NETALERTX:-false}" == false ]] || continue ;;
       *) continue ;;
     esac
     # Never target a replacement by name, remove volumes, or discard the inventory container.

@@ -388,26 +388,89 @@ def _log_partial_errors(errors: list[str]) -> None:
         pass
 
 
-def fetch_events() -> list[dict[str, Any]]:
+def fetch_events_with_health() -> tuple[list[dict[str, Any]], dict[str, Any]]:
     afad: list[dict[str, Any]] = []
     kandilli: list[dict[str, Any]] = []
     errors: list[str] = []
+    now_ts = int(time.time())
+    src_health: dict[str, Any] = {
+        "afad": {"ok": False, "error": ""},
+        "kandilli": {"ok": False, "error": ""},
+    }
     with ThreadPoolExecutor(max_workers=2) as pool:
         fut_a = pool.submit(fetch_afad)
         fut_k = pool.submit(fetch_kandilli)
         try:
             afad = fut_a.result()
+            src_health["afad"] = {"ok": True, "count": len(afad), "last_ok_ts": now_ts}
         except (OSError, TimeoutError, json.JSONDecodeError, urllib.error.URLError, ValueError) as exc:
-            errors.append(f"AFAD:{exc}")
+            err = f"AFAD:{exc}"
+            errors.append(err)
+            src_health["afad"] = {"ok": False, "error": str(exc)[:160]}
         try:
             kandilli = fut_k.result()
+            src_health["kandilli"] = {"ok": True, "count": len(kandilli), "last_ok_ts": now_ts}
         except (OSError, TimeoutError, urllib.error.URLError, ValueError) as exc:
-            errors.append(f"Kandilli:{exc}")
-    if errors and not afad and not kandilli:
-        raise RuntimeError("; ".join(errors))
+            err = f"Kandilli:{exc}"
+            errors.append(err)
+            src_health["kandilli"] = {"ok": False, "error": str(exc)[:160]}
+    ok_count = int(src_health["afad"]["ok"]) + int(src_health["kandilli"]["ok"])
+    health = {
+        "ts": now_ts,
+        "sources_ok": ok_count,
+        "status": "ok" if ok_count == 2 else ("partial" if ok_count == 1 else "unavailable"),
+        "sources": src_health,
+        "errors": errors,
+    }
+    if ok_count == 0:
+        raise RuntimeError("; ".join(errors) or "no earthquake sources responded")
     if errors:
         _log_partial_errors(errors)
-    return merge_events(afad, kandilli)
+    return merge_events(afad, kandilli), health
+
+
+def fetch_events() -> list[dict[str, Any]]:
+    events, _ = fetch_events_with_health()
+    return events
+
+
+_DEFAULT_FETCH_EVENTS = fetch_events
+
+
+def _write_quake_prom(health: dict[str, Any], state: dict[str, Any]) -> None:
+    prom_env = os.environ.get("QUAKE_PROM_PATH", "").strip()
+    if prom_env:
+        prom_path = Path(prom_env)
+    elif STATE_PATH == Path("/var/lib/pi-gateway/quake-state.json"):
+        prom_path = Path(os.environ.get("PI_GATEWAY_METRICS_DIR", "/var/lib/pi-gateway/metrics")) / "pi_gateway_quake.prom"
+    else:
+        return
+    if not prom_path.parent.is_dir():
+        return
+    status_code = {"ok": 1, "partial": 2, "unavailable": 3}.get(str(health.get("status") or ""), 3)
+    sources_ok = int(health.get("sources_ok", 0))
+    last_ok = int(state.get("last_ok_ts") or 0)
+    text = (
+        "# HELP pi_gateway_quake_sources_ok Number of earthquake feeds responding (0..2)\n"
+        "# TYPE pi_gateway_quake_sources_ok gauge\n"
+        f"pi_gateway_quake_sources_ok {sources_ok}\n"
+        "# HELP pi_gateway_quake_status 1 ok, 2 partial, 3 unavailable\n"
+        "# TYPE pi_gateway_quake_status gauge\n"
+        f"pi_gateway_quake_status {status_code}\n"
+        "# HELP pi_gateway_quake_last_success_timestamp_seconds Last successful earthquake feed poll timestamp\n"
+        "# TYPE pi_gateway_quake_last_success_timestamp_seconds gauge\n"
+        f"pi_gateway_quake_last_success_timestamp_seconds {last_ok}\n"
+    )
+    tmp = prom_path.with_name(f".{prom_path.name}.tmp.{os.getpid()}")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, prom_path)
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _is_duplicate_revision(
@@ -578,14 +641,37 @@ def main() -> int:
     if args.self_check:
         self_check()
         return 0
+    state = load_state(STATE_PATH)
+    now_ts = time.time()
     try:
-        events = fetch_events()
+        if fetch_events is _DEFAULT_FETCH_EVENTS:
+            events, health = fetch_events_with_health()
+        else:
+            events = fetch_events()
+            health = {
+                "ts": int(now_ts),
+                "sources_ok": 2,
+                "status": "ok",
+            }
     except (OSError, TimeoutError, json.JSONDecodeError, urllib.error.URLError, ValueError, RuntimeError) as exc:
         print(f"[quake] fetch fail: {exc}", file=sys.stderr)
-        return 0
-    state = load_state(STATE_PATH)
+        health = {
+            "ts": int(now_ts),
+            "sources_ok": 0,
+            "status": "unavailable",
+            "error": str(exc)[:200],
+        }
+        state["health"] = health
+        try:
+            save_state(STATE_PATH, state)
+        except OSError:
+            pass
+        _write_quake_prom(health, state)
+        return 1
     before = json.dumps(state, sort_keys=True, ensure_ascii=False)
-    due = due_events(events, state, time.time())
+    due = due_events(events, state, now_ts)
+    state["last_ok_ts"] = int(now_ts)
+    state["health"] = health
     after = json.dumps(state, sort_keys=True, ensure_ascii=False)
     target_state = Path(args.stage_state) if (due and args.stage_state) else STATE_PATH
     if due or after != before or not STATE_PATH.is_file():
@@ -593,6 +679,7 @@ def main() -> int:
             save_state(target_state, state)
         except OSError as exc:
             print(f"[quake] state yazilamadi: {exc}", file=sys.stderr)
+    _write_quake_prom(health, state)
     for ev in due:
         print(format_msg(ev))
         print("---")

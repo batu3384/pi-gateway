@@ -169,7 +169,7 @@ fi
 if [[ "${ENABLE_DOZZLE:-false}" == "true" && "${UNIFIED_LOGIN:-true}" != "true" && "${SYNC_SERVICE_PASSWORDS:-false}" != "true" ]]; then
   run_step_critical "Dozzle auth" "$SCRIPT_DIR/setup-dozzle.sh"
 fi
-if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
+if [[ "${ENABLE_NETALERTX:-false}" == "true" ]]; then
   run_step_critical "NetAlertX ag envanteri" "$SCRIPT_DIR/setup-netalertx.sh"
   run_step_critical "NetAlert DB erisim" "$SCRIPT_DIR/ensure-netalert-db-access.sh"
 fi

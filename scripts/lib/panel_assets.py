@@ -67,11 +67,11 @@ def probe(host, ip, spider):
 
     page("/")
     page("/p/dns/login.html")
-    for flag, route, default in (("GATUS", "status", "true"), ("NETALERTX", "devices", "true"),
+    for flag, route, default in (("GATUS", "status", "true"), ("NETALERTX", "devices", "false"),
                                  ("GRAFANA", "grafana", "false"), ("DOZZLE", "logs", "false")):
         if (os.getenv(f"ENABLE_{flag}") or default) != "true":
             request(host, ip, "443", f"/p/{route}/", (), disabled=True)
-    if (os.getenv("ENABLE_NETALERTX") or "true") == "true":
+    if (os.getenv("ENABLE_NETALERTX") or "false") == "true":
         page("/p/devices/")
     if (os.getenv("ENABLE_GATUS") or "true") == "true":
         port = os.getenv("GATUS_TS_PORT") or "8444"

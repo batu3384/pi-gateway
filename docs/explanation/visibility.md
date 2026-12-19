@@ -6,7 +6,7 @@ How the current state and the history of the gateway are shown, at a glance and 
 
 | Layer | URL / path | Shows |
 |-------|------------|-------|
-| Glance widget | https://gateway.home | `state.json`: SSD, DNS latency, backup, restore drill |
+| Glance widget | https://gateway.home | `public/state.json`: Internet Quality Center (DNS/modem/WAN + 24h/30d SLI), Network Intelligence 2.0 (online/signal/WAN traffic/15m+24h DNS breakdown), Backup Passport (Pi→Mac→Drill snapshot IDs), and separated fault/missing-evidence/info status |
 | Gatus | https://status.home | Service health, DNS probes (AdGuard and Unbound), SLO push heartbeats |
 | VictoriaMetrics | `127.0.0.1:9090` (loopback) | Lightweight PromQL store (128 MB memory cap) |
 | Grafana (optional) | https://grafana.home | DNS availability (24 h / 30 d SLI), CPU, disk, DNS latency, AdGuard, backup and SLO panels |

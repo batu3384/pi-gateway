@@ -46,7 +46,7 @@ python3 "${SCRIPT_DIR}/../lib/zte-h3600p.py" \
   --output "$MODEM_INVENTORY_PATH"
 
 netalert_db="${NETALERTX_DB:-${REMOTE_DIR}/data/netalertx/db/app.db}"
-if [[ "${ENABLE_NETALERTX:-true}" == "true" && -f "$netalert_db" ]]; then
+if [[ "${ENABLE_NETALERTX:-false}" == "true" && -f "$netalert_db" ]]; then
   python3 "${SCRIPT_DIR}/../lib/netalert_inventory.py" sync \
     --db "$netalert_db" --snapshot "$MODEM_INVENTORY_PATH" \
     --aliases "${ADGUARD_CLIENT_ALIASES_PATH:-/var/lib/pi-gateway/client-aliases.json}" \

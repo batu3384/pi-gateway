@@ -31,7 +31,7 @@ if [[ "${LAN_WATCH_ENABLED:-true}" == "true" ]]; then
   send_inventory_alerts
 fi
 
-[[ "${ENABLE_NETALERTX:-true}" == "true" ]] || exit 0
+[[ "${ENABLE_NETALERTX:-false}" == "true" ]] || exit 0
 db="${NETALERTX_DB:-$REMOTE_DIR/data/netalertx/db/app.db}"
 [[ -f "$db" ]] || exit 0
 state="${NETALERT_NEW_DEVICE_STATE:-/var/lib/pi-gateway/netalert-new-device.state}"

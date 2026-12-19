@@ -31,7 +31,7 @@ run() {
 if [[ "${ENABLE_DOZZLE:-false}" == "true" ]]; then
   run "Dozzle" "$SCRIPT_DIR/setup-dozzle.sh"
 fi
-if [[ "${ENABLE_NETALERTX:-true}" == "true" && -x "$SCRIPT_DIR/setup-netalertx.sh" ]]; then
+if [[ "${ENABLE_NETALERTX:-false}" == "true" && -x "$SCRIPT_DIR/setup-netalertx.sh" ]]; then
   run "NetAlertX" "$SCRIPT_DIR/setup-netalertx.sh"
 fi
 # Grafana compose env = AGH; reset live admin if container up

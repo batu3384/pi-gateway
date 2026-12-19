@@ -64,7 +64,7 @@ extra_ports = []
 if os.environ.get("TS_PANEL_DIRECT_PORTS") == "true":
     extra_ports.extend(["3040", os.getenv("ADGUARD_WEB_PORT") or "8080"])
     for name, default, port in (("GATUS", "true", "3001"), ("GRAFANA", "false", "3030"),
-                                ("DOZZLE", "false", "9999"), ("NETALERTX", "true", "20211")):
+                                ("DOZZLE", "false", "9999"), ("NETALERTX", "false", "20211")):
         if (os.getenv(f"ENABLE_{name}") or default) == "true":
             extra_ports.append(os.getenv(f"{name}_PORT") or port)
 if os.environ.get("ENABLE_VAULTWARDEN", "false").lower() == "true":

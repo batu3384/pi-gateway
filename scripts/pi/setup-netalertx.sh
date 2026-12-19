@@ -59,7 +59,7 @@ _ensure_netalert_host_gid() {
 _netalert_gid_changed=0
 _ensure_netalert_host_gid && _netalert_gid_changed=1 || true
 
-[[ "${ENABLE_NETALERTX:-true}" == "true" ]] || { log "NetAlertX kapali"; exit 0; }
+[[ "${ENABLE_NETALERTX:-false}" == "true" ]] || { log "NetAlertX kapali"; exit 0; }
 [[ -f "${REMOTE_DIR}/config/netalertx/ignore_plugin" ]] \
   || { log "HATA: config/netalertx/ignore_plugin yok (compose dizin bind → INTRNT)"; exit 1; }
 [[ -n "${NETALERTX_PASSWORD:-}" ]] || { log "HATA: NETALERTX_PASSWORD veya AGH_ADMIN_PASSWORD gerekli"; exit 1; }

@@ -26,7 +26,12 @@ flock -n 9 || exit 0
 STAGE_TMP="$(mktemp "${QUAKE_STATE}.stage.XXXXXX")"
 trap 'rm -f "$STAGE_TMP"' EXIT INT TERM
 # stderr journal'a kalsın (AFAD 500 vb.); stdout yalnız mesaj blokları
-out="$(timeout 20 python3 "$PY" --stage-state "$STAGE_TMP" 2> >(logger -t pi-gateway-quake -p user.warning) || true)"
+py_rc=0
+out="$(timeout 20 python3 "$PY" --stage-state "$STAGE_TMP" 2> >(logger -t pi-gateway-quake -p user.warning))" || py_rc=$?
+if [[ "$py_rc" -ne 0 ]]; then
+  logger -t pi-gateway-quake -p user.warning "Deprem kaynakları erişilemedi (rc=${py_rc})" || true
+  exit "$py_rc"
+fi
 [[ -n "${out// }" ]] || exit 0
 notify_enabled || exit 0
 send_ok=1

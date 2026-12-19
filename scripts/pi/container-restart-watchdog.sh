@@ -28,7 +28,7 @@ else
   [[ "${ENABLE_GRAFANA:-false}" == "true" ]] && _watch_list+=(grafana)
   [[ "${ENABLE_DOZZLE:-false}" == "true" ]] && _watch_list+=(dozzle docker-socket-proxy)
   [[ "${ENABLE_CROWDSEC:-true}" == "true" ]] && _watch_list+=(crowdsec)
-  [[ "${ENABLE_NETALERTX:-true}" == "true" ]] && _watch_list+=(netalertx)
+  [[ "${ENABLE_NETALERTX:-false}" == "true" ]] && _watch_list+=(netalertx)
   WATCH="${_watch_list[*]}"
   unset _watch_list
 fi

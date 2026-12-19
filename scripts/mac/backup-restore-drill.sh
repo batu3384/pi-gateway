@@ -208,7 +208,27 @@ PY
 fi
 if [[ -n "$PI_HOST" ]]; then
   if ssh -o ConnectTimeout=15 -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$PI_USER@$PI_HOST" \
-    "sudo mkdir -p /var/lib/pi-gateway && sudo chown '$PI_USER:$PI_USER' /var/lib/pi-gateway && date -Iseconds | sudo tee '$DRILL_MARKER_PI' >/dev/null && sudo chmod 644 '$DRILL_MARKER_PI' && sudo rm -f '$DRILL_FAILURE_MARKER_PI'" 2>/dev/null; then
+    "sudo mkdir -p /var/lib/pi-gateway && sudo chown '$PI_USER:$PI_USER' /var/lib/pi-gateway && date -Iseconds | sudo tee '$DRILL_MARKER_PI' >/dev/null && sudo chmod 644 '$DRILL_MARKER_PI' && sudo rm -f '$DRILL_FAILURE_MARKER_PI' && python3 - '$DRILL_SUBSET' '${snapshot_time:-}'" <<'PY' 2>/dev/null
+import json, os, sys, tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+root = Path("/var/lib/pi-gateway")
+payload = {
+    "snapshot_id": sys.argv[1][:12],
+    "snapshot_time": sys.argv[2],
+    "verified_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    "passed": True,
+}
+with tempfile.NamedTemporaryFile(dir=root, mode="w", delete=False) as tmp:
+    json.dump(payload, tmp)
+    tmp.write("\n")
+    tmp.flush()
+    os.fchmod(tmp.fileno(), 0o644)
+    os.fsync(tmp.fileno())
+os.replace(tmp.name, root / "last-restore-drill.json")
+PY
+  then
     log "Pi stamp: $DRILL_MARKER_PI"
   else
     die "Restore verified but Pi drill marker failed; previous generations retained"

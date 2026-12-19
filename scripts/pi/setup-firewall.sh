@@ -144,7 +144,7 @@ setup_ufw() {
     # Gatus DNS probes query AdGuard on the host from the compose bridge.
     sudo ufw allow from "$compose_subnet" to any port 53 proto udp comment 'pi-gateway docker-dns'
     sudo ufw allow from "$compose_subnet" to any port 53 proto tcp comment 'pi-gateway docker-dns'
-    if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
+    if [[ "${ENABLE_NETALERTX:-false}" == "true" ]]; then
       netalert_port="${NETALERTX_PORT:-20211}"
       sudo ufw allow from "$compose_subnet" to any port "$netalert_port" proto tcp comment 'pi-gateway docker-netalertx'
     fi
@@ -154,7 +154,7 @@ setup_ufw() {
     sudo ufw allow from 172.17.0.0/16 to any port 9100 proto tcp comment 'pi-gateway docker0-node-exporter-fallback'
     sudo ufw allow from 172.17.0.0/16 to any port 53 proto udp comment 'pi-gateway docker0-dns-fallback'
     sudo ufw allow from 172.17.0.0/16 to any port 53 proto tcp comment 'pi-gateway docker0-dns-fallback'
-    if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
+    if [[ "${ENABLE_NETALERTX:-false}" == "true" ]]; then
       sudo ufw allow from 172.17.0.0/16 to any port "${NETALERTX_PORT:-20211}" proto tcp comment 'pi-gateway docker0-netalertx-fallback'
     fi
   fi
@@ -198,7 +198,7 @@ setup_ufw() {
       for port in "${ts_ports[@]}"; do
         sudo ufw allow in on tailscale0 to any port "$port" proto tcp comment "pi-gateway tailscale-$port"
       done
-      if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
+      if [[ "${ENABLE_NETALERTX:-false}" == "true" ]]; then
         sudo ufw allow in on tailscale0 to any port "${NETALERTX_PORT:-20211}" proto tcp comment 'pi-gateway tailscale-20211'
       fi
       log "Tailscale bagli — :53 UDP+TCP + :22/80/443/8088 + TS_PANEL TCP"

@@ -72,9 +72,92 @@ def _write_json(path: Path, data: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+def _stats_path() -> Path:
+    return OUTBOX / ".stats"
+
+
+def _load_stats() -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "enqueued": 0,
+        "delivered": 0,
+        "retried": 0,
+        "expired": 0,
+        "failed": 0,
+        "last_expired_at": 0,
+        "last_expired_keys": [],
+    }
+    p = _stats_path()
+    if not p.is_file():
+        return base
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            for k in ("enqueued", "delivered", "retried", "expired", "failed", "last_expired_at"):
+                if isinstance(raw.get(k), (int, float)):
+                    base[k] = int(raw[k])
+            if isinstance(raw.get("last_expired_keys"), list):
+                base["last_expired_keys"] = [str(x)[:64] for x in raw["last_expired_keys"][-20:]]
+    except (OSError, ValueError):
+        pass
+    return base
+
+
+def _save_stats(stats: dict[str, Any]) -> None:
+    try:
+        _write_json(_stats_path(), stats)
+    except OSError:
+        pass
+
+
+def _export_prom(items: list[dict[str, Any]], unreadable_count: int, stats: dict[str, Any]) -> None:
+    prom_env = os.environ.get("NOTIFY_OUTBOX_PROM_PATH", "").strip()
+    if prom_env:
+        prom_path = Path(prom_env)
+    elif OUTBOX == Path(os.environ.get("NOTIFY_OUTBOX_DIR", "/var/lib/pi-gateway/notify/outbox")) and str(OUTBOX).startswith("/var/lib/pi-gateway"):
+        prom_path = Path(os.environ.get("PI_GATEWAY_METRICS_DIR", "/var/lib/pi-gateway/metrics")) / "pi_gateway_notify_outbox.prom"
+    else:
+        return
+    if not prom_path.parent.is_dir():
+        return
+    pending = sum(i["state"] == "pending" for i in items)
+    sent = sum(i["state"] == "sent" for i in items)
+    text = (
+        "# HELP pi_gateway_notify_outbox_pending Pending alerts in gateway outbox\n"
+        "# TYPE pi_gateway_notify_outbox_pending gauge\n"
+        f"pi_gateway_notify_outbox_pending {pending}\n"
+        "# HELP pi_gateway_notify_outbox_sent In-flight alerts waiting for delivery receipt\n"
+        "# TYPE pi_gateway_notify_outbox_sent gauge\n"
+        f"pi_gateway_notify_outbox_sent {sent}\n"
+        "# HELP pi_gateway_notify_outbox_unreadable Unreadable outbox files needing inspection\n"
+        "# TYPE pi_gateway_notify_outbox_unreadable gauge\n"
+        f"pi_gateway_notify_outbox_unreadable {unreadable_count}\n"
+        "# HELP pi_gateway_notify_outbox_delivered_total Cumulative delivered gateway alerts\n"
+        "# TYPE pi_gateway_notify_outbox_delivered_total counter\n"
+        f"pi_gateway_notify_outbox_delivered_total {int(stats.get('delivered', 0))}\n"
+        "# HELP pi_gateway_notify_outbox_expired_total Cumulative expired gateway alerts dropped after max age\n"
+        "# TYPE pi_gateway_notify_outbox_expired_total counter\n"
+        f"pi_gateway_notify_outbox_expired_total {int(stats.get('expired', 0))}\n"
+        "# HELP pi_gateway_notify_outbox_retried_total Cumulative delivery retries in gateway outbox\n"
+        "# TYPE pi_gateway_notify_outbox_retried_total counter\n"
+        f"pi_gateway_notify_outbox_retried_total {int(stats.get('retried', 0))}\n"
+    )
+    tmp = prom_path.with_name(f".{prom_path.name}.tmp.{os.getpid()}")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, prom_path)
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _items(*, unreadable: list[Path] | None = None) -> list[tuple[Path, dict[str, Any]]]:
     out = []
     for path in sorted(OUTBOX.glob("*.json")):
+        if path.name.startswith("."):
+            continue
         try:
             item = json.loads(path.read_text(encoding="utf-8"))
             if (not isinstance(item, dict) or item.get("state") not in ("pending", "sent")
@@ -103,6 +186,9 @@ def enqueue(key: str, text: str) -> str:
         "id": item_id, "key": key, "created": now, "text": sanitize(text),
         "state": "pending", "attempts": 0, "next_attempt": 0, "delivery_id": None, "sent_at": None,
     })
+    stats = _load_stats()
+    stats["enqueued"] += 1
+    _save_stats(stats)
     return item_id
 
 
@@ -260,22 +346,33 @@ def flush() -> int:
         except BlockingIOError:
             return 0
         now = time.time()
+        stats = _load_stats()
+        stats_dirty = False
         items, expired, unreadable = [], 0, []
         for path, item in _items(unreadable=unreadable):
             if now - float(item.get("created", now)) > MAX_AGE_SEC:
-                log(f"expired {item.get('key')} {item.get('id')}")
+                key_name = str(item.get("key") or "unknown")[:64]
+                log(f"expired {key_name} {item.get('id')}")
                 path.unlink(missing_ok=True)
                 expired += 1
+                stats["expired"] += 1
+                stats["last_expired_at"] = int(now)
+                stats["last_expired_keys"] = (list(stats.get("last_expired_keys") or []) + [key_name])[-20:]
+                stats_dirty = True
             else:
                 items.append((path, item))
         if unreadable:
             log(f"{len(unreadable)} unreadable records retained for inspection")
+        if stats_dirty:
+            _save_stats(stats)
         if not items:
+            _export_prom([], len(unreadable), stats)
             return 0
         try:
             transport = Transport()
         except (OSError, RuntimeError, ValueError, urllib.error.URLError) as exc:
             log(f"OpenBot unavailable ({exc}); {len(items)} queued")
+            _export_prom([i for _, i in items], len(unreadable), stats)
             return 0
         statuses = {}
         for path, item in items:
@@ -293,6 +390,8 @@ def flush() -> int:
             if status == "completed":
                 path.unlink(missing_ok=True)
                 item["state"] = "done"
+                stats["delivered"] += 1
+                stats_dirty = True
             elif status in FINAL_FAIL or status == "lost" or now - float(item.get("sent_at") or now) > DELIVERY_TIMEOUT_SEC:
                 log(f"delivery {status or 'timeout'} for {item['key']}; will retry")
                 if status in FINAL_FAIL or status == "lost":
@@ -300,14 +399,22 @@ def flush() -> int:
                     item.pop("batch_id", None)
                 item.update(state="pending", next_attempt=now + _backoff(item["attempts"]))
                 _write_json(path, item)
+                stats["retried"] += 1
+                stats_dirty = True
         batch = [(p, i) for p, i in items if i["state"] == "pending" and float(i.get("next_attempt") or 0) <= now]
         if not batch:
+            if stats_dirty:
+                _save_stats(stats)
+            _export_prom([i for _, i in items if i["state"] != "done"], len(unreadable), stats)
             return 0
         retry_id = batch[0][1].get("batch_id")
         batch = [(p, i) for p, i in batch if i.get("batch_id") == retry_id]
         message, included = _compose([i for _, i in batch], expired, getattr(transport, "message_limit", MESSAGE_LIMIT))
         if not included:
             log("no eligible record fits the message limit")
+            stats["failed"] += 1
+            _save_stats(stats)
+            _export_prom([i for _, i in items if i["state"] != "done"], len(unreadable), stats)
             return 1
         batch = batch[:included]
         if retry_id is None:
@@ -327,10 +434,16 @@ def flush() -> int:
                 item["attempts"] += 1
                 item["next_attempt"] = now + _backoff(item["attempts"])
                 _write_json(path, item)
+            stats["retried"] += len(batch)
+            _save_stats(stats)
+            _export_prom([i for _, i in items if i["state"] != "done"], len(unreadable), stats)
             return 0
         for path, item in batch:
             item.update(state="sent", delivery_id=delivery_id, sent_at=now, attempts=item["attempts"] + 1)
             _write_json(path, item)
+        if stats_dirty:
+            _save_stats(stats)
+        _export_prom([i for _, i in items if i["state"] != "done"], len(unreadable), stats)
         log(f"sent {len(batch)} alert(s) as delivery {delivery_id}")
         return 0
 
@@ -338,11 +451,19 @@ def flush() -> int:
 def status() -> int:
     unreadable: list[Path] = []
     items = [i for _, i in _items(unreadable=unreadable)]
+    stats = _load_stats()
     print(json.dumps({
         "pending": sum(i["state"] == "pending" for i in items),
         "sent": sum(i["state"] == "sent" for i in items),
         "oldest_age_sec": int(time.time() - min((i["created"] for i in items), default=time.time())),
         "unreadable": len(unreadable),
+        "enqueued_total": stats["enqueued"],
+        "delivered_total": stats["delivered"],
+        "retried_total": stats["retried"],
+        "expired_total": stats["expired"],
+        "failed_total": stats["failed"],
+        "last_expired_at": stats["last_expired_at"],
+        "last_expired_keys": stats["last_expired_keys"],
     }))
     return 0
 

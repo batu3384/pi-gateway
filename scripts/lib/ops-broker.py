@@ -28,7 +28,7 @@ READ_SCRIPTS = {
     "snapshot": ["jarvis-snapshot.sh"],
     "brief": ["jarvis-health-brief.sh"],
 }
-REPORTS = {"dns", "ssd", "backup", "adguard", "turns", "network", "modem", "logs"}
+REPORTS = {"dns", "ssd", "backup", "adguard", "turns", "network", "modem", "logs", "internet"}
 ACTION_SCRIPTS = {
     "recover-stack": ["recover-stack.sh"],
     "restart-monitoring": ["restart-monitoring-stack.sh"],
@@ -36,7 +36,7 @@ ACTION_SCRIPTS = {
 }
 HELP = """pi-gateway-ops commands:
   status | snapshot | brief          read-only status cards
-  report dns|ssd|backup|adguard|turns|network|modem|logs read-only reports
+  report dns|ssd|backup|adguard|turns|network|modem|logs|internet read-only reports
   modem status | clients | ping <host>
   modem dhcp-reserve <mac> <ip> <name> | dhcp-unreserve <mac>
   modem guest-wifi on|off | reboot [confirm]

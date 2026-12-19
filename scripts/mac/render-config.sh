@@ -167,7 +167,7 @@ envsubst '${LAN_DOMAIN} ${ADGUARD_WEB_PORT} ${NETALERTX_PORT} ${PANEL_PROTOCOL}'
 ENABLE_GATUS="${ENABLE_GATUS:-true}" \
 ENABLE_DOZZLE="${ENABLE_DOZZLE:-false}" \
 ENABLE_GRAFANA="${ENABLE_GRAFANA:-false}" \
-ENABLE_NETALERTX="${ENABLE_NETALERTX:-true}" \
+ENABLE_NETALERTX="${ENABLE_NETALERTX:-false}" \
 python3 - "$PROJECT_DIR/config/glance/glance.yml" <<'PY'
 import os, sys
 from pathlib import Path
@@ -216,7 +216,7 @@ if [[ "${ENABLE_GATUS:-true}" == "true" ]]; then
     > "$PROJECT_DIR/config/gatus/config.yaml"
   ENABLE_DOZZLE="${ENABLE_DOZZLE:-false}" \
   ENABLE_GRAFANA="${ENABLE_GRAFANA:-false}" \
-  ENABLE_NETALERTX="${ENABLE_NETALERTX:-true}" \
+  ENABLE_NETALERTX="${ENABLE_NETALERTX:-false}" \
   ENABLE_MONITORING="${ENABLE_MONITORING:-true}" \
   python3 - "$PROJECT_DIR/config/gatus/config.yaml" <<'PY'
 import os, re, sys

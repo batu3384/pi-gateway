@@ -69,6 +69,7 @@ def _empty(path: str) -> dict[str, Any]:
         "wifi": {},
         "security": {},
         "dhcp_leases": [],
+        "collection": {},
     }
 
 
@@ -175,6 +176,7 @@ def load_modem_inventory(path: str = "", stale_sec: int | None = None) -> dict[s
             "wifi": data.get("wifi") if isinstance(data.get("wifi"), dict) else {},
             "security": data.get("security") if isinstance(data.get("security"), dict) else {},
             "dhcp_leases": data.get("dhcp_leases") if isinstance(data.get("dhcp_leases"), list) else [],
+            "collection": data.get("collection") if isinstance(data.get("collection"), dict) else {},
         }
     )
     return snapshot
@@ -224,6 +226,13 @@ def modem_report(inventory: dict[str, Any], pi_ip: str) -> str:
     lan = inventory.get("lan_dhcp") or {}
     evidence = dhcp_evidence(inventory, pi_ip)
     lines = [f"Modem: {inventory['age']} saniye önce · {len(inventory['devices_by_mac'])} MAC kaydı (Pi dahil olabilir)."]
+    collection = inventory.get("collection") or {}
+    incomplete = [
+        sec for sec in ("wifi", "lan", "dhcp", "wan")
+        if isinstance(collection.get(sec), dict) and collection[sec].get("complete") is False
+    ]
+    if incomplete:
+        lines.append(f"Eksik toplama: {', '.join(incomplete)} (kısmi gözlem — görünmeyen cihazlar çevrimdışı sayılmaz).")
     sys_info = inventory.get("system") or {}
     if sys_info:
         model = sys_info.get("model") or "ZTE H3600P"
@@ -309,7 +318,7 @@ def modem_clients_report(inventory: dict[str, Any]) -> str:
         if d.get("online_duration_sec"):
             extras.append(f"süre {_fmt_duration(int(d['online_duration_sec']))}")
         if d.get("rx_bytes") or d.get("tx_bytes"):
-            extras.append(f"↓{_fmt_bytes(int(d.get('rx_bytes') or 0))}/↑{_fmt_bytes(int(d.get('tx_bytes') or 0))}")
+            extras.append(f"bağlantı ↓{_fmt_bytes(int(d.get('rx_bytes') or 0))}/↑{_fmt_bytes(int(d.get('tx_bytes') or 0))}")
         if d.get("privacy_mac"):
             extras.append("özel-MAC")
         tail = " · ".join(extras)

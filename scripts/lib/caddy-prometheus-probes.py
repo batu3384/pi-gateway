@@ -16,7 +16,7 @@ OPTIONAL_SITES = {
     "logs": ("ENABLE_DOZZLE", "false"),
     "grafana": ("ENABLE_GRAFANA", "false"),
     "status": ("ENABLE_GATUS", "true"),
-    "devices": ("ENABLE_NETALERTX", "true"),
+    "devices": ("ENABLE_NETALERTX", "false"),
 }
 
 

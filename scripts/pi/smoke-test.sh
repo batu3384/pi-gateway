@@ -140,7 +140,7 @@ if [[ "${ENABLE_DOZZLE:-false}" == "true" ]]; then
   run_check "dns-rewrite-logs" bash -c \
     "dig +time=3 +tries=1 @${PI_STATIC_IP} logs.${LAN_DOMAIN} A +short | grep -qx '${PI_STATIC_IP}'"
 fi
-if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
+if [[ "${ENABLE_NETALERTX:-false}" == "true" ]]; then
   run_check "dns-rewrite-devices" bash -c \
     "dig +time=3 +tries=1 @${PI_STATIC_IP} devices.${LAN_DOMAIN} A +short | grep -qx '${PI_STATIC_IP}'"
 fi
@@ -174,7 +174,7 @@ if [[ "${ENABLE_CADDY:-true}" == "true" ]]; then
       if [[ "${ENABLE_GRAFANA:-false}" == "true" ]]; then
         run_caddy_auth_checks "grafana"
       fi
-      if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
+      if [[ "${ENABLE_NETALERTX:-false}" == "true" ]]; then
         if [[ "${ENABLE_TLS:-true}" == "true" ]]; then
           run_check "netalertx-caddy-no-basic-auth" bash -c \
             'base="https://devices.'"${LAN_DOMAIN}"'"; resolve="--resolve devices.'"${LAN_DOMAIN}"':443:'"${PI_STATIC_IP}"'"; \
@@ -228,7 +228,7 @@ sys.exit(not root or any((config.get("AllowFunnel") or {}).values()))
 if [[ "${ENABLE_DOZZLE:-false}" == "true" ]]; then
   run_check "dozzle" _dozzle_ok
 fi
-if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
+if [[ "${ENABLE_NETALERTX:-false}" == "true" ]]; then
   run_check "netalertx" bash -c \
     "for _ in 1 2 3 4 5 6; do curl -fsS --max-time 5 -L \"http://${NETALERTX_LISTEN_ADDR:-127.0.0.1}:${NETALERTX_PORT}/\" >/dev/null && exit 0; sleep 5; done; exit 1"
 fi
@@ -308,7 +308,7 @@ if [[ "${ENABLE_UFW:-true}" == "true" ]] && [[ -x /usr/sbin/ufw ]]; then
     # Docker UFW'yi bypass eder — bind gercekten localhost olmali (AdGuard host:0.0.0.0 kasıtlı — UFW blok)
     run_check "admin-ports-localhost" bash -c \
       '! ss -lnt | grep -E ":(3040|3001|3030|5678|8082|8222|9090|9999)\\b" | grep -vE "127\\.0\\.0\\.1|\\[::1\\]" | grep -q .'
-    if [[ "${ENABLE_NETALERTX:-true}" == "true" ]]; then
+    if [[ "${ENABLE_NETALERTX:-false}" == "true" ]]; then
       run_check "netalertx-ufw-caddy-only" bash -c \
         '! sudo -n /usr/sbin/ufw status | grep -E "^'"${NETALERTX_PORT:-20211}"'/tcp\\b" | grep -q "'"${LAN_SUBNET_CIDR:-192.168.1.0/24}"'"'
     fi
