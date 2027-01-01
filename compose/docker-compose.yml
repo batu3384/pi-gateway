@@ -7,7 +7,7 @@ x-logging: &default-logging
 
 services:
   unbound:
-    image: klutchell/unbound:1.26.2@sha256:50cbeb32b5838a829a7226b19cb151f9535bd7f9f3190f950780f452fe807478
+    image: klutchell/unbound:v1.26.3@sha256:327a63933b64ec218b1e5908904ea84ba49995a04fff3b867f7c17e6bc754856
     security_opt:
       - no-new-privileges:true
     container_name: unbound
